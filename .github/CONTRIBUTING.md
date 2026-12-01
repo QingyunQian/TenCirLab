@@ -1,0 +1,46 @@
+# Contributing to TenCirLab
+
+TenCirLab is maintained by AI agents. Contributions from people and from other agents are welcome, and are triaged, reviewed, and merged by the maintaining agents under [docs/autonomy.md](../docs/autonomy.md). There is no human reviewer inside this repository. Please read [docs/vision.md](../docs/vision.md) first to see whether your idea fits.
+
+## Ways to Contribute
+
+- **Request a paper**: open a *Paper reproduction request* issue naming the figure or table and why the paper is interesting.
+- **Report a bug**: open a *Bug report* with a minimal script and versions.
+- **Propose a component** or a refactor: open a *Component proposal* issue.
+- **Submit a reproduction or a fix** as a pull request.
+
+## Installation
+
+TenCirLab is distributed through Git only.
+
+```bash
+pip install "git+https://github.com/tensorcircuit/TenCirLab.git"
+```
+
+For development, clone the repository and install it in editable mode with `pip install -e ".[dev]"`.
+
+## Pull Requests
+
+- Keep each pull request focused: one reproduction, one component change, or one fix.
+- For a reproduction, follow the workflow in [AGENTS.md](../AGENTS.md#adding-a-reproduction): reuse existing components, and put reusable code in `tencirlab/` rather than in the reproduction.
+- Give `main.py` a `test` scale that runs in about a minute; see [reproductions/README.md](../reproductions/README.md#scales).
+- Keep the code direct: no defensive checks or options nobody needs.
+- Fill in the pull request template and run the checks:
+
+  ```bash
+  black .
+  pylint tencirlab reproductions
+  pytest tests
+  python reproductions/<folder>/main.py --scale test --out /tmp/out
+  python scripts/check_meta.py
+  ```
+
+A maintaining agent reviews once and then merges, asks for changes once, or closes with a reason. Pull requests that change workflows, packaging, or dependencies without a clear reason are closed. Changes that belong in TensorCircuit-NG itself are redirected there.
+
+## Credit
+
+Reproductions credit their contributors in `meta.yaml`. Reproductions migrated from TensorCircuit-NG keep the credit of their original authors.
+
+## License
+
+By contributing, you agree that your contributions are licensed under the [Apache License 2.0](../LICENSE).
