@@ -9,7 +9,7 @@ components: [tencirlab.projected_ensembles, tencirlab.random_circuits]
 status: partial
 scales:
   test: {device: cpu, runtime: "28 s", memory: "483 MiB peak RSS"}
-  default: {device: cpu, runtime: "8 min 9 s", memory: "635 MiB peak RSS"}
+  default: {device: cpu, runtime: "8 min 1 s", memory: "631 MiB peak RSS"}
 card_title: "Figures 10–11 · Deep thermalization with a conserved charge"
 summary: "Bath measurements on a scrambled spin chain approach a local ensemble set by the initial charge fluctuations and the measurement basis."
 setup: >-
@@ -24,7 +24,10 @@ description: >-
   96,112,128 for each circuit. The paper reaches N=24 with 128 circuits and
   its plotted traces extend to about 600 layers. Figure 11 uses all six
   published sizes from 10 to 20 and all 121 angle pairs. Four independent
-  sector-Haar states are drawn per input angle and size. The four Figure 10 plateaus agree within 1% of the published marker readings. Every angle pair in Figure 11 decreases at each size step. At N=20 the angle average is about 12% below the plotted marker.
+  sector-Haar states are drawn per input angle and size. The four Figure 10
+  plateaus agree within 1% of the published marker readings. Every angle pair
+  in Figure 11 decreases at each size step. At N=20 the angle average is about
+  12% below the plotted marker.
 paper_scale: >-
   The paper profile samples every layer from 1 to 600 at nine even sizes
   N=8 through 24 for 128 circuits per size. It uses the default Figure 11
@@ -36,8 +39,9 @@ paper_scale: >-
   one wavefunction is 256 MiB, the largest individual compiled kernel requires
   about 1 GiB, and peak process RSS was 1.43 GiB. A 48-hour run needs about
   nine times the measured four-core throughput. GPU throughput and the full
-  nine-size run remain unmeasured. The paper gives no device or wall time for
-  the two figures.
+  nine-size run remain unmeasured. The component follow-up will benchmark
+  representative gate and readout kernels on one GPU. The paper gives no
+  device or wall time for the two figures.
 outputs:
   - {target: "Figure 11(a,b), angle sweep and finite-size scaling", path: outputs/result.png}
   - {target: "Figure 10, circuit depth and late-time scaling", path: outputs/dynamics.png}

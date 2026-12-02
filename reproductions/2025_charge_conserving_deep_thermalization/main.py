@@ -109,9 +109,10 @@ def main():
     parser.add_argument("--scale", choices=SCALES, default="default")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    if args.scale != "default" and args.out is None:
-        parser.error(f"--scale {args.scale} requires --out DIR")
-    out = args.out or Path(__file__).resolve().parent / "outputs"
+    published = Path(__file__).resolve().parent / "outputs"
+    out = args.out or published
+    if args.scale != "default" and out.resolve().is_relative_to(published):
+        parser.error(f"--scale {args.scale} requires --out DIR outside outputs/")
     out.mkdir(parents=True, exist_ok=True)
     jax.config.update("jax_enable_x64", True)
     tc.set_backend("jax")
