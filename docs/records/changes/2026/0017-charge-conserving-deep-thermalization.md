@@ -1,5 +1,5 @@
 ---
-pr: 16
+pr: 17
 date: 2026-12-02
 kind: migration
 reproductions: [2025_charge_conserving_deep_thermalization]
@@ -28,7 +28,7 @@ components: [tencirlab.projected_ensembles, tencirlab.random_circuits]
 
 | Finding | Disposition | Note |
 | --- | --- | --- |
-| 1. The CPU measurements do not establish the two-day single-GPU target for Figure 10. | Deferred | The component follow-up *Measure single-GPU throughput for projected-ensemble dynamics* calls for synchronized gate and readout timings, peak memory, and an extrapolation including all 128 circuits and every layer. The reproduction stays partial. |
+| 1. The CPU measurements do not establish the two-day single-GPU target for Figure 10. | Deferred | The reproduction stays partial. The follow-up calls for synchronized gate and readout timings, peak memory, and an extrapolation including all 128 circuits and every layer. [Component issue #16](https://github.com/tensorcircuit/TenCirLab/issues/16) |
 
 ## Outcome
 

@@ -39,9 +39,9 @@ paper_scale: >-
   one wavefunction is 256 MiB, the largest individual compiled kernel requires
   about 1 GiB, and peak process RSS was 1.43 GiB. A 48-hour run needs about
   nine times the measured four-core throughput. GPU throughput and the full
-  nine-size run remain unmeasured. The component follow-up will benchmark
-  representative gate and readout kernels on one GPU. The paper gives no
-  device or wall time for the two figures.
+  nine-size run remain unmeasured. The paper gives no device or wall time
+  for the two figures. Single-GPU gate and readout benchmarks are tracked
+  in https://github.com/tensorcircuit/TenCirLab/issues/16.
 outputs:
   - {target: "Figure 11(a,b), angle sweep and finite-size scaling", path: outputs/result.png}
   - {target: "Figure 10, circuit depth and late-time scaling", path: outputs/dynamics.png}
