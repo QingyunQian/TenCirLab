@@ -32,7 +32,7 @@ SCALES = {
     },
     "default": {
         "circuit": (8, 10, 12, 14),
-        "draws": 24,
+        "draws": 128,
         "depths": DEPTHS,
         "sweep": (10, 12, 14, 16, 18, 20),
         "angles": 11,
@@ -56,22 +56,19 @@ def distance(state, angle, diagonal):
 
 @partial(jax.jit, static_argnames=("n", "depths"))
 def dynamics(key, n, depths):
-    """One circuit draw; record the distance after each requested layer."""
+    """Measure after complete brickwork periods, each with odd bonds then even."""
     angle = jnp.pi / 4
     weights = jax.nn.one_hot(n // 2, n + 1, dtype=jnp.float64)
     diagonal = pe.charge_scrooge_spectrum(weights, angle, 2)
     neel = jax.nn.one_hot((2**n - 1) // 3, 2**n, dtype=jnp.complex128)
-    gates = charge_haar_gates(key, (depths[-1], n // 2), neel.dtype)
+    gates = charge_haar_gates(key, (depths[-1], 2, n // 2), neel.dtype)
     times = jnp.array(depths)
 
-    def layer(carry, step):
+    def period(carry, step):
         state, values, cursor = carry
         t, bonds = step
-        state = jax.lax.cond(
-            t % 2 == 0,
-            lambda: brickwork_layer(state, bonds, 0),
-            lambda: brickwork_layer(state, bonds, 1),
-        )
+        state = brickwork_layer(state, bonds[0], 1)
+        state = brickwork_layer(state, bonds[1], 0)
         record = t + 1 == times[cursor]
         values = jax.lax.cond(
             record,
@@ -81,7 +78,7 @@ def dynamics(key, n, depths):
         return (state, values, cursor + record), None
 
     initial = (neel, jnp.zeros(len(depths)), 0)
-    return jax.lax.scan(layer, initial, (jnp.arange(depths[-1]), gates))[0][1]
+    return jax.lax.scan(period, initial, (jnp.arange(depths[-1]), gates))[0][1]
 
 
 @partial(jax.jit, static_argnames=("n", "draws"))

@@ -63,7 +63,14 @@ def verify_figures():
     """Use the default archive and the published fits and approximate markers."""
     with np.load(Path(__file__).resolve().parent / "outputs" / "distances.npz") as data:
         grid = np.mean(data["sweep"], axis=1)
-        plateau = np.asarray(data["dynamics"])[:, :, -3:].mean(axis=(1, 2))
+        dynamics = np.asarray(data["dynamics"])
+        plateau = dynamics[:, :, -3:].mean(axis=(1, 2))
+        n10 = np.flatnonzero(np.asarray(data["circuit_sizes"]) == 10).item()
+        readouts = np.searchsorted(data["depths"], [1, 8, 16])
+        transient = dynamics[n10][:, readouts].mean(axis=0)
+        # Graphical readings and finite circuit ensembles in both curves.
+        np.testing.assert_allclose(transient, [0.720, 0.224, 0.113], atol=0.045, rtol=0)
+        print(f"N=10 transient at t=1,8,16: {transient}")
         curve = grid.mean(axis=(1, 2))
         np.testing.assert_allclose(plateau, [0.188, 0.0991, 0.0508, 0.0260], rtol=0.10)
         np.testing.assert_allclose(curve[[0, -1]], [0.0902, 0.00342], rtol=0.20)
