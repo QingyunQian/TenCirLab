@@ -1,0 +1,46 @@
+title: "Deep Thermalization under Charge-Conserving Quantum Dynamics"
+arxiv_id: "2408.15325"
+url: "https://arxiv.org/abs/2408.15325"
+year: 2025
+authors: ["Rui-An Chang", "Harshank Shrotriya", "Wen Wei Ho", "Matteo Ippoliti"]
+tags: [many-body-physics, random-circuit]
+features: [circuit, jit]
+components: [tencirlab.projected_ensembles, tencirlab.random_circuits]
+status: partial
+scales:
+  test: {device: cpu, runtime: "28 s", memory: "483 MiB peak RSS"}
+  default: {device: cpu, runtime: "8 min 9 s", memory: "635 MiB peak RSS"}
+card_title: "Figures 10–11 · Deep thermalization with a conserved charge"
+summary: "Bath measurements on a scrambled spin chain approach a local ensemble set by the initial charge fluctuations and the measurement basis."
+setup: >-
+  Keep two spins of an open chain and measure the bath in a rotated basis.
+  Sum the Born-weighted two-copy projectors over bath outcomes, compute the
+  trace distance to the generalized Scrooge ensemble for each realization,
+  then average. Equations (21)–(23) give the charge-conditioned mixture.
+  A one-dimensional integral gives each Scrooge moment.
+description: >-
+  Figure 10 evolves the Néel state in a local random circuit, with bath angle
+  pi/4, N=8,10,12,14 and 24 circuits through 128 layers. Average depths
+  96,112,128 for each circuit. The paper reaches N=24 with 128 circuits and
+  its plotted traces extend to about 600 layers. Figure 11 uses all six
+  published sizes from 10 to 20 and all 121 angle pairs. Four independent
+  sector-Haar states are drawn per input angle and size. The four Figure 10 plateaus agree within 1% of the published marker readings. Every angle pair in Figure 11 decreases at each size step. At N=20 the angle average is about 12% below the plotted marker.
+paper_scale: >-
+  The paper profile samples every layer from 1 to 600 at nine even sizes
+  N=8 through 24 for 128 circuits per size. It uses the default Figure 11
+  grid and four draws per input angle, whose count is unspecified in the paper.
+  Warmed, synchronized complex128 kernels on four CPU cores took 0.317/0.578 s
+  per brickwork layer/bath readout at N=20, 1.19/2.52 s at N=22 and 5.25/10.01 s
+  at N=24. Timing each size and multiplying by 76,800 layers per size gives
+  146 CPU wall-hours for gates and 282 for readouts before setup. At N=24
+  one wavefunction is 256 MiB, the largest individual compiled kernel requires
+  about 1 GiB, and peak process RSS was 1.43 GiB. A 48-hour run needs about
+  nine times the measured four-core throughput. GPU throughput and the full
+  nine-size run remain unmeasured. The paper gives no device or wall time for
+  the two figures.
+outputs:
+  - {target: "Figure 11(a,b), angle sweep and finite-size scaling", path: outputs/result.png}
+  - {target: "Figure 10, circuit depth and late-time scaling", path: outputs/dynamics.png}
+  - {target: "Per-realization trace distances, angle, size and time axes", path: outputs/distances.npz}
+migrated_from: "Unpublished TensorCircuit-NG example at 1d274558ef65b87396f0cd45124ede78f0b18155, examples/reproduce_papers/2024_charge_conserving_deep_thermalization"
+contributors: ["QingyunQian"]
