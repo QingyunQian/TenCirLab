@@ -1,0 +1,53 @@
+title: "Deep Thermalization under Charge-Conserving Quantum Dynamics"
+arxiv_id: "2408.15325"
+url: "https://arxiv.org/abs/2408.15325"
+year: 2025
+authors: ["Rui-An Chang", "Harshank Shrotriya", "Wen Wei Ho", "Matteo Ippoliti"]
+tags: [many-body-physics, random-circuit]
+features: [circuit, jit]
+components: [tencirlab.projected_ensembles, tencirlab.random_circuits]
+status: partial
+scales:
+  test: {device: cpu, runtime: "23 s", memory: "483 MiB peak RSS"}
+  default: {device: cpu, runtime: "7 min 47 s", memory: "636 MiB peak RSS"}
+card_title: "Figures 10–11 · Deep thermalization with a conserved charge"
+summary: "Bath measurements on a scrambled spin chain approach a local ensemble set by the initial charge fluctuations and the measurement basis."
+setup: >-
+  Keep two spins of an open chain and measure the bath in a rotated basis.
+  Sum the Born-weighted two-copy projectors over bath outcomes, compute the
+  trace distance to the generalized Scrooge ensemble for each realization,
+  then average. Equations (21)–(23) give the charge-conditioned mixture.
+  A one-dimensional integral gives each Scrooge moment.
+description: >-
+  Figure 10 keeps sites 0 and 1 of the open Néel chain and measures the bath
+  at pi/4. Periods apply odd bonds first and even bonds second, followed by
+  readout. The paper omits this ordering and time unit. Its early-time
+  markers are consistent with this convention. At N=10 the means at
+  t=1,8,16 are 0.732, 0.231, 0.120 (paper about 0.720, 0.224, 0.113).
+  Use 128 circuits at N=8,10,12,14 through 128 periods. Averaging periods
+  96,112,128 gives plateaus 0.18527, 0.09642, 0.05016, 0.02624, within 2.7% of the
+  graphical readings. The four-size exponent is 0.470 (paper 0.49).
+  Figure 11 covers all six published sizes and 121 angle pairs with four
+  independent sector-Haar states per input angle and size. Every angle pair
+  decreases at each size step. At N=20 the mean is 12% below the marker.
+paper_scale: >-
+  The paper profile has nine even sizes N=8 through 24, 128 circuits per
+  size and readouts at all 600 periods. Each circuit has 1,200 brickwork
+  sublayers. Figure 11 retains four draws per input angle because the paper
+  gives no count. Warmed complex128 gate/readout kernels on four CPU cores
+  took 0.317/0.578 s at N=20, 1.19/2.52 s at N=22 and 5.25/10.01 s at N=24.
+  Timings at all nine sizes, multiplied by 153,600 sublayers and 76,800
+  readouts per size, imply about 292 four-core wall-hours for gates and
+  282 for readouts, about 574 h plus initialization and Figure 11. At N=24
+  one state occupies 256 MiB. The largest individual kernel uses about 1 GiB
+  and the measured process peak was 1.43 GiB. A 48-hour run would require
+  about 12 times the measured four-core throughput. The paper gives no
+  device or wall time for these figures. The full run and single-GPU
+  performance remain unmeasured and are tracked in
+  https://github.com/tensorcircuit/TenCirLab/issues/15.
+outputs:
+  - {target: "Figure 11(a,b), angle sweep and finite-size scaling", path: outputs/result.png}
+  - {target: "Figure 10, circuit depth and late-time scaling", path: outputs/dynamics.png}
+  - {target: "Per-realization trace distances, angle, size and time axes", path: outputs/distances.npz}
+migrated_from: "Unpublished TensorCircuit-NG example at 1d274558ef65b87396f0cd45124ede78f0b18155, examples/reproduce_papers/2024_charge_conserving_deep_thermalization"
+contributors: ["QingyunQian"]
