@@ -27,6 +27,8 @@ The original reproduction issue tracks both panels and the bond-dimension perfor
 
 ## Review
 
+After the charge-conserving reproduction merged, the combined CI run found two script-local modules named `figures`. Name this reproduction's module `pairing_figures` so Pylint resolves each example's plotting functions.
+
 | Finding | Disposition | Change |
 | --- | --- | --- |
 | 1. Truncation on the routing swaps contributes finite-bond error, including for a zero-length step on an entangled MPS. | Fixed | Document the approximation in the component and the reproduction. Report the seven-rung diagnostic and distinguish finite-bond bias from the plotted Monte Carlo SEM. |

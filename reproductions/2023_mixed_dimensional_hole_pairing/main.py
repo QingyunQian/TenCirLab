@@ -16,8 +16,8 @@ import jax.numpy as jnp
 import numpy as np
 import tensorcircuit as tc
 
-from figures import plot_results
 from ladder import HOLE_WEIGHTS, ladder_terms, observables, sample_block
+from pairing_figures import plot_results
 from tencirlab import thermal_mps
 
 HERE = Path(__file__).resolve().parent

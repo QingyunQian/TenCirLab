@@ -9,8 +9,8 @@ import numpy as np
 from scipy.linalg import expm
 import tensorcircuit as tc
 
-from figures import reference
 from ladder import HOLE_WEIGHTS, charge_sums, ladder_terms, observables, spin_sums
+from pairing_figures import reference
 from tencirlab import thermal_mps
 
 
