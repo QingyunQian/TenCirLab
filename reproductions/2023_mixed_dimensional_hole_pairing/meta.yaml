@@ -1,0 +1,59 @@
+title: "Magnetically mediated hole pairing in fermionic ladders of ultracold atoms"
+arxiv_id: "2203.10027"
+url: "https://arxiv.org/abs/2203.10027"
+year: 2023
+authors: ["Sarah Hirthe", "Thomas Chalopin", "Dominik Bourgund", "Petar Bojović", "Annabelle Bohrdt", "Eugene Demler", "Fabian Grusdt", "Immanuel Bloch", "Timon A. Hilker"]
+tags: [many-body-physics, finite-temperature, matrix-product-state]
+features: [mps-circuit, jit]
+components: [tencirlab.thermal_mps]
+status: partial
+scales:
+  test: {device: cpu, runtime: "61 s", memory: "636 MiB peak RSS"}
+  default: {device: cpu, runtime: "1 h 25 min 23 s", memory: "1027 MiB peak RSS"}
+card_title: "Figures 2(a), 3(a) · Magnetic hole pairing on a ladder"
+summary: "Two mobile holes favor the same rung in a mixed-dimensional ladder. The rung correlation grows as cooling strengthens magnetic singlets."
+setup: >-
+  Purify the Gibbs state of the projected t–J model on an open two-leg,
+  seven-rung ladder. Evolve interleaved physical and auxiliary qutrits with
+  symmetric second-order imaginary-time MPS gates. Use graded swaps across
+  physical sites, then sample physical occupations directly. Model the two
+  microscope fidelities and postselect two to four holes on balanced legs.
+  Measure the connected hole correlation versus rung separation and singlet
+  strength. Energies and temperature are in units of the rung exchange.
+description: >-
+  Regenerate the mixed-dimensional theory in Figures 2(a) and 3(a) on the
+  published geometry with bond dimension 128, purification step 0.025,
+  nine temperatures and one million draws per temperature. Author-supplied
+  experimental circles give context in both panels. The seven-distance
+  RMSE against the Figure 2(a) source theory is 0.00484. Four readings
+  of the Figure 3(a) line differ by up to 0.0104. The paper uses W-II
+  evolution, gives a range of bond dimensions across its simulations and
+  omits the chemical potential and precise histogram. Here the potential
+  is 0.3 and the sector weights are read from Extended Data Figure 4(a).
+  The bond cap also truncates the routing swaps. Plotted standard errors
+  describe sampling, with finite-bond convergence assessed separately.
+paper_scale: >-
+  Both target panels use the physical 2-by-7 ladder. The paper reports a
+  0.025 step and bond dimensions 50–400 across its studies. The bond
+  dimension for these panels, shot count, machine and time are unspecified. The default
+  follows the original TCNG draft at bond dimension 128. The nine
+  thermal states require 40 full and six fractional purification steps.
+  Eight-core synchronized step times at bond dimensions 64, 128 and 192
+  were 4.96, 28.03, 97.05 s. For 4,000 shots, including both detector channels,
+  the times were 0.47, 1.56, 2.22 s. The MPS tensors occupied 3.9, 14.7, 32.0 MiB.
+  Peak process RSS across the three benchmarks was 1.37 GiB.
+  At bond dimension 400, extrapolating cubic step cost and quadratic sampling
+  cost from 192 gives about 17.2 eight-core wall-hours for 46 steps and nine
+  million draws, plus setup. MPS storage extrapolates to 139 MiB. Scaling
+  the measured default process peak quadratically gives a 9.8 GiB planning
+  estimate. Bond dimension 400 and GPU throughput remain unmeasured.
+outputs:
+  - {target: "Figures 2(a) and 3(a), theory curves and published markers", path: outputs/result.png}
+  - {target: "Temperature, spatial and spin correlations, standard errors and counts", path: outputs/summary.npz}
+  - {target: "Comparison against the spatial theory data and temperature panel", path: outputs/comparison.json}
+budget_note: >-
+  The microscope postselection, two detector channels and paper-specific
+  plotting with the calibrated temperature axis, error bars and ladder
+  schematic account for the additional lines.
+migrated_from: "Unpublished TensorCircuit-NG example examples/reproduce_papers/2023_hole_pairing, physics.py Git blob 3baeb009af2b9fdd12619843bb01e714e47bfee2"
+contributors: ["QingyunQian"]
