@@ -8,8 +8,8 @@ features: [mps-circuit, jit]
 components: [tencirlab.thermal_mps]
 status: partial
 scales:
-  test: {device: cpu, runtime: "61 s", memory: "636 MiB peak RSS"}
-  default: {device: cpu, runtime: "1 h 25 min 23 s", memory: "1027 MiB peak RSS"}
+  test: {device: cpu, runtime: "46 s", memory: "672 MiB peak RSS"}
+  default: {device: cpu, runtime: "41 min 7 s", memory: "1033 MiB peak RSS"}
 card_title: "Figures 2(a), 3(a) · Magnetic hole pairing on a ladder"
 summary: "Two mobile holes favor the same rung in a mixed-dimensional ladder. The rung correlation grows as cooling strengthens magnetic singlets."
 setup: >-
@@ -25,8 +25,8 @@ description: >-
   published geometry with bond dimension 128, purification step 0.025,
   nine temperatures and one million draws per temperature. Author-supplied
   experimental circles give context in both panels. The seven-distance
-  RMSE against the Figure 2(a) source theory is 0.00484. Four readings
-  of the Figure 3(a) line differ by up to 0.0104. The paper uses W-II
+  RMSE against the Figure 2(a) source theory is 0.00487. Four readings
+  of the Figure 3(a) line differ by up to 0.01048. The paper uses W-II
   evolution, gives a range of bond dimensions across its simulations and
   omits the chemical potential and precise histogram. Here the potential
   is 0.3 and the sector weights are read from Extended Data Figure 4(a).
@@ -35,18 +35,16 @@ description: >-
 paper_scale: >-
   Both target panels use the physical 2-by-7 ladder. The paper reports a
   0.025 step and bond dimensions 50–400 across its studies. The bond
-  dimension for these panels, shot count, machine and time are unspecified. The default
-  follows the original TCNG draft at bond dimension 128. The nine
-  thermal states require 40 full and six fractional purification steps.
-  Eight-core synchronized step times at bond dimensions 64, 128 and 192
-  were 4.96, 28.03, 97.05 s. For 4,000 shots, including both detector channels,
-  the times were 0.47, 1.56, 2.22 s. The MPS tensors occupied 3.9, 14.7, 32.0 MiB.
-  Peak process RSS across the three benchmarks was 1.37 GiB.
-  At bond dimension 400, extrapolating cubic step cost and quadratic sampling
-  cost from 192 gives about 17.2 eight-core wall-hours for 46 steps and nine
-  million draws, plus setup. MPS storage extrapolates to 139 MiB. Scaling
-  the measured default process peak quadratically gives a 9.8 GiB planning
-  estimate. Bond dimension 400 and GPU throughput remain unmeasured.
+  dimension for these panels, shot count, machine and time are unspecified.
+  The default uses bond dimension 128, as in the original TCNG draft. A full
+  step on eight CPU cores takes 26.49 s and a two-channel 4,000-shot block
+  takes 1.58 s. On the same cores at bond dimension 400, the synchronized
+  medians were 707.86 s per step and 6.58 s per block. The tensors occupied
+  128.1 MiB and the benchmark peaked at 2.57 GiB process RSS including
+  compilation. Using 40 full and six fractional steps and 2,250 blocks across
+  the nine temperatures gives an estimate of 13.2 eight-core wall-hours plus setup.
+  The fastest and slowest observed trials give 9.9–23.8 h. The earlier
+  17.2-hour projection extrapolated from bond dimension 192.
 outputs:
   - {target: "Figures 2(a) and 3(a), theory curves and published markers", path: outputs/result.png}
   - {target: "Temperature, spatial and spin correlations, standard errors and counts", path: outputs/summary.npz}
