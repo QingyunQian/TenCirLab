@@ -14,9 +14,9 @@ The original reproduction issue tracks both panels and the bond-dimension perfor
 
 | Unit | Source | Cost for Figures 2(a) and 3(a) |
 | --- | --- | --- |
-| Infinite-temperature purification, imaginary-time evolution and direct Born sampling | New `tencirlab.thermal_mps` built on public TensorCircuit MPS operations | 28 qutrit tensors, 40 full and six fractional steps. The retained tensors at bond dimension 128 use 14.7 MiB. |
+| Infinite-temperature purification and imaginary-time evolution | New `tencirlab.thermal_mps` built on public TensorCircuit MPS gates | 28 qutrit tensors, 40 full and six fractional steps. The retained tensors at bond dimension 128 use 14.7 MiB. |
 | Fermionic hopping and exchange | Projected t–J ladder in the reproduction | Route rung and leg gates through at most one spectator physical site with fermionic swaps. |
-| Detector channels and correlators | Paper-specific, streamed sufficient statistics grouped by detected hole sector | Nine million physical samples with two loss channels, reduced in batches of 1,000 |
+| Born sampling, detector channels and correlators | Public `tc.MPSCircuit.sample` with explicit uniforms, followed by paper-specific sector statistics | Nine million physical samples with two loss channels, reduced in batches of 1,000 |
 | Spatial curve, magnetic thermometer and paper comparison | Reproduction-specific plots and data | Seven separations, nine temperatures and four independent graphical readings |
 
 ## Decisions
@@ -27,13 +27,12 @@ The original reproduction issue tracks both panels and the bond-dimension perfor
 
 ## Review
 
-After the charge-conserving reproduction merged, the combined CI run found two script-local modules named `figures`. Name this reproduction's module `pairing_figures` so Pylint resolves each example's plotting functions.
-
 | Finding | Disposition | Change |
 | --- | --- | --- |
-| 1. Truncation on the routing swaps contributes finite-bond error, including for a zero-length step on an entangled MPS. | Fixed | Document the approximation in the component and the reproduction. Report the seven-rung diagnostic and distinguish finite-bond bias from the plotted Monte Carlo SEM. |
-| 2. The Figure 2(a) plotting window clips the upper error band and the line cap at zero separation. | Fixed | Draw the full theory stroke and band through the upper plot boundary, preserving the published ticks and the axis limits. Regenerate the figure from the archived samples. |
-| 3. The bare test command selects the published output directory and exits. | Fixed | Default the test to `test_output/` and keep the guard on explicitly supplied destinations inside `outputs/`. |
+| 1. The default SVD center causes redundant QR moves between adjacent gates. | Fixed | Place each center on the edge toward the next gate, including the final return to site zero. The full step takes 102 one-site QR moves, down from 206. At bond dimension 128 the median synchronized step fell from 28.73 to 26.49 s across five alternating pairs on the same input. The two normalized outputs have unit squared overlap to within $10^{-14}$. |
+| 2. The component duplicates TensorCircuit’s public Born sampler. | Fixed | Remove the custom sampler and vectorize `tc.MPSCircuit.sample(status=...)` inside the detector block. With identical uniforms on the same 28-qutrit state, all 12,000 full snapshots agreed digit by digit. The median per 1,000 draws was 0.371 s with the custom sampler and 0.355 s with the public API. Six paired 4,000-shot blocks including both detector channels took 1.43 and 1.58 s respectively and returned identical sector counts and sums. |
+
+Both comparisons used complex128 tensors on the same eight CPU cores. The input was the bond-dimension-128 state after two full steps of 0.025, with the center at site zero. Timings exclude JIT warm-up and synchronize every output.
 
 ## Outcome
 

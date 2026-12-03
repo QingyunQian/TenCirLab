@@ -54,9 +54,10 @@ def verify_ladder(hopping, exchange):
         errors.append(np.max(np.abs(amp - exact)))
     assert errors[1] < 0.27 * errors[0]
     np.testing.assert_allclose(amp, exact, atol=1.5e-5, rtol=0)
-    draws = np.asarray(thermal_mps.born_samples(state, jax.random.key(17), 65536))[
-        :, ::2
-    ]
+    uniforms = jax.random.uniform(jax.random.key(17), (8, 65536)).T
+    draws = np.asarray(
+        jax.lax.map(lambda row: mps.sample(status=row), uniforms, batch_size=1024)
+    )[:, ::2]
     observed = np.bincount(draws @ np.array([27, 9, 3, 1]), minlength=81) / len(draws)
     probability = np.sum(exact**2, axis=1)
     bounds = 6 * np.sqrt(probability * (1 - probability) / len(draws)) + 1 / len(draws)

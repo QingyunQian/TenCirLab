@@ -1,7 +1,6 @@
-"""Interleaved thermal purifications, symmetric imaginary-time steps and Born draws."""
+"""Interleaved thermal purifications and symmetric imaginary-time steps."""
 
 from collections.abc import Callable, Sequence
-from functools import partial
 
 import jax
 import jax.numpy as jnp
@@ -48,7 +47,13 @@ def thermal_step(
     swap = jnp.eye(dim**2).reshape((dim,) * 4).swapaxes(0, 1)
     ordinary = tc.gates.any_gate(swap, dim=dim)
     graded = tc.gates.any_gate(swap * (1 - 2 * jnp.outer(parity, parity)), dim=dim)
-    routes = [tuple(range(2 * right - 1, 2 * left, -1)) for left, right in bonds]
+    sequence = []
+    for i in (*range(len(bonds)), *reversed(range(len(bonds)))):
+        left, right = bonds[i]
+        swaps = [(site, None) for site in range(2 * right - 1, 2 * left, -1)]
+        sequence.extend((*swaps, (2 * left, i), *reversed(swaps)))
+    # Leave the center on the edge closest to the next gate, or to site zero.
+    next_sites = [site for site, _ in sequence[1:]] + [0]
 
     @jax.jit
     def step(tensors, dt):
@@ -62,41 +67,16 @@ def thermal_step(
             center_position=0,
             split={"max_singular_values": bond_dim},
         )
-        for i in (*range(len(bonds)), *reversed(range(len(bonds)))):
-            left = 2 * bonds[i][0]
-            for site in routes[i]:
-                mps.apply_adjacent_double_gate(
-                    graded if site % 2 == 0 else ordinary, site, site + 1
-                )
+        for (site, term), next_site in zip(sequence, next_sites):
+            if term is None:
+                gate = graded if site % 2 == 0 else ordinary
+            else:
+                gate = tc.gates.any_gate(gates[term], dim=dim)
             mps.apply_adjacent_double_gate(
-                tc.gates.any_gate(gates[i], dim=dim), left, left + 1
+                gate, site, site + 1, center_position=site + (next_site > site)
             )
-            for site in reversed(routes[i]):
-                mps.apply_adjacent_double_gate(
-                    graded if site % 2 == 0 else ordinary, site, site + 1
-                )
         mps.position(0)
         mps.normalize()
         return tuple(mps.get_tensors())
 
     return step
-
-
-@partial(jax.jit, static_argnames="count")
-def born_samples(
-    tensors: tuple[jax.Array, ...], key: jax.Array, count: int
-) -> jax.Array:
-    """Independent full-chain draws from a right-canonical open MPS, center at zero."""
-    u = jax.random.uniform(key, (len(tensors), count), dtype=tensors[0].real.dtype)
-    row = jnp.arange(count)
-    boundary = jnp.ones((count, 1), dtype=tensors[0].dtype)
-    observations = []
-    for site, tensor in enumerate(tensors):
-        left, dim, right = tensor.shape
-        children = (boundary @ tensor.reshape(left, -1)).reshape(count, dim, right)
-        mass = jnp.sum(jnp.abs(children) ** 2, axis=-1)
-        cut = u[site, :, None] * mass.sum(axis=1, keepdims=True)
-        digit = (cut >= jnp.cumsum(mass, axis=1)[:, :-1]).sum(axis=1)
-        boundary = children[row, digit] / jnp.sqrt(mass[row, digit, None])
-        observations.append(digit)
-    return jnp.stack(observations, axis=1)

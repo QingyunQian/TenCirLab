@@ -1,6 +1,5 @@
-"""Check the purification layout, fermionic exchange signs and Born draws."""
+"""Check the purification layout and fermionic exchange signs."""
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 from scipy.linalg import expm
@@ -9,17 +8,13 @@ import tensorcircuit as tc
 from tencirlab import thermal_mps
 
 
-def test_bell_pair_draws():
+def test_infinite_temperature_pairs():
     with tc.runtime_backend("jax"), tc.runtime_dtype("complex64"):
         tensors = thermal_mps.infinite_temperature(2, 3, 9)
-        samples = np.asarray(
-            thermal_mps.born_samples(tensors, jax.random.key(7), 16384)
-        )
-    np.testing.assert_array_equal(samples[:, ::2], samples[:, 1::2])
-    frequencies = np.bincount(3 * samples[:, 0] + samples[:, 2], minlength=9) / len(
-        samples
-    )
-    np.testing.assert_allclose(frequencies, np.full(9, 1 / 9), atol=0.012)
+        mps = tc.MPSCircuit(4, dim=3, tensors=tensors, center_position=0)
+        amplitudes = np.asarray(mps.wavefunction()).reshape((3,) * 4)
+    expected = np.einsum("ij,kl->ijkl", np.eye(3), np.eye(3)) / 3
+    np.testing.assert_allclose(amplitudes, expected, atol=3e-7)
 
 
 def test_graded_complex_hop():
