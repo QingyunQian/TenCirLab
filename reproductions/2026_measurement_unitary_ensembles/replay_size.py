@@ -2,7 +2,6 @@
 
 import argparse
 import csv
-from itertools import chain
 from pathlib import Path
 
 import numpy as np
@@ -11,10 +10,6 @@ import cpu_reference
 import haar_scan as haar
 import size_statistics
 
-from tencirlab.measurement_instruments import (
-    conditional_fourth_moments,
-    measurement_routes,
-)
 from tencirlab.monitored_circuits import evolve
 
 FIELDS = (
@@ -30,6 +25,9 @@ FIELDS = (
     "upper",
     "dual",
     "radial",
+    "other_upper",
+    "other_dual",
+    "other_radial",
 )
 LEVELS = (256, 512, 1024, 2048, 4096, 8192)
 DESIGN = Path(__file__).resolve().parent / "reference" / "sampling_design.csv"
@@ -40,6 +38,14 @@ def circuit_records(design, index):
     warm, batch, histories, exact = (
         int(design[k]) for k in ("tau_over_n", "batch", "histories", "exact")
     )
+    if (
+        batch < 1
+        or (exact and (histories != 0 or study == "formal"))
+        or (not exact and (histories < 1 or histories % batch))
+    ):
+        raise ValueError(
+            "Use complete batches, or a CPU tree with zero sampled histories."
+        )
     gates, masks, _ = haar.inputs(n, rate, index, 2)
     initial = haar.kernels(n)[0](gates[:n])
     if warm > 1:
@@ -50,7 +56,11 @@ def circuit_records(design, index):
     bits = sum(int(mask).bit_count() for mask in masks)
     direct, drift = [], []
     if study == "formal":
-        routes = measurement_routes(n, masks)
+        for terminal, conditional, _ in haar.grouped_blocks(
+            initial, gates[n:], masks, parity, n, rate, index, batch, histories
+        ):
+            direct.append(terminal)
+            drift.append(conditional)
     else:
         initial = np.asarray(initial)
         ops = cpu_reference.schedule(n, gates[n:], masks, parity)
@@ -58,31 +68,73 @@ def circuit_records(design, index):
             value = cpu_reference.exact_moments(initial, ops, n)
             direct.append(value)
             drift.append(value)
-    for block in range(histories // batch):
-        stream = 74 if study == "formal" else 73
-        rng = np.random.default_rng(
-            [haar.SEED, stream, n, round(1000 * rate), index, batch, block]
-        )
-        if study == "formal":
-            uniforms = rng.random((2 * n, (n + 4) // 5, batch))
-            observed = conditional_fourth_moments(
-                initial, gates[n:], routes, uniforms, parity
+        for block in range(histories // batch):
+            rng = np.random.default_rng(
+                [haar.SEED, 73, n, round(1000 * rate), index, batch, block]
             )
-        else:
-            observed = cpu_reference.batch_moments(initial, ops, n, batch, rng)
-        terminal, conditional = map(np.asarray, observed)
-        direct.append(terminal)
-        drift.append(conditional)
+            terminal, conditional = cpu_reference.batch_moments(
+                initial, ops, n, batch, rng
+            )
+            direct.append(terminal)
+            drift.append(conditional)
     if rate == 0.30 and study in ("formal", "strong", "high2k", "deep") and not exact:
-        levels = [h for h in LEVELS if h <= histories]
+        levels = [h for h in LEVELS if h < histories and h % batch == 0] + [histories]
     else:
         levels = [histories]
     for h in levels:
         stop = 1 if exact else h // batch
         estimates = size_statistics.resolved(
-            np.array(direct[:stop]), np.array(drift[:stop]), rate, bool(exact)
+            direct[:stop], drift[:stop], exact=bool(exact)
         )
-        yield (study, n, rate, index, warm, batch, h, exact, bits, *estimates)
+        primary = size_statistics.phase_target(rate)
+        other = "te_h" if primary == "te_i" else "te_i"
+        yield (
+            study,
+            n,
+            rate,
+            index,
+            warm,
+            batch,
+            h,
+            exact,
+            bits,
+            *estimates[primary],
+            *estimates[other],
+        )
+
+
+def write_records(design, path, mode="x"):
+    """Write the nested circuit observations for each seed range."""
+    haar.setup()
+    with path.open(mode, newline="") as dest:
+        writer = csv.writer(dest, lineterminator="\n")
+        writer.writerow(FIELDS)
+        for row in design:
+            for index in range(int(row["start"]), int(row["stop"])):
+                writer.writerows(circuit_records(row, index))
+            dest.flush()
+
+
+def test_design():
+    """Exercise exact, sampled and nested histories on small CPU circuits."""
+    for n in (4, 6):
+        for rate in haar.SIZE_RATES:
+            for study, start in (("formal", 1000), ("base32", 0)):
+                exact = int(study == "base32" and rate == 0.02)
+                histories = (
+                    0 if exact else (512 if study == "formal" and rate == 0.3 else 32)
+                )
+                yield {
+                    "study": study,
+                    "n": n,
+                    "r": rate,
+                    "tau_over_n": 1,
+                    "batch": 8,
+                    "histories": histories,
+                    "exact": exact,
+                    "start": start,
+                    "stop": start + 4,
+                }
 
 
 def main():
@@ -99,23 +151,20 @@ def main():
         "--out", type=Path, required=True, help="New CSV for selected jobs."
     )
     args = parser.parse_args()
-    haar.setup()
-    with args.design.open() as inp, args.out.open("x", newline="") as dest:
-        writer = csv.writer(dest, lineterminator="\n")
-        writer.writerow(FIELDS)
+    selected = []
+    with args.design.open() as inp:
         for row in csv.DictReader(inp):
             n, rate = int(row["n"]), float(row["r"])
             if args.study and row["study"] not in args.study:
                 continue
             if (args.n and n not in args.n) or (args.rate and rate not in args.rate):
                 continue
-            start, stop = int(row["start"]), int(row["stop"])
-            start = max(start, args.first) if args.first is not None else start
-            stop = min(stop, args.stop) if args.stop is not None else stop
-            writer.writerows(
-                chain.from_iterable(circuit_records(row, i) for i in range(start, stop))
-            )
-            dest.flush()
+            if args.first is not None:
+                row["start"] = max(int(row["start"]), args.first)
+            if args.stop is not None:
+                row["stop"] = min(int(row["stop"]), args.stop)
+            selected.append(row)
+    write_records(selected, args.out)
 
 
 if __name__ == "__main__":

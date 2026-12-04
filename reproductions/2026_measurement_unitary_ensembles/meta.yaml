@@ -8,8 +8,8 @@ features: ["circuit", "stabilizer", "jit", "vmap"]
 components: ["tencirlab.measurement_instruments", "tencirlab.monitored_circuits", "tencirlab.projected_ensembles"]
 status: partial
 scales:
-  test: {device: cpu, runtime: "23 s on two cores", memory: "456 MiB peak RSS"}
-  default: {device: cpu, runtime: "about 96 min for the base scan on eight CPU workers, plus the archived size-study analysis", memory: "about 0.8 GiB per process in the mixed default validation"}
+  test: {device: cpu, runtime: "30 s on two cores", memory: "489 MiB peak RSS"}
+  default: {device: cpu, runtime: "about 77 min for the base scan with eight Clifford workers, or 24 s for a four-core archive redraw", memory: "about 0.8 GiB per process in the mixed default validation"}
 card_title: "Figure 3 · Clifford ensembles across purification"
 summary: "Clifford trajectories approach a 3-design, while increasing the measurement rate drives the two Haar ensembles in opposite directions."
 setup: >-
@@ -21,7 +21,7 @@ setup: >-
 description: >-
   Figure 3 covers all five published sizes through N=512 with 8,277 circuits,
   giving a crossing of 0.15931 and exponent 1.394. Figure 2(a) uses N=8–14,
-  with a finite-history overestimate at strong measurement. Figure 2(b)
+  and uses finite-history bounds at every rate. At the eight shared coordinates the two panels use identical circuits and bounds. At N=12, r=0.30 the common Haar distance is 0.02978 (0.01664–0.04305). Figure 2(b)
   reanalyses 2,732 primary simulated circuits at all 36 paper coordinates.
   Both high-rate slope intervals contain the paper slopes. At N=12 and r=0.02
   a separate 512-circuit test puts the 95% lower bound at 0.00494 for scrambling
@@ -38,9 +38,11 @@ paper_scale: >-
   including the full readout took 974 s and 5.45 GiB peak process RSS. An
   illustrative 128 independent cold runs would take about 35 serial hours at
   that measured cost. Over all nine sizes and 23 Figure 2(a) rates, a serial
-  four-core estimate is 567 hours for 16 circuits with 128 histories at each
+  four-core grouped-estimator projection is 315 hours for 16 circuits with 128 histories at each
   nonzero rate. Across seven even sizes and 26 Figure 4 rates, 128 trajectories
-  per point project to 1,160 serial four-core hours. Both extrapolate measured
+  per point project to 1,160 serial four-core hours. The grouped estimator took
+  0.342 and 15.49 s per warmed N=16,20 history with peaks of 424 and 711 MiB.
+  Both projections extrapolate measured
   CPU costs at r=0.16 in log time versus size. The paper does not specify these
   repeat counts. The N=24 value is a timing observation only.
 outputs:

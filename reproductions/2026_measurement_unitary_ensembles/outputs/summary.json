@@ -9,19 +9,7 @@
   ],
   "clifford_empirical_h3": 0.0037449575571779827,
   "clifford_empirical_h4": 0.10000000000000003,
-  "te_h_convergence_n12_r030_mean_sem": {
-    "32": [
-      0.13912328452564143,
-      0.008057815376952151
-    ],
-    "64": [
-      0.11083852229974732,
-      0.00500079643201907
-    ],
-    "128": [
-      0.09216811250856694,
-      0.005863826622369096
-    ],
+  "direct_te_h_bias_diagnostic_n12_r030_mean_sem": {
     "256": [
       0.0657889252224384,
       0.004082195312985496
@@ -38,13 +26,13 @@
   "paper_errors": {
     "te_h": {
       "points": 18,
-      "mae": 0.03418402348408539,
-      "max_abs": 0.08435533428417508
+      "mae": 0.013221488667236094,
+      "max_abs": 0.043099535302058845
     },
     "te_i": {
       "points": 18,
-      "mae": 0.015400371627275287,
-      "max_abs": 0.04526760508495284
+      "mae": 0.01048867227796755,
+      "max_abs": 0.04308253530205883
     },
     "pe_h": {
       "points": 43,
@@ -145,16 +133,17 @@
     }
   ],
   "elapsed_work_seconds": {
-    "te": 2082.298753393814,
+    "te": 893.8525047209114,
     "pe": 2240.358402373269,
     "clifford_worker": 8344.524724319577,
     "convergence": 414.34061414562166
   },
   "circuit_counts": {
-    "te_h": 659,
+    "te_h": 1635,
     "pe_h": 3840,
     "q": 8277
   },
-  "haar_base_te_histories": 81923,
-  "extra_unique_histories_in_convergence_run": 7168
+  "figure2a_sampled_histories": 238016,
+  "figure2a_exact_circuits": 172,
+  "size_cells_shared_by_both_panels": 8
 }

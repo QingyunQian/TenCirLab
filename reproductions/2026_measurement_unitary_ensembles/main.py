@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 import clifford_scan
 import ensemble_figures
 import haar_scan
+import replay_size
 import size_report
 
 HERE = Path(__file__).resolve().parent
@@ -33,8 +34,7 @@ def main():
     parser.add_argument(
         "--size-circuits",
         type=Path,
-        default=SIZE_CIRCUITS,
-        help="Per-circuit observations from the separate paper-size run.",
+        help="Use these paper-size observations instead of the scale-specific source.",
     )
     args = parser.parse_args()
     test = args.scale == "test"
@@ -42,11 +42,37 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory() as tmp:
         records = args.records or Path(tmp)
+        records.mkdir(parents=True, exist_ok=True)
+        small = test and args.size_circuits is None
+        circuits = args.size_circuits or SIZE_CIRCUITS
+        design = list(replay_size.test_design()) if small else None
+        if small:
+            circuits = records / "test_size_circuits.csv"
+            replay_size.write_records(design, circuits, mode="w")
+        shared, size_tables = size_report.report(
+            circuits, out, repeats=128 if test else 10000, small_design=design
+        )
         clifford_scan.run(args.scale, records, args.workers or (1 if test else 8))
         for part in ("te", "pe", "convergence"):
-            haar_scan.run(part, records, haar_scan.plan(args.scale, part))
-        size_report.report(args.size_circuits, out, repeats=128 if test else 10000)
-        ensemble_figures.plot(out, args.scale, records)
+            grid = haar_scan.plan(args.scale, part)
+            if part == "te":
+                grid = {
+                    n: (
+                        count,
+                        shots,
+                        [
+                            r
+                            for r in rates
+                            if any(
+                                (n, r, target) not in shared
+                                for target in ("te_h", "te_i")
+                            )
+                        ],
+                    )
+                    for n, (count, shots, rates) in grid.items()
+                }
+            haar_scan.run(part, records, grid)
+        ensemble_figures.plot(out, args.scale, records, shared, size_tables)
 
 
 if __name__ == "__main__":

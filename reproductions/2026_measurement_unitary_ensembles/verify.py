@@ -1,6 +1,8 @@
 """Independent few-qubit checks of conditioning, copy spaces and Clifford pooling."""
 
 from itertools import product
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import tensorcircuit as tc
@@ -8,6 +10,8 @@ import tensorcircuit as tc
 import clifford_scan as clifford
 import cpu_reference as ins
 import haar_scan as haar
+import replay_size
+import size_report
 import size_statistics as stats
 
 from tencirlab.measurement_instruments import (
@@ -81,7 +85,7 @@ def exact_branches():
     avg = np.zeros((2, 2), dtype=complex)
     expected = np.zeros((16, 16), dtype=complex)
     actual = np.zeros_like(expected)
-    basis = haar.dicke_basis(4)
+    basis = stats.dicke_basis(4)
     for p, state, uniforms in paths:
         sim = np.asarray(history(warm, gates[n:], masks, np.array(uniforms)))
         np.testing.assert_allclose(sim, state, atol=2e-13)
@@ -189,7 +193,9 @@ def exact_tree(n, masks):
         radius_squared = 2 * np.trace(rho @ rho).real - 1
         identity_witness += probability * (10 * radius_squared + radius_squared**2) / 16
     for r, reference in ((0.02, stats.IDENT), (0.30, stats.HAAR)):
-        upper, dual, radial = stats.resolved(moments[None], moments[None], r, True)
+        upper, dual, radial = stats.resolved(moments[None], moments[None], exact=True)[
+            stats.phase_target(r)
+        ]
         np.testing.assert_allclose(
             [upper, dual], haar.distance(target, reference), atol=1e-12
         )
@@ -259,20 +265,76 @@ def grouped(n):
     print(f"N={n}: grouped JAX instruments agree with dense gates and projectors.")
 
 
+def check_seeded_records():
+    """Compare replay's serialized rows to independent dense conditional histories."""
+    n, rate, index, batch = 4, 0.3, 1002, 4
+    design = {
+        "study": "formal",
+        "n": n,
+        "r": rate,
+        "start": index,
+        "stop": index + 1,
+        "tau_over_n": 1,
+        "batch": batch,
+        "histories": 16,
+        "exact": 0,
+    }
+    gates, masks, _ = haar.inputs(n, rate, index, 2)
+    state = bell(n)
+    for t in range(n):
+        state = circuit_layer(state, gates[t], t % 2, n)
+    direct, conditional = [], []
+    for block in range(4):
+        rng = np.random.default_rng([haar.SEED, 74, n, 300, index, batch, block])
+        uniforms = rng.random((2 * n, 1, batch))
+        a, b = group_reference(n, gates[n:], masks, state, uniforms)
+        direct.append(a)
+        conditional.append(b)
+    expected = stats.resolved(direct, conditional)
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "circuits.csv"
+        replay_size.write_records([design], path)
+        rows = size_report.read_rows(path)
+        assert len(rows) == 1
+        selected = size_report.selected_design(rows, [design])
+        z = selected[0]
+        assert (z["n"], z["r"], z["circuit"], z["histories"]) == (n, rate, index, 16)
+        rate_bounds = haar.rate_record(n, rate, index, 16, batch)[3:]
+        for i, (prefix, target) in enumerate((("", "te_h"), ("other_", "te_i"))):
+            values = [z[prefix + k] for k in ("upper", "dual", "radial")]
+            np.testing.assert_allclose(values, expected[target], atol=3e-12)
+            np.testing.assert_allclose(
+                rate_bounds[3 * i : 3 * i + 3], values, atol=3e-12
+            )
+        design.update(histories=512)
+        replay_size.write_records([design], path, mode="w")
+        nested = size_report.read_rows(path)
+        assert [z["histories"] for z in nested] == [256, 512]
+        cell = size_report.summarize(
+            size_report.selected_design(nested, [design]), {}, 32
+        )[0][0]
+        assert cell["histories"] == 512 and cell["circuits"] == 1
+    print("Both replayed distances match dense histories. Nested tiers count once.")
+
+
 def verify():
     haar.setup()
     exact_branches()
     exact_tree(3, np.array([0, 5, 0, 2, 0, 0]))
     grouped(4)
     grouped(7)
+    check_seeded_records()
     clifford_checks()
     h, i = haar.references(4)
     np.testing.assert_allclose(haar.distance(h, i), 11 / 16, atol=2e-14)
     for r in (0.0, 1.0):
-        te = haar.point(4, r, 4, "te", 8)
-        pe = haar.point(4, r, 4, "pe", 1)[4]
+        pe = haar.terminal_record(4, r, 4, "pe", 1)[4]
         if r == 0:
-            np.testing.assert_allclose(te[:2], (11 / 16, 0), atol=2e-13)
+            _, used, exact, *bounds = haar.rate_record(4, r, 4, 8, 4)
+            assert used == 0 and exact
+            np.testing.assert_allclose(
+                bounds, (11 / 16, 11 / 16, 11 / 16, 0, 0, 0), atol=2e-13
+            )
         else:
             np.testing.assert_allclose(pe, 4 / 5, atol=2e-13)
     print("Analytic endpoints and the single-trajectory PE bound agree.")

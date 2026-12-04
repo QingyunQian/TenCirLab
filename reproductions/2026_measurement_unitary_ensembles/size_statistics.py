@@ -1,14 +1,33 @@
 """Independent-batch bounds for the circuit-averaged trace distance."""
 
-import numpy as np
+from collections import defaultdict
+from math import comb
 
-import haar_scan as haar
+import numpy as np
 
 from tencirlab.measurement_instruments import bloch_operators
 
-HAAR, IDENT = haar.references(4)
+
+def dicke_basis(k):
+    basis = np.zeros((2**k, k + 1))
+    for i in range(2**k):
+        weight = i.bit_count()
+        basis[i, weight] = 1 / np.sqrt(comb(k, weight))
+    return basis
+
+
+def references(k):
+    basis = dicke_basis(k)
+    return basis @ basis.T / (k + 1), np.eye(2**k) / 2**k
+
+
+def distance(a, b):
+    return np.abs(np.linalg.eigvalsh(a - b)).sum() / 2
+
+
+HAAR, IDENT = references(4)
 SYM = 5 * HAAR
-DICKE = haar.dicke_basis(4)
+DICKE = dicke_basis(4)
 
 
 def isotropic(v):
@@ -40,30 +59,83 @@ def positive_projector(delta):
     return positive @ positive.conj().T
 
 
-def resolved(direct, drift, rate, exact):
-    """Upper by convexity, lower by a cross-fitted projector and a fixed witness."""
-    moments = combined(direct, drift)
+def phase_target(rate):
+    """Reference approached at the specified measurement rate in Figure 2(b)."""
+    return "te_i" if rate < 0.168 else "te_h"
 
-    def parts(x):
-        matrix = IDENT + np.tensordot(x, bloch_operators(4)[1], axes=1)
-        if rate < 0.168:
-            delta = matrix - IDENT
-            return 0.0, linear_distance(SYM, delta), delta
-        sym = DICKE.T @ matrix @ DICKE
-        radial = 1 - float(np.trace(sym).real)
-        # The complement of the symmetric sector is positive in the true moment.
-        return radial, radial, sym - np.eye(5) / 5
 
-    offset, witness, delta = parts(moments.mean(axis=0))
-    upper = offset + np.maximum(np.linalg.eigvalsh(delta), 0).sum()
-    if exact:
-        return np.array([upper, upper, witness])
-    halves = [parts(x.mean(axis=0))[2] for x in (moments[::2], moments[1::2])]
-    lower = (
-        offset
-        + sum(
-            linear_distance(positive_projector(a), b) for a, b in (halves, halves[::-1])
-        )
-        / 2
-    )
-    return np.array([upper, lower, witness])
+def resolved(direct, drift, exact=False, weights=None):
+    """Estimate both trace distances from the same fixed-circuit moment batches.
+
+    The first column is the plug-in upper estimate. The other two are lower
+    witnesses. With only one sampled batch the fixed witness is available.
+    """
+    moments = combined(np.asarray(direct), np.asarray(drift))
+
+    def matrix(values, counts):
+        mean = np.average(values, axis=0, weights=counts)
+        return IDENT + np.tensordot(mean, bloch_operators(4)[1], axes=1)
+
+    matrices = [matrix(moments, weights)]
+    if not exact and len(moments) > 1:
+        for start in (0, 1):
+            half_weights = None if weights is None else weights[start::2]
+            matrices.append(matrix(moments[start::2], half_weights))
+
+    def bounds(target):
+        if target == "te_i":
+            deltas = [m - IDENT for m in matrices]
+            offset = 0.0
+            radial = linear_distance(SYM, deltas[0])
+        else:
+            symmetric = [DICKE.T @ m @ DICKE for m in matrices]
+            offset = radial = 1 - float(np.trace(symmetric[0]).real)
+            deltas = [m - np.eye(5) / 5 for m in symmetric]
+        upper = offset + np.maximum(np.linalg.eigvalsh(deltas[0]), 0).sum()
+        if exact:
+            dual = upper
+        elif len(deltas) == 1:
+            dual = radial
+        else:
+            first, second = deltas[1:]
+            dual = (
+                offset
+                + (
+                    linear_distance(positive_projector(first), second)
+                    + linear_distance(positive_projector(second), first)
+                )
+                / 2
+            )
+        return (upper, dual, radial)
+
+    return {target: bounds(target) for target in ("te_h", "te_i")}
+
+
+def sample(rows, rng, repeats, fields=("upper", "dual", "radial")):
+    """Stratify by estimator; resample entire circuits including both history halves."""
+    strata = defaultdict(list)
+    for z in rows:
+        strata[z["study"]].append([z[f] for f in fields])
+    boot = np.zeros((repeats, 3))
+    for values in strata.values():
+        x = np.array(values)
+        pick = rng.integers(0, len(x), (repeats, len(x)))
+        boot += x[pick].sum(axis=1)
+    full = np.concatenate([np.array(v) for v in strata.values()])
+    return full.mean(axis=0), boot / len(rows)
+
+
+def point_summary(rows, rng, repeats, fields=("upper", "dual", "radial")):
+    """Circuit bootstrap, with three one-sided limits for the bounded observable."""
+    mean, boot = sample(rows, rng, repeats, fields)
+    tail = 0.05 / 3
+    return {
+        "upper": mean[0],
+        "upper_se": boot[:, 0].std(ddof=1),
+        "dual": mean[1],
+        "radial": mean[2],
+        "lower95": max(
+            0.0, np.quantile(boot[:, 1], tail), np.quantile(boot[:, 2], tail)
+        ),
+        "upper95": max(0.0, np.quantile(boot[:, 0], 1 - tail)),
+    }, boot

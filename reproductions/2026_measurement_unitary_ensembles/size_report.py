@@ -9,6 +9,7 @@ from scipy.optimize import brentq
 from scipy.special import logsumexp
 
 import haar_scan as haar
+from size_statistics import phase_target, point_summary, sample
 
 
 def write_csv(path, fields, rows):
@@ -32,8 +33,17 @@ def read_rows(path):
             "measurement_bits",
         ):
             row[field] = int(row[field])
-        for field in ("r", "upper", "dual", "radial"):
-            row[field] = float(row[field])
+        for field in (
+            "r",
+            "upper",
+            "dual",
+            "radial",
+            "other_upper",
+            "other_dual",
+            "other_radial",
+        ):
+            if field in row:
+                row[field] = float(row[field])
     return rows
 
 
@@ -78,20 +88,6 @@ def select(rows, cap):
     if len(by_circuit) != len(selected):
         raise ValueError("duplicate physical circuit in the primary ensemble")
     return selected
-
-
-def sample(rows, rng, repeats):
-    """Stratify by estimator; resample entire circuits including both history halves."""
-    strata = defaultdict(list)
-    for z in rows:
-        strata[z["study"]].append([z[f] for f in ("upper", "dual", "radial")])
-    boot = np.zeros((repeats, 3))
-    for values in strata.values():
-        x = np.array(values)
-        pick = rng.integers(0, len(x), (repeats, len(x)))
-        boot += x[pick].sum(axis=1)
-    full = np.concatenate([np.array(v) for v in strata.values()])
-    return full.mean(axis=0), boot / len(rows)
 
 
 def linear_bounds(positive, lower, upper):
@@ -191,20 +187,21 @@ def sensitivity(rows, reference, out, repeats):
         write_csv(out / "figure2b_confirmation.csv", result.keys(), [result])
 
 
-def summarize(rows, reference, repeats, cap=None):
+def summarize(rows, reference, repeats, cap=None, other=False):
     groups = defaultdict(list)
     for z in (rows if cap is None else select(rows, cap)):
         groups[z["n"], z["r"]].append(z)
     rng = np.random.default_rng([haar.SEED, 76])
     cells, slopes, samples, design = [], [], {}, []
     for (n, r), values in sorted(groups.items()):
-        mean, boot = sample(values, rng, repeats)
+        fields = (
+            ("other_upper", "other_dual", "other_radial")
+            if other
+            else ("upper", "dual", "radial")
+        )
+        stats, boot = point_summary(values, rng, repeats, fields)
         samples[n, r] = boot
-        paper = reference[n, r]
-        # Three one-sided limits cover both lower witnesses and the upper estimate.
-        tail = 0.05 / 3
-        lower95 = max(np.quantile(boot[:, 1], tail), np.quantile(boot[:, 2], tail))
-        upper95 = np.quantile(boot[:, 0], 1 - tail)
+        paper = reference.get((n, r), (None, None))
         gpu = [z["histories"] for z in values if z["study"] == "formal"]
         if gpu:
             seeds = sorted(z["circuit"] for z in values if z["study"] == "formal")
@@ -232,19 +229,14 @@ def summarize(rows, reference, repeats, cap=None):
                 "gpu_histories_per_circuit": gpu[0] if gpu else 0,
                 "exact_circuits": sum(z["exact"] for z in values),
                 "histories": sum(z["histories"] for z in values),
-                "upper": mean[0],
-                "upper_se": boot[:, 0].std(ddof=1),
-                "dual": mean[1],
-                "radial": mean[2],
-                "lower95": lower95,
-                "upper95": upper95,
+                **stats,
                 "paper2a": paper[0],
                 "paper2b": paper[1],
             }
         )
     for r in haar.SIZE_RATES:
         points = [z for z in cells if z["r"] == r]
-        if len(points) != 9:
+        if other or len(points) != 9 or any(z["paper2b"] is None for z in points):
             continue
         sizes = np.array([z["n"] for z in points])
         center = sizes - sizes.mean()
@@ -309,8 +301,26 @@ def include_fixed_intervals(best, fixed):
                 z[field] = max(z[field], other[field])
 
 
-def report(circuits, out, repeats=10000):
-    """Rebuild every size-study comparison from one set of per-circuit observations."""
+def selected_design(rows, design):
+    """Select each planned seed once at its final history count."""
+    by_key = {
+        (z["study"], z["n"], z["r"], z["circuit"], z["histories"]): z for z in rows
+    }
+    wanted = {
+        (z["study"], z["n"], z["r"], i, z["histories"])
+        for z in design
+        for i in range(z["start"], z["stop"])
+    }
+    if len(by_key) != len(rows) or not wanted.issubset(by_key):
+        raise ValueError("Missing or duplicated size-study records in the CSV")
+    selected = [z for key, z in by_key.items() if key in wanted]
+    if len({(z["n"], z["r"], z["circuit"]) for z in selected}) != len(selected):
+        raise ValueError("Duplicate physical circuit in the sampling design")
+    return selected
+
+
+def report(circuits, out, repeats=10000, small_design=None):
+    """Rebuild the size-study comparison from the serialized observations."""
     rows = read_rows(circuits)
     source = Path(__file__).resolve().parent / "reference" / "figure2b_reference.csv"
     with source.open() as stream:
@@ -318,12 +328,28 @@ def report(circuits, out, repeats=10000):
             (int(z["n"]), float(z["r"])): (float(z["figure2a"]), float(z["figure2b"]))
             for z in csv.DictReader(stream)
         }
-    fixed = summarize(rows, ref, repeats, 1024)
-    best = summarize(rows, ref, repeats, 8192)
-    include_fixed_intervals(best, fixed)
-    write_summary(out, fixed, "_1024")
+    small = small_design is not None
+    if small:
+        rows = selected_design(rows, small_design)
+        best = summarize(rows, ref, repeats)
+    else:
+        fixed = summarize(rows, ref, repeats, 1024)
+        best = summarize(rows, ref, repeats, 8192)
+        include_fixed_intervals(best, fixed)
+        write_summary(out, fixed, "_1024")
+        sensitivity(rows, ref, out, repeats)
+        disorder = [z for z in rows if z["study"] == "disorder"]
+        estimates = summarize(disorder, ref, repeats)[1]
+        if estimates:
+            write_csv(out / "figure2b_disorder.csv", estimates[0].keys(), estimates)
     write_summary(out, best, "")
-    sensitivity(rows, ref, out, repeats)
-    disorder = [z for z in rows if z["study"] == "disorder"]
-    estimates = summarize(disorder, ref, repeats)[1]
-    write_csv(out / "figure2b_disorder.csv", estimates[0].keys(), estimates)
+    shared = {(z["n"], z["r"], phase_target(z["r"])): z for z in best[0]}
+    if rows and "other_upper" in rows[0]:
+        other = summarize(rows, ref, repeats, None if small else 8192, other=True)
+        if not small:
+            fixed_other = summarize(rows, ref, repeats, 1024, other=True)
+            include_fixed_intervals(other, fixed_other)
+        for z in other[0]:
+            target = "te_h" if phase_target(z["r"]) == "te_i" else "te_i"
+            shared[z["n"], z["r"], target] = z
+    return shared, (best[0], best[1])

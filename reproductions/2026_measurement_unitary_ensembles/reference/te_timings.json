@@ -1,30 +1,45 @@
-[
-  {
-    "n": 16,
-    "r": 0.16,
-    "cold_seconds": 4.294691087678075,
-    "warm_seconds": [
-      0.4988285042345524,
-      0.9265733920037746
-    ],
-    "median_warm_seconds": 0.7127009481191635,
-    "peak_process_mib": 411.625,
-    "histories": 3,
-    "te_h": 0.5157595933793105,
-    "te_i": 0.48076384485244894
-  },
-  {
-    "n": 20,
-    "r": 0.16,
-    "cold_seconds": 46.11241342499852,
-    "warm_seconds": [
-      24.614849224686623,
-      29.463177368044853
-    ],
-    "median_warm_seconds": 27.039013296365738,
-    "peak_process_mib": 719.33203125,
-    "histories": 3,
-    "te_h": 0.5121109226165109,
-    "te_i": 0.5362882107609706
-  }
-]
+{
+  "method": "Grouped conditional fourth moments, one CPU history per batch",
+  "records": [
+    {
+      "n": 16,
+      "r": 0.16,
+      "batch": 1,
+      "cpu_cores": 4,
+      "cold_seconds": 2.192145496606827,
+      "warm_seconds": [
+        0.38874772004783154,
+        0.2945573031902313
+      ],
+      "median_warm_seconds": 0.34165251161903143,
+      "peak_rss_mib": 423.7578125,
+      "circuit": 0,
+      "gate_stream": 2,
+      "history_stream": 74,
+      "warmup_layers": 16,
+      "monitored_layers": 32
+    },
+    {
+      "n": 20,
+      "r": 0.16,
+      "batch": 1,
+      "cpu_cores": 4,
+      "cold_seconds": 19.31931928358972,
+      "warm_seconds": [
+        16.048701785504818,
+        14.928683396428823
+      ],
+      "median_warm_seconds": 15.48869259096682,
+      "peak_rss_mib": 710.61328125,
+      "circuit": 0,
+      "gate_stream": 2,
+      "history_stream": 74,
+      "warmup_layers": 20,
+      "monitored_layers": 40
+    }
+  ],
+  "planning_circuits": 16,
+  "planning_histories": 128,
+  "planning_nonzero_rates": 22,
+  "projected_serial_four_core_hours": 315.3398268725141
+}

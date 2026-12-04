@@ -1,6 +1,5 @@
 """Plot the three main-text figures from the circuit observations."""
 
-import csv
 from pathlib import Path
 
 import matplotlib as mpl
@@ -171,18 +170,20 @@ def paper_size_panel(ax, points, slopes):
     """Open circles are simulated upper estimates; lines fit these data alone."""
     colors = ("#fd9a4e", "#e25508", "#5ba3d0", "#083c7d")
     handles = []
-    bottom = min(z["lower95"] for z in points if z["lower95"] > 0)
+    bottom = min((z["lower95"] for z in points if z["lower95"] > 1e-13), default=1e-3)
+    sizes = sorted({z["n"] for z in points})
     for r, color in zip((0.02, 0.10, 0.20, 0.30), colors):
         data = sorted((z for z in points if z["r"] == r), key=lambda z: z["n"])
         n = np.array([z["n"] for z in data])
         y = np.array([z["upper"] for z in data])
-        fit = next(z for z in slopes if z["r"] == r)
-        ax.plot(
-            n,
-            np.exp(fit["log_intercept"] - fit["lambda_tcng"] * n),
-            color=color,
-            lw=1.25,
-        )
+        fit = next((z for z in slopes if z["r"] == r), None)
+        if fit is not None:
+            ax.plot(
+                n,
+                np.exp(fit["log_intercept"] - fit["lambda_tcng"] * n),
+                color=color,
+                lw=1.25,
+            )
         ax.vlines(
             n,
             [max(z["lower95"], bottom / 2) for z in data],
@@ -207,8 +208,8 @@ def paper_size_panel(ax, points, slopes):
         handles.append((line, f"{r:g}"))
     ax.set_yscale("log")
     ax.set(
-        xlim=(11, 21),
-        xticks=(12, 15, 18, 20),
+        xlim=(sizes[0] - 1, sizes[-1] + 1),
+        xticks=(12, 15, 18, 20) if slopes else sizes,
         ylim=(
             min(4.8e-4, bottom * 0.75),
             max(0.255, 1.08 * max(z["upper95"] for z in points)),
@@ -220,11 +221,11 @@ def paper_size_panel(ax, points, slopes):
     strong = rates_legend(ax, handles[2:], "center right", (1.03, 0.33))
     for legend in (weak, strong):
         for handle in legend.get_lines():
-            handle.set_linestyle("-")
+            handle.set_linestyle("-" if slopes else "none")
             handle.set_linewidth(1.1)
 
 
-def figure2(rows, example, extended=None):
+def figure2(rows, example, size_tables):
     fig, (a, b) = plt.subplots(
         1, 2, figsize=(7.15, 2.95), gridspec_kw={"width_ratios": (2.25, 1)}
     )
@@ -234,8 +235,17 @@ def figure2(rows, example, extended=None):
     small.set_ylim(-0.035, 0.74)
     for n, shade in zip(sizes, np.linspace(0.37, 0.88, len(sizes))):
         for s, palette in (("te_h", "Blues"), ("te_i", "Oranges")):
-            x, y, _ = series(rows, s, n=n)
+            x, y, group = series(rows, s, n=n)
             color = mpl.colormaps[palette](shade)
+            a.vlines(
+                x,
+                [z["lower95"] for z in group],
+                [z["upper95"] for z in group],
+                color=color,
+                lw=0.7,
+                alpha=0.55,
+                zorder=1,
+            )
             lines(a, x, y, color, sparse=n == 14)
             lines(
                 small,
@@ -255,28 +265,7 @@ def figure2(rows, example, extended=None):
         xlabel=r"$r$",
     )
     label_pair(a, True)
-    if extended:
-        paper_size_panel(b, *extended)
-    else:
-        handles = size_panel(
-            b,
-            rows,
-            [
-                ("te_i", 0.02, "#fd9345"),
-                ("te_i", 0.1, "#da570c"),
-                ("te_h", 0.2, "#56a1d2"),
-                ("te_h", 0.3, "#104985"),
-            ],
-            "o",
-        )
-        if handles:
-            b.add_artist(rates_legend(b, handles[:2], "center right", (1.01, 0.59)))
-            rates_legend(b, handles[2:], "lower right", (1.01, 0.075))
-        b.set(
-            xticks=(8, 10, 12, 14) if example else sizes,
-            xlim=(7.7, 14.3) if example else (3.7, 6.3),
-            ylim=(4e-4, 0.58),
-        )
+    paper_size_panel(b, *size_tables)
     panel(a, "a", -0.19, 1.065)
     panel(b, "b", -0.32, 1.065)
     return fig
@@ -404,22 +393,8 @@ def figure4(rows, example):
     return fig
 
 
-def plot_size_result(out):
-    """Render the published-size panel directly from its two numerical tables."""
-    paths = (out / "figure2b_points.csv", out / "figure2b_slopes.csv")
-    tables = []
-    for path in paths:
-        with path.open() as stream:
-            tables.append(
-                [
-                    {k: float(v) for k, v in row.items()}
-                    for row in csv.DictReader(stream)
-                ]
-            )
-    if len(tables[0]) != 36 or len(tables[1]) != 4:
-        raise ValueError(
-            "Figure 2(b) requires nine sizes at each of the four measurement rates"
-        )
+def plot_size_result(out, tables):
+    """Render the separate size panel from the same observations as Figure 2."""
     with mpl.rc_context(STYLE):
         standalone, ax = plt.subplots(figsize=(3.5, 3.2))
         standalone.subplots_adjust(left=0.21, right=0.96, bottom=0.185, top=0.91)
@@ -427,15 +402,12 @@ def plot_size_result(out):
         panel(ax, "b", -0.23, 1.075)
         standalone.savefig(out / "figure2b.png", dpi=240)
         plt.close(standalone)
-    return tables
 
 
-def plot(out, scale, records):
+def plot(out, scale, records, shared, size_tables):
     out = Path(out)
-    rows = results.summarize(records, scale, out)
-    extended = None
-    if (out / "figure2b_slopes.csv").is_file():
-        extended = plot_size_result(out)
+    rows = results.summarize(records, scale, out, shared)
+    plot_size_result(out, size_tables)
     with mpl.rc_context(STYLE):
         for build, name in (
             (figure2, "figure2.png"),
@@ -443,7 +415,7 @@ def plot(out, scale, records):
             (figure4, "figure4.png"),
         ):
             if build is figure2:
-                fig = figure2(rows, scale == "default", extended)
+                fig = figure2(rows, scale == "default", size_tables)
             else:
                 fig = build(rows, scale == "default")
             fig.savefig(out / name, dpi=220)

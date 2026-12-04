@@ -95,7 +95,7 @@ def clifford_fit(counts, min_size, window):
     }
 
 
-def summarize(records, scale, out):
+def summarize(records, scale, out, shared):
     paper = {
         (int(x["n"]), float(x["r"]), x["observable"]): float(x["paper_marker"])
         for x in read(
@@ -106,7 +106,7 @@ def summarize(records, scale, out):
     details = {"scale": scale, "seed": haar.SEED}
     elapsed = defaultdict(float)
 
-    def add(n, r, s, c, shots, value, se, lo, hi):
+    def add(n, r, s, c, shots, value, se, lo, hi, **extra):
         ref = paper.get((n, r, s))
         rows.append(
             {
@@ -121,34 +121,62 @@ def summarize(records, scale, out):
                 "upper95": float(hi),
                 "paper_marker": ref,
                 "difference": float(value) - ref if ref is not None else None,
+                **extra,
             }
         )
 
-    for part, colnames in (("te", ("te_h", "te_i")), ("pe", ("pe_h",))):
-        for n, (count, shots, rates) in haar.plan(scale, part).items():
-            by_rate = defaultdict(list)
-            for row in read(records / f"{part}_{n}.csv"):
-                by_rate[float(row["r"])].append(row)
-                elapsed[part] += float(row["seconds"])
-            assert set(by_rate) == set(rates)
-            for rate, group in by_rate.items():
-                c = 1 if part == "te" and rate == 0 else count
-                assert sorted(int(x["circuit"]) for x in group) == list(range(c))
-                samples = 1 if part == "pe" or rate == 0 else shots
-                assert all(int(x["histories"]) == samples for x in group)
-                for s in colnames:
-                    avg, se = mean_sem([float(x[s]) for x in group])
-                    add(
-                        n,
-                        rate,
-                        s,
-                        c,
-                        samples,
-                        avg,
-                        se,
-                        avg - 1.96 * se,
-                        avg + 1.96 * se,
-                    )
+    for n, (count, shots, rates) in haar.plan(scale, "te").items():
+        missing = [
+            r
+            for r in rates
+            if any((n, r, target) not in shared for target in ("te_h", "te_i"))
+        ]
+        independent = {}
+        if missing:
+            path = records / f"te_bounds_{n}.csv"
+            elapsed["te"] += sum(
+                float(z["seconds"]) for z in read(path) if float(z["r"]) in missing
+            )
+            independent = {
+                (z["r"], z["observable"]): z
+                for z in haar.rate_estimates(
+                    path, n, count, shots, missing, 128 if scale == "test" else 10000
+                )
+            }
+        for rate in rates:
+            for target in ("te_h", "te_i"):
+                value = shared.get((n, rate, target))
+                source = "size study"
+                if value is None:
+                    value = independent[rate, target]
+                    source = "rate scan"
+                add(
+                    n,
+                    rate,
+                    target,
+                    value["circuits"],
+                    value.get("histories_per_circuit"),
+                    value["upper"],
+                    value["upper_se"],
+                    value["lower95"],
+                    value["upper95"],
+                    source=source,
+                    sampled_histories=value["histories"],
+                    exact_circuits=value["exact_circuits"],
+                    dual=value["dual"],
+                    radial=value["radial"],
+                )
+    for n, (count, _, rates) in haar.plan(scale, "pe").items():
+        by_rate = defaultdict(list)
+        for row in read(records / f"pe_{n}.csv"):
+            by_rate[float(row["r"])].append(row)
+            elapsed["pe"] += float(row["seconds"])
+        assert set(by_rate) == set(rates)
+        for rate, group in by_rate.items():
+            assert sorted(int(x["circuit"]) for x in group) == list(range(count))
+            assert all(int(x["histories"]) == 1 for x in group)
+            avg, se = mean_sem([float(x["pe_h"]) for x in group])
+            add(n, rate, "pe_h", count, 1, avg, se, avg - 1.96 * se, avg + 1.96 * se)
     counts = defaultdict(lambda: np.zeros(4, dtype=int))
     blocks = defaultdict(set)
     for x in read(records / "clifford.csv"):
@@ -196,16 +224,10 @@ def summarize(records, scale, out):
         same = [x for x in read(records / "convergence_12.csv") if float(x["r"]) == 0.3]
         assert sorted(int(x["circuit"]) for x in same) == list(range(8))
         elapsed["convergence"] = sum(float(x["seconds"]) for x in same)
-        base = read(records / "te_12.csv")
-        base = [x for x in base if float(x["r"]) == 0.3 and int(x["circuit"]) < 8]
-        convergence = {}
-        for src in (base, same):
-            shots = int(src[0]["histories"])
-            for div, key in ((4, "te_h_quarter"), (2, "te_h_half"), (1, "te_h")):
-                convergence[shots // div] = mean_sem([float(x[key]) for x in src])
-        details["te_h_convergence_n12_r030_mean_sem"] = dict(
-            sorted(convergence.items())
-        )
+        details["direct_te_h_bias_diagnostic_n12_r030_mean_sem"] = {
+            1024 // div: mean_sem([float(x[key]) for x in same])
+            for div, key in ((4, "te_h_quarter"), (2, "te_h_half"), (1, "te_h"))
+        }
         details["paper_errors"] = {}
         for s in ("te_h", "te_i", "pe_h", "h3", "i3", "h4", "i4"):
             matched = [
@@ -242,14 +264,16 @@ def summarize(records, scale, out):
             s: sum(x["circuits"] for x in rows if x["observable"] == s)
             for s in ("te_h", "pe_h", "q")
         }
-        details["haar_base_te_histories"] = sum(
-            x["circuits"] * x["histories_per_circuit"]
-            for x in rows
-            if x["observable"] == "te_h"
+        trajectory = [x for x in rows if x["observable"] == "te_h"]
+        details["figure2a_sampled_histories"] = sum(
+            x["sampled_histories"] for x in trajectory
         )
-        details["extra_unique_histories_in_convergence_run"] = sum(
-            int(x["histories"]) for x in same
-        ) - sum(int(x["histories"]) for x in base)
+        details["figure2a_exact_circuits"] = sum(
+            x["exact_circuits"] for x in trajectory
+        )
+        details["size_cells_shared_by_both_panels"] = sum(
+            x["source"] == "size study" for x in trajectory
+        )
     with (out / "estimates.csv").open("w", newline="") as dest:
         writer = csv.DictWriter(dest, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
