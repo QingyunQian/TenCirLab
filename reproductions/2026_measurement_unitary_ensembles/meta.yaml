@@ -1,0 +1,72 @@
+title: "Ensemble Phase Transitions in Measurement-Unitary Hybrid Quantum Circuits"
+arxiv_id: "2611.17322"
+url: "https://arxiv.org/abs/2611.17322"
+year: 2026
+authors: ["Saptarshi Mandal", "Sthitadhi Roy"]
+tags: ["random-circuit", "many-body-physics", "entanglement"]
+features: ["circuit", "stabilizer", "jit", "vmap"]
+components: ["tencirlab.measurement_instruments", "tencirlab.monitored_circuits", "tencirlab.projected_ensembles"]
+status: partial
+scales:
+  test: {device: cpu, runtime: "30 s on two cores", memory: "489 MiB peak RSS"}
+  default: {device: cpu, runtime: "about 77 min for the base scan with eight Clifford workers, or 24 s for a four-core archive redraw", memory: "about 0.8 GiB per process in the mixed default validation"}
+card_title: "Figure 3 · Clifford ensembles across purification"
+summary: "Clifford trajectories approach a 3-design, while increasing the measurement rate drives the two Haar ensembles in opposite directions."
+setup: >-
+  Entangle a reference qubit with site one of an open chain. Scramble N layers,
+  then alternate two-qubit gates and random projective measurements for 2N layers.
+  Random Haar circuits resolve Born histories within each circuit. The projected
+  ensemble resolves the remaining system spins within one trajectory. For Clifford
+  gates, pool the reference Pauli axes over independent circuits before taking distances.
+description: >-
+  Figure 3 covers all five published sizes through N=512 with 8,277 circuits,
+  giving a crossing of 0.15931 and exponent 1.394. Figure 2(a) uses N=8–14,
+  and uses finite-history bounds at every rate. At the eight shared coordinates the two panels use identical circuits and bounds. At N=12, r=0.30 the common Haar distance is 0.02978 (0.01664–0.04305). Figure 2(b)
+  reanalyses 2,732 primary simulated circuits at all 36 paper coordinates.
+  Both high-rate slope intervals contain the paper slopes. At N=12 and r=0.02
+  a separate 512-circuit test puts the 95% lower bound at 0.00494 for scrambling
+  depth N, above the graphical reading 0.00392. Doubling the warm-up changes
+  the size dependence. Figure 4 samples N=12–18. Rare Clifford tails and
+  the full N=24 projected ensemble remain unresolved.
+paper_scale: >-
+  The paper gives sizes but omits disorder and trajectory sample counts.
+  The separate size scan used 2.430 A800-hours plus independent CPU samples.
+  At r=0.30, N=12,16,20 gave 348,78,10 histories/s, with measured accelerator
+  allocations of 0.035,0.278,0.926 GB. At N=20 a 12-circuit, 1,024-history
+  grid point costs about 20 min at the measured rate. At r=0.16 the N=16,18,20
+  projected CPU trajectories took 1.39,10.19,49.32 s. One N=24 cold trajectory
+  including the full readout took 974 s and 5.45 GiB peak process RSS. An
+  illustrative 128 independent cold runs would take about 35 serial hours at
+  that measured cost. Over all nine sizes and 23 Figure 2(a) rates, a serial
+  four-core grouped-estimator projection is 315 hours for 16 circuits with 128 histories at each
+  nonzero rate. Across seven even sizes and 26 Figure 4 rates, 128 trajectories
+  per point project to 1,160 serial four-core hours. The grouped estimator took
+  0.342 and 15.49 s per warmed N=16,20 history with peaks of 424 and 711 MiB.
+  Both projections extrapolate measured
+  CPU costs at r=0.16 in log time versus size. The paper does not specify these
+  repeat counts. The N=24 value is a timing observation only.
+outputs:
+  - {target: "Figure 3(a–d) · Clifford trajectory ensemble", path: outputs/result.png}
+  - {target: "Figure 2(a,b) · Haar trajectory ensemble", path: outputs/figure2.png}
+  - {target: "Figure 2(b) · All published sizes and rates", path: outputs/figure2b.png}
+  - {target: "Figure 4(a,b) · Haar projected ensemble", path: outputs/figure4.png}
+  - {target: "Base circuit averages, errors and graphical paper readings", path: outputs/estimates.csv}
+  - {target: "Clifford scaling fits, sample counts and base-scan comparisons", path: outputs/summary.json}
+  - {target: "Figure 2(b) · Simulation estimates, confidence limits and paper markers", path: outputs/figure2b_points.csv}
+  - {target: "Figure 2(b) · Size exponents and curvature", path: outputs/figure2b_slopes.csv}
+  - {target: "Fixed-history pointwise estimates", path: outputs/figure2b_points_1024.csv}
+  - {target: "Fixed-history size exponents", path: outputs/figure2b_slopes_1024.csv}
+  - {target: "Balanced accelerator sample in the primary estimates", path: outputs/figure2b_design.csv}
+  - {target: "Independent weak-rate magnitude test", path: outputs/figure2b_confirmation.csv}
+  - {target: "Independent disorder samples at both weak rates", path: outputs/figure2b_disorder.csv}
+  - {target: "Paired scrambling-depth dependence", path: outputs/figure2b_warmup.csv}
+  - {target: "Doubled-scrambling size exponent", path: outputs/figure2b_warmup_slope.csv}
+budget_note: >-
+  The eight plotted panels use two different averaging orders, a stabilizer
+  finite-size fit and rare-event limits. The paper-size panel additionally
+  needs a fixed-circuit CPU reference to replay the archived samples, control
+  variates, two independent lower witnesses, a stratified bootstrap and a
+  scrambling-depth comparison. The reusable evolution, projected moments and
+  grouped JAX measurement instruments live in the library.
+migrated_from: "Unpublished TensorCircuit-NG example examples/reproduce_papers/2026_measurement_unitary_ensembles, source tree c10b7350b4b6e758e40579ca8dd486698226a8eb"
+contributors: ["QingyunQian"]

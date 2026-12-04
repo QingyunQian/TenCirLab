@@ -21,3 +21,12 @@ def test_charge_conserving_brickwork():
     dense_even = np.kron(*np.asarray(gates[0]))
     dense_odd = np.kron(np.eye(2), np.kron(gates[1, 0], np.eye(2)))
     np.testing.assert_allclose(final, dense_odd @ dense_even @ initial, atol=2e-6)
+
+
+def test_brickwork_spectators_and_odd_bonds():
+    gates = charge_haar_gates(jax.random.key(16), (2,), jnp.complex64)
+    rng = np.random.default_rng(1)
+    rows = rng.normal(size=(2, 3, 32)) + 1j * rng.normal(size=(2, 3, 32))
+    expected = np.kron(np.eye(2), np.kron(*np.asarray(gates))) @ rows.reshape(-1, 32).T
+    actual = brickwork_layer(jnp.asarray(rows), gates, 1, batched=True)
+    np.testing.assert_allclose(actual, expected.T.reshape(rows.shape), atol=2e-6)

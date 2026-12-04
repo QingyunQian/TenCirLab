@@ -1,4 +1,4 @@
-"""Charge-conserving Haar gates and open-chain brickwork evolution."""
+"""Haar gates and open-chain brickwork evolution."""
 
 from functools import partial
 
@@ -20,20 +20,27 @@ def charge_haar_gates(
     return gates.at[..., 0, 0].set(phases[..., 0]).at[..., 3, 3].set(phases[..., 1])
 
 
-@partial(jax.jit, static_argnames=("parity",))
-def brickwork_layer(state: jax.Array, gates: jax.Array, parity: int) -> jax.Array:
+@partial(jax.jit, static_argnames=("parity", "batched"))
+def brickwork_layer(
+    state: jax.Array, gates: jax.Array, parity: int, *, batched: bool = False
+) -> jax.Array:
     """
     Apply disjoint two-qubit gates to bonds starting at parity, parity+2, ... .
 
+    By default the chain occupies the flattened state. With batched=True the
+    last axis holds the chain and all leading dimensions are preserved.
     Site 0 is the most significant bit. Neighbouring gates are fused in pairs
     into 16-by-16 blocks, which is several times faster on GPU than one
     contraction per gate.
     """
-    n_sites = state.size.bit_length() - 1
+    shape = state.shape if batched else (state.size,)
+    n_sites = shape[-1].bit_length() - 1
     sites = range(parity, n_sites - 1, 2)
     for k in range(0, len(sites), 2):
         block = gates[k] if k + 1 == len(sites) else jnp.kron(gates[k], gates[k + 1])
         state = jnp.einsum(
-            "ij,ajb->aib", block, state.reshape(2 ** sites[k], len(block), -1)
+            "ij,ajb->aib",
+            block,
+            state.reshape(-1, len(block), shape[-1] // (2 ** sites[k] * len(block))),
         )
-    return state.reshape(-1)
+    return state.reshape(shape)

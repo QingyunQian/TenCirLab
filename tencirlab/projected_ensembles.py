@@ -6,7 +6,8 @@ See Chang et al., arXiv:2408.15325, Eqs. (11) and (21)-(23).
 """
 
 from functools import partial
-from math import comb
+from itertools import combinations_with_replacement
+from math import comb, factorial, prod, sqrt
 
 import jax
 import jax.numpy as jnp
@@ -23,29 +24,53 @@ def sector_haar_state(
     return z * jnp.sqrt(weights[charges] / norms[charges])
 
 
-def projected_second_moment(amplitudes: jax.Array) -> jax.Array:
+def projected_moment(
+    amplitudes: jax.Array, order: int = 2, block_size: int = 2**18
+) -> jax.Array:
     """
-    Return the Born-weighted moment for A-by-outcome unnormalized amplitudes.
+    Return the Born-weighted tensor power in the ordered symmetric basis.
 
     Stream the Gram matrix over bath outcomes. A zero Born weight contributes
     zero through its zero amplitude column.
     """
     dim, outcomes = amplitudes.shape
-    i, j = jnp.triu_indices(dim)
-    factor = jnp.sqrt(1 + (i != j).astype(amplitudes.real.dtype))[:, None]
-    width = min(outcomes, 2**18)
+    if order == 2:
+        i, j = jnp.triu_indices(dim)
+        indices = (i, j)
+        factors = jnp.sqrt(1 + (i != j).astype(amplitudes.real.dtype))
+    else:
+        fields = list(combinations_with_replacement(range(dim), order))
+        indices = tuple(jnp.array(slot) for slot in zip(*fields))
+        factors = jnp.array(
+            [
+                sqrt(factorial(order) / prod(factorial(f.count(k)) for k in set(f)))
+                for f in fields
+            ],
+            dtype=amplitudes.real.dtype,
+        )
+    width = min(outcomes, block_size)
     padded = jnp.pad(amplitudes, ((0, 0), (0, -outcomes % width)))
     blocks = padded.reshape(dim, -1, width).swapaxes(0, 1)
 
     def accumulate(total, columns):
         born = jnp.sum(jnp.abs(columns) ** 2, axis=0)
-        pairs = (
-            factor * columns[i] * columns[j] / jnp.sqrt(jnp.where(born > 0, born, 1))
-        )
-        return total + pairs @ pairs.conj().T, None
+        norm = jnp.sqrt(jnp.where(born > 0, born, 1))
+        copies = factors[:, None] * columns[indices[0]]
+        if order == 2:
+            copies = copies * columns[indices[1]] / norm
+        else:
+            normalized = columns / norm
+            for slot in indices[1:]:
+                copies = copies * normalized[slot]
+        return total + copies @ copies.conj().T, None
 
-    initial = jnp.zeros((len(i), len(i)), dtype=amplitudes.dtype)
+    initial = jnp.zeros((len(factors), len(factors)), dtype=amplitudes.dtype)
     return jax.lax.scan(accumulate, initial, blocks)[0]
+
+
+def projected_second_moment(amplitudes: jax.Array) -> jax.Array:
+    """Born-weighted two-copy specialization for projected ensembles."""
+    return projected_moment(amplitudes, 2)
 
 
 @partial(jax.jit, static_argnames=("n_keep",))

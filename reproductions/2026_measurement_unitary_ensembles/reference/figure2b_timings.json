@@ -1,0 +1,61 @@
+{
+  "device": "NVIDIA A800 80GB PCIe",
+  "devices": 1,
+  "execution": "shared GPU",
+  "jax": "0.7.0",
+  "tensorcircuit": "1.11.0",
+  "dtype": "complex128",
+  "microbenchmark_wall_s": 28.89,
+  "microbenchmark": [
+    {
+      "n": 12,
+      "r": 0.3,
+      "batch": 64,
+      "cold_call_s": 1.6347336834296584,
+      "warm_calls_s": [
+        0.18390157353132963,
+        0.18405500333756208
+      ],
+      "histories_per_s": 347.867134457032,
+      "total_s": 3.1898048063740134,
+      "peak_bytes": 34772224
+    },
+    {
+      "n": 16,
+      "r": 0.3,
+      "batch": 32,
+      "cold_call_s": 2.1947309728711843,
+      "warm_calls_s": [
+        0.4082508748397231,
+        0.4081262182444334
+      ],
+      "histories_per_s": 78.39514428095613,
+      "total_s": 3.418257214128971,
+      "peak_bytes": 277834240
+    },
+    {
+      "n": 20,
+      "r": 0.3,
+      "batch": 8,
+      "cold_call_s": 2.460329140536487,
+      "warm_calls_s": [
+        0.7952215075492859,
+        0.7945351144298911
+      ],
+      "histories_per_s": 10.06443362385917,
+      "total_s": 5.3009210443124175,
+      "peak_bytes": 926425088
+    }
+  ],
+  "low_rate_scan_wall_s": 1624.23,
+  "high_rate_scan_wall_s": 7122.49,
+  "formal_wall_s": 8746.74,
+  "formal_gpu_hours": 2.42965,
+  "matched_gpu_cpu_max_absolute_coefficient_error": {
+    "N12_r0.02": 1.3010426069826053e-17,
+    "N13_r0.1": 1.734723475976807e-16,
+    "N16_r0.2": 1.1102230246251565e-15,
+    "N12_r0.3": 4.128641872824801e-16,
+    "N16_r0.3": 3.7470027081099033e-16
+  }
+}

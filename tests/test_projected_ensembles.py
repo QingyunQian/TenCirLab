@@ -1,5 +1,7 @@
 """Check Born weights, charge-sector sampling and the Haar limit."""
 
+from itertools import combinations_with_replacement, permutations
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -52,3 +54,26 @@ def test_rotated_bath_moment_against_circuit():
         expected = pe.projected_second_moment(circuit.state().reshape(4, -1))
         moment = pe.rotated_bath_moment(state, jnp.array(0.41), 2)
     np.testing.assert_allclose(moment, expected, atol=1e-6)
+
+
+def test_four_copy_moment_streams_zero_weight_columns():
+    rng = np.random.default_rng(42)
+    x = rng.normal(size=(3, 11)) + 1j * rng.normal(size=(3, 11))
+    x[:, 2] = 0
+    x /= np.linalg.norm(x)
+    full = np.zeros((81, 81), complex)
+    for v in x.T:
+        weight = np.vdot(v, v).real
+        if weight:
+            pair = np.kron(v, v)
+            power = np.kron(pair, pair)
+            full += np.outer(power, power.conj()) / weight**3
+    symmetric = []
+    for basis in combinations_with_replacement(range(3), 4):
+        column = np.zeros((3,) * 4)
+        for term in set(permutations(basis)):
+            column[term] = 1
+        symmetric.append(column.ravel() / np.linalg.norm(column))
+    matrix = np.stack(symmetric)
+    actual = pe.projected_moment(jnp.asarray(x), 4, block_size=4)
+    np.testing.assert_allclose(actual, matrix @ full @ matrix.T, atol=2e-6)

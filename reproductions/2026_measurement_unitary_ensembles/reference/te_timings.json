@@ -1,0 +1,45 @@
+{
+  "method": "Grouped conditional fourth moments, one CPU history per batch",
+  "records": [
+    {
+      "n": 16,
+      "r": 0.16,
+      "batch": 1,
+      "cpu_cores": 4,
+      "cold_seconds": 2.192145496606827,
+      "warm_seconds": [
+        0.38874772004783154,
+        0.2945573031902313
+      ],
+      "median_warm_seconds": 0.34165251161903143,
+      "peak_rss_mib": 423.7578125,
+      "circuit": 0,
+      "gate_stream": 2,
+      "history_stream": 74,
+      "warmup_layers": 16,
+      "monitored_layers": 32
+    },
+    {
+      "n": 20,
+      "r": 0.16,
+      "batch": 1,
+      "cpu_cores": 4,
+      "cold_seconds": 19.31931928358972,
+      "warm_seconds": [
+        16.048701785504818,
+        14.928683396428823
+      ],
+      "median_warm_seconds": 15.48869259096682,
+      "peak_rss_mib": 710.61328125,
+      "circuit": 0,
+      "gate_stream": 2,
+      "history_stream": 74,
+      "warmup_layers": 20,
+      "monitored_layers": 40
+    }
+  ],
+  "planning_circuits": 16,
+  "planning_histories": 128,
+  "planning_nonzero_rates": 22,
+  "projected_serial_four_core_hours": 315.3398268725141
+}
