@@ -35,7 +35,7 @@ Include the CPU Born-tree implementation to replay the exact and compressed samp
 
 ## Outcome
 
-The reproduction has 1,821 counted paper-specific lines across the eight panels, replay and uncertainty analysis. The declared size exception and computational breakdown are in its metadata.
+The reproduction has 1,817 counted paper-specific lines across the eight panels, replay and uncertainty analysis. The declared size exception and computational breakdown are in its metadata.
 
 Figures 2–4 are **partial**. The Clifford crossing and exponent agree at the reported precision. Figure 2(b) covers all 36 published coordinates. Its independent weak-rate lower bound exceeds the paper marker at scrambling depth $N$. Figure 4 reaches $N=18$ in the ensemble average. The updated base scan projects to 77 min with eight Clifford workers. The separate formal scan used 2.430 A800-hours. A CPU redraw of the default took 24 s. The CI-scale reproduction from seeds took 30 s on two cores.
 

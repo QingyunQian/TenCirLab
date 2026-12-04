@@ -38,14 +38,10 @@ def circuit_records(design, index):
     warm, batch, histories, exact = (
         int(design[k]) for k in ("tau_over_n", "batch", "histories", "exact")
     )
-    if (
-        batch < 1
-        or (exact and (histories != 0 or study == "formal"))
-        or (not exact and (histories < 1 or histories % batch))
-    ):
-        raise ValueError(
-            "Use complete batches, or a CPU tree with zero sampled histories."
-        )
+    if batch < 1 or histories < 0 or histories % batch:
+        raise ValueError("Use complete positive batches for sampled histories.")
+    if bool(exact) != (histories == 0) or (exact and study == "formal"):
+        raise ValueError("Zero sampled histories require an exact CPU tree.")
     gates, masks, _ = haar.inputs(n, rate, index, 2)
     initial = haar.kernels(n)[0](gates[:n])
     if warm > 1:

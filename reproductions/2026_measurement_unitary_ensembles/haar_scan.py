@@ -242,7 +242,7 @@ def run(part, out, grid, batch_size=16):
                         )
                         if done[rate, i] != (per_circuit, batch):
                             raise ValueError(
-                                "History count or batch changed. Use a new records directory."
+                                "Changed sampling budget. Use new records."
                             )
                         continue
                     start = perf_counter()
