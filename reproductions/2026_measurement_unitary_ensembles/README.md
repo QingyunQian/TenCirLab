@@ -1,0 +1,73 @@
+# Ensemble phase transitions in measurement-unitary hybrid quantum circuits
+
+A reference qubit starts in a Bell pair with site one of an open chain. For a given circuit, the outcomes of its bulk measurements define an ensemble of reference density matrices. A second ensemble comes from taking one bulk trajectory and then measuring every remaining system qubit. At strong measurement the first ensemble moves toward Haar, while the second moves away. Random Clifford gates give a third test, since the six Pauli poles match the Haar moment through order three and differ at order four. [Mandal and Roy, arXiv:2611.17322v1](https://arxiv.org/html/2611.17322v1)
+
+| Target | Calculation | Comparison |
+| --- | --- | --- |
+| [Figure 2(a)](outputs/figure2.png) | Haar trajectories at $N=8,10,12$ across the rate scan and $N=14$ at four rates | Mean absolute error at 18 matching points is 0.0342 to Haar and 0.0154 to identity. At $N=12,r=0.30$ the direct 128-history Haar estimate is 0.0913(47) and the paper marker is 0.0248. |
+| [Figure 2(b)](outputs/figure2b.png) | All nine sizes $N=12,13,\ldots,20$ at four rates | Every fit decays. Both high-rate slope intervals include the paper. The independent weak-rate test gives a lower bound above the paper marker. [Point estimates](outputs/figure2b_points.csv) |
+| [Figure 3(a–d)](outputs/result.png) | 8,277 Clifford circuits at $N=32,64,128,256,512$ | The free fit gives $r_c=0.15931$ (95% interval 0.15863–0.16000) and $\nu=1.394$ (1.21–1.60). The paper uses about 0.16 and 1.3. The rarest tails fall below the sampled resolution. |
+| [Figure 4(a,b)](outputs/figure4.png) | All boundary outcomes of 3,840 independent trajectories at $N=12,14,16$ and four rates at $N=18$ | Mean absolute error 0.0113 over 43 shared coordinates. The largest paper size, $N=24$, has a separate timing measurement. |
+
+At strong measurement all 1,008 Clifford circuits at $r=0.30,0.40$ purified the probe. The observed X, Y and Z axis counts were 331, 339 and 338. Reconstructing the moments from those frequencies gives Haar distances 0.00374 at order three and 0.10000 at order four. The drawn collapse insets use the paper's scaling parameters. The independent fits and errors against the authors’ graphical readings are available separately. [Numerical summary](outputs/summary.json) · [Reference coordinates](reference/paper_points.csv)
+
+## Circuit and measurements
+
+The open circles at the four sampled rates for $N=14$ in Figure 2(a) and $N=18$ in Figure 4(a) also appear in their collapse insets. These sparse series have no connecting line.
+
+The primary protocol uses $N$ scrambling layers and $2N$ monitored layers. Even and odd bonds alternate across both stages. Each site is measured independently with probability $r$ after each monitored layer. For Figure 2 the simulation fixes the gates and measurement locations, averages $\rho_R^{\otimes 4}$ over Born histories, takes the trace distance, then averages distances over circuits. For Figure 4 it takes the distance of each individual trajectory's Born-weighted boundary ensemble first. In Figure 3, Eq. (12) pools Clifford trajectories before taking the distance. The Clifford probe’s unsigned axis is independent of its measurement signs. The paper specifies the scrambling depth up to an order-one factor. [Model and observables](https://arxiv.org/html/2611.17322v1#S2)
+
+## Figure 2(b)
+
+The primary sample comprises 2,732 independent circuits, including 169 exact Born trees and 591,840 sampled histories on the other circuits. The open circles are simulation estimates. Both the fits and the vertical uncertainty bars use simulated circuits. The two panels of the paper have separate vector markers, so the numerical comparison uses the right-hand panel's coordinates. [Simulated records](reference/figure2b_circuits.csv) · [Vector readings](reference/figure2b_reference.csv) · [Paper figure](https://arxiv.org/html/2611.17322v1#S3.F2)
+
+| $r$ | Fitted decay $\lambda$ | 95% interval | Paper $\lambda$ | Paper markers within pointwise intervals |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.02 | 0.2835 | 0.2462–0.3262 | 0.2448 | 6/9 |
+| 0.10 | 0.0890 | 0.0757–0.1028 | 0.0659 | 7/9 |
+| 0.20 | 0.0352 | 0.0209–0.0515 | 0.0339 | 9/9 |
+| 0.30 | 0.1549 | 0.0616–0.2710 | 0.1795 | 9/9 |
+
+Each simulated circuit supplies a terminal Bloch-monomial estimate and an estimate corrected by conditional measurement increments. The first moment is exactly $I/2$ after averaging all outcomes. Terminal radial moments and conditional angular moments determine the four-copy matrix. Convexity gives an upper estimate in expectation. A projector trained on one half of the history batches and evaluated on the other provides a lower estimate. A second lower witness measures the symmetric-sector weight. The error bars use 10,000 stratified resamples of whole circuits. The high-rate intervals also cover the analysis with a fixed 1,024 histories per circuit, before additional histories were allocated by precision. [Fits](outputs/figure2b_slopes.csv) · [Fixed-history fits](outputs/figure2b_slopes_1024.csv)
+
+At $N=12,r=0.02$, 512 independent circuits give a one-sided finite-sample 95% lower bound of 0.004937 for the true distance at scrambling depth $N$. The paper marker is 0.003915. Doubling the warm-up changes the weak-rate slope to 0.402 (0.364–0.446). At $r=0.30$, eight fixed $N=12$ circuits with 4,096 histories give upper and lower estimates of 0.02363(337) and 0.02206(369), around the paper marker 0.02406. The weak-rate discrepancy and reduced coverage of Figures 2(a) and 4 determine the **partial** status. [Weak-rate independent test](outputs/figure2b_confirmation.csv) · [Depth sensitivity](outputs/figure2b_warmup.csv) · [Independent size fits](outputs/figure2b_disorder.csv)
+
+## Running the example
+
+From this folder in an installed TenCirLab checkout, run
+
+```sh
+python main.py --scale test --out test-run
+python verify.py
+python main.py --records base-run --out full-run
+```
+
+The third command generates the base Haar and Clifford circuits, resumes completed seed blocks in `base-run`, and writes the figures and numerical tables to `full-run`. Use a separate records directory for each scale. Both scales rebuild Figure 2(b) from the shipped per-circuit observations. The test scale reduces the base ensembles and uses 128 bootstrap draws. For an exact historical redraw, unpack the measured base observations into an empty directory first.
+
+```sh
+python -m zipfile -e reference/base_records.zip archived-base
+python main.py --records archived-base --out redraw
+```
+
+The optional size-study generator reads only circuit seeds, warm-up depths, batch sizes, exact-enumeration choices and history counts from its design. It can run the entire study from scratch, or select individual cells. The original CPU studies used a variable-size instrument that releases measured qubits. The `formal` study uses grouped JAX measurements and runs on CPU or GPU. A complete run can be passed to the standard entry point. [Sampling design](reference/sampling_design.csv) · [Paper’s vector figure source](https://arxiv.org/src/2611.17322v1)
+
+```sh
+python replay_size.py --study confirm --n 12 --rate .02 --first 2003 --stop 2006 --out check.csv
+python replay_size.py --out all-circuits.csv
+python main.py --records archived-base --size-circuits all-circuits.csv --out replay
+```
+
+## Cost and validation
+
+To extend Figure 2(a) or Figure 4 from random seeds, use the optional rate-scan entry point. Here `te` computes both trajectory distances and `pe` the projected Haar distance. Omitting the size and rate options selects the paper's vector-marker grid. The sample counts are chosen by the caller.
+
+```sh
+python haar_scan.py --ensemble te --sizes 15 --rates .16 --circuits 2 --histories 8 --out one-te-cell
+python haar_scan.py --ensemble pe --sizes 12 --rates .16 --circuits 2 --out one-pe-cell
+```
+
+For planning, the complete Figure 2(a) grid has nine sizes and 23 rates, including a deterministic zero-rate case. At 16 circuits and 128 histories per nonzero rate, serial four-core execution with `--batch 1` projects to about 567 hours. This extrapolates log cost in size from 0.713 and 27.04 s per history at $N=16,20$. Figure 4 has seven even sizes and 26 rates. For 128 trajectories per cell the corresponding estimate is about 1,160 serial four-core hours. It interpolates log cost between $N=16,18,20,24$ and extrapolates $N=12,14$ from the two smallest timings. Both estimates apply costs measured at $r=0.16$ throughout the respective grids. Gate preparation, repeated compilation, measurement-rate dependence and independent-worker parallelism affect wall time. These are estimates for stated sample budgets.
+
+The original base calculation used complex128 and took an estimated 96 minutes with eight Clifford workers, based on the measured per-ensemble work. The separate formal size scan used 2.430 hours on one shared A800, in addition to the CPU reference samples. Batched trajectories at $r=0.30$ reached 348, 78 and 10 histories/s at $N=12,16,20$ with peaks of 35, 278 and 926 MB in the accelerator allocator. At $r=0.16$, projected CPU trajectories took 1.39, 10.19 and 49.32 s at $N=16,18,20$ after warm-up. One cold, fully measured $N=24$ trajectory took 974 s and 5.45 GiB peak RSS. The authors do not report their sample counts. [Size-scan timings](reference/figure2b_timings.json) · [Trajectory timings](reference/te_timings.json) · [Projected timings](reference/timings.json)
+
+Small systems are checked against a separate dense TCNG circuit with explicit Born branches, full tensor powers and sign-resolved Pauli states. The default analysis recovered the archived numbers. Figure 3 and the separate Figure 2(b) matched the archived images pixel for pixel. Figures 2(a) and 4(a) additionally display the largest sampled sizes at their four measured rates. Freshly simulated records at every base size changed the 510 reported central estimates by at most $1.2\times10^{-16}$. Independent CPU replays of a grouped production circuit and three weak-rate circuits agreed with the archived distance estimators within $2.8\times10^{-16}$. [Independent checks](verify.py)

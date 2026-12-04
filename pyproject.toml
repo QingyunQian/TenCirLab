@@ -17,6 +17,7 @@ dependencies = [
     "numpy",
     "scipy",
     "matplotlib",
+    "stim>=1.15",
 ]
 
 # tencirpauli is required too, but installed with --no-deps: it depends on
