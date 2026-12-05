@@ -53,7 +53,7 @@ def hamiltonian_path(side, rng, reroutes):
         nxt[a], nxt[d] = nxt[d], nxt[a]
         if first != second:
             site = order[0]
-            for k in range(len(order)):
+            for k in range(order.size):
                 order[k] = site
                 positions[site] = k
                 site = nxt[site]
