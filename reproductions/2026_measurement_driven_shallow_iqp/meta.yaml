@@ -8,8 +8,8 @@ features: ["circuit", "stabilizer", "jit"]
 components: ["tencirlab.iqp"]
 status: partial
 scales:
-  test: {device: cpu, runtime: "13 s on two cores", memory: "395 MiB peak process RSS"}
-  default: {device: cpu, runtime: "8 min 56 s with six workers sharing 24 cores", memory: "9.85 GiB sampled peak process-tree PSS"}
+  test: {device: cpu, runtime: "10 s on two cores", memory: "396 MiB peak process RSS"}
+  default: {device: cpu, runtime: "8 min 47 s with six workers sharing 24 cores", memory: "9.29 GiB sampled peak process-tree PSS"}
 card_title: "Figure 2 · Measurement-driven IQP on a square grid"
 summary: "Constant-depth measured staircases give a nearly Marchenko–Pastur spectrum and bring output collisions close to the Haar value."
 setup: >-
@@ -34,18 +34,18 @@ paper_scale: >-
   cores took 1.22 and 4.65 s per measured architecture, including 2,000 reroutes
   per path and all diagnostics, at grid sides 21 and 41. Peak process RSS was
   314 and 337 MiB. The collision panels reach n=25 with roughly 1,000 visible
-  markers per coordinate. At 18 sites a full warmed measured circuit took 0.345 s and at 25 sites
+  markers per coordinate. At 18 sites a full warmed measured circuit took 0.404 s and at 25 sites
   the three families took 15.98, 18.35 and 15.19 s with 1.67 GiB peak RSS.
-  Two warmed readings per size and family project to 14.34 serial four-core
+  Two warmed readings per size and family project to 14.36 serial four-core
   hours for 17,000 circuits, excluding compilation. The paper gives no hardware or
   wall time for these panels.
 outputs:
   - {target: "Figures 2(a,b) · Checkerboard layout and architecture spectrum", path: outputs/result.png}
-  - {target: "Figure 3(b) · Per-circuit collision probability versus system size", path: outputs/figure3b.png}
+  - {target: "Figure 3(b) · Absolute deviation of each circuit's Haar collision ratio from one", path: outputs/figure3b.png}
   - {target: "Figure 2(b) · Complete spectra and sampled path", path: outputs/spectra.npz}
   - {target: "Figure 2(b) · Rank, Hamming and full-spectrum diagnostics", path: outputs/architecture.csv}
   - {target: "Figure 2(b) · Comparison against the published histogram", path: outputs/spectrum_comparison.csv}
-  - {target: "Figure 3(b) · All normalized output collisions", path: outputs/collisions.csv}
+  - {target: "Figure 3(b) · Raw collision probabilities, Haar ratios and absolute deviations", path: outputs/collisions.csv}
   - {target: "Figure 3(b) · Ensemble estimates and plot-window medians", path: outputs/collision_summary.csv}
 budget_note: >-
   The paper-specific code constructs split-and-mend paths and two measured ladders,

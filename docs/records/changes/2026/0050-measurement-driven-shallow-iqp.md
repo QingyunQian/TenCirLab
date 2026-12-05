@@ -24,8 +24,16 @@ Use Algorithm 1's inclusive extra-copy condition and its strict extra-write cond
 
 The measured and local families in Figure 3(b) have different published horizontal coordinates. Preserve those coordinates and compare the plotted absolute per-circuit deviation inside the visible window. Archive the raw collision probabilities as well as the signed Haar ratios, ensemble means, and whole-circuit bootstrap intervals. Use 32 native local layers for the primary depth-matched comparison and test the End Matter's nominal count of 16 separately.
 
+## Review
+
+| Finding | Disposition | Change |
+|---|---|---|
+| A path-dependent missing corner uses an extra physical auxiliary in even-sided circuits. | Fixed | Remove the lower-left corner before the first reroute and restrict symmetries to those preserving the board. Test both sublattices over eight seeds for sides 4, 6 and 7. Regenerate the two affected size groups and check all 320 circuits in an independent run. |
+| The gallery label calls the Figure 3(b) values collision probabilities. | Fixed | Name the plotted observable as the absolute deviation of each circuit's Haar-normalized collision from one. |
+| NumPy's default relative tolerance weakens the stated absolute check. | Fixed | Set `rtol=0` in the physical, routing and synthesis checks. The independent strict run recorded a maximum absolute error of $3.82\times10^{-14}$. |
+
 ## Outcome
 
-The Figure 2(b) cumulative spectral histograms agree with the published bars to 0.0060 and 0.0079 in the visible window. At 25 qubits the measured Figure 3(b) median deviation is 0.00451 (paper 0.00401) and the ensemble mean Haar ratio is 1.01382. The five-qubit deviation and the local controlled-phase/SWAP distributions differ from the paper. At 25 qubits the latter medians are 0.0361 at 32 layers and 0.977 at 16 layers against 6.21 in the published plot. The gate schedules and random seeds of the original local controls are unavailable. Status is partial.
+The Figure 2(b) cumulative spectral histograms agree with the published bars to about 0.00603 and 0.00787 in the visible window. At 25 qubits the measured Figure 3(b) median deviation is 0.00451 (paper 0.00401) and the ensemble mean Haar ratio is 1.01382. The five-qubit deviation and the local controlled-phase/SWAP distributions differ from the paper. At 25 qubits the latter medians are 0.0361 at 32 layers and 0.977 at 16 layers against 6.21 in the published plot. The gate schedules and random seeds of the original local controls are unavailable. Status is partial.
 
-The cold test took 13 s. The default took 8 min 56 s on 24 CPU cores with 9.85 GiB sampled peak process-tree PSS. The exact-check replay covers each 25-qubit family.
+The cold test took 10 s. The default took 8 min 47 s on 24 CPU cores with 9.29 GiB sampled peak process-tree PSS. Each 25-qubit family was replayed. All 2,336 unaffected collisions and all spectra agree with the pre-correction archive. The paper-specific computation has 403 counted lines and 134 plotting lines.

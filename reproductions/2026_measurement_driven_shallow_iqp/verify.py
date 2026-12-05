@@ -39,11 +39,14 @@ def verify_round(state, order, layers):
     frame = (copies @ inverse) % 2
     signs = 1 - 2 * ((bitstrings(n) @ frame.T @ bitstrings(a).T) % 2)
     np.testing.assert_allclose(
-        (np.abs(branches) ** 2).sum(axis=0), 2.0 ** (-a), atol=2e-12
+        (np.abs(branches) ** 2).sum(axis=0), 2.0 ** (-a), rtol=0, atol=2e-12
     )
     corrected = branches * signs * np.sqrt(1 << a)
     np.testing.assert_allclose(
-        corrected, np.broadcast_to(expected[:, None], branches.shape), atol=2e-12
+        corrected,
+        np.broadcast_to(expected[:, None], branches.shape),
+        rtol=0,
+        atol=2e-12,
     )
     return logical, corrected[:, -1]
 
@@ -93,16 +96,26 @@ def verify_protocol():
         final.h(j)  # pylint: disable=no-member
     masks = np.concatenate([parity_masks(a) for a in z_architectures(n, blocks)])
     fast = iqp_probabilities(n, masks, angles.ravel())
-    np.testing.assert_allclose(fast, np.abs(np.asarray(final.state())) ** 2, atol=2e-12)
+    np.testing.assert_allclose(
+        fast, np.abs(np.asarray(final.state())) ** 2, rtol=0, atol=2e-12
+    )
     print("All 16 branches agree. Full TCNG and IQP output probabilities agree.")
 
 
 def verify_routing():
-    for side in (4, 7):
-        path = grid.hamiltonian_path(side, np.random.default_rng(31), 128)
-        assert sorted(path) == list(range(side * side))
-        y, x = np.divmod(path, side)
-        np.testing.assert_array_equal(np.abs(np.diff(y)) + np.abs(np.diff(x)), 1)
+    for side in (4, 6, 7):
+        sites = np.arange(side * side)
+        if side % 2 == 0:
+            sites = np.delete(sites, side * (side - 1))
+        y, x = np.divmod(sites, side)
+        systems = sites[(x + y) % 2 == 0]
+        auxiliaries = sites[(x + y) % 2 == 1]
+        for seed in range(8):
+            path = grid.hamiltonian_path(side, np.random.default_rng(seed), 128)
+            np.testing.assert_array_equal(np.sort(path[::2]), systems)
+            np.testing.assert_array_equal(np.sort(path[1::2]), auxiliaries)
+            y, x = np.divmod(path, side)
+            np.testing.assert_array_equal(np.abs(np.diff(y)) + np.abs(np.diff(x)), 1)
     n = 6
     operations = local_diagonal_gates(n, np.random.default_rng(73))
     circuit = tc.Circuit(n)
@@ -121,6 +134,7 @@ def verify_routing():
     np.testing.assert_allclose(
         iqp_probabilities(n, masks, angles),
         np.abs(np.asarray(circuit.state())) ** 2,
+        rtol=0,
         atol=2e-12,
     )
     print("Hamiltonian paths and the routed controlled-phase comparator agree.")
@@ -142,6 +156,7 @@ def verify_synthesis():
             np.testing.assert_allclose(
                 np.exp(1j * theta * truncated),
                 np.exp(1j * theta * (-1.0) ** weights),
+                rtol=0,
                 atol=2e-12,
             )
     print("All 128 computational basis states agree for the k=1,2,3 synthesis.")

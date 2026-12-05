@@ -27,12 +27,13 @@ def geometry(side):
 def hamiltonian_path(side, rng, reroutes):
     """Algorithm 2. Swap two opposite directed edges to split, then rejoin."""
     (p, q, b, c), snake, _ = geometry(side)
-    n = len(snake)
-    order = snake.copy()
-    nxt = np.full(n, -1)
+    even = side % 2 == 0
+    # The last snake site is the lower-left auxiliary on an even square.
+    order = snake[:-1].copy() if even else snake.copy()
+    nxt = np.full(side * side, -1)
     nxt[order[:-1]] = order[1:]
-    positions = np.empty(n, dtype=int)
-    positions[order] = np.arange(n)
+    positions = np.full(side * side, -1)
+    positions[order] = np.arange(len(order))
 
     def flippable():
         return ((nxt[p] == b) & (nxt[q] == c)) | ((nxt[p] == c) & (nxt[q] == b))
@@ -52,15 +53,16 @@ def hamiltonian_path(side, rng, reroutes):
         nxt[a], nxt[d] = nxt[d], nxt[a]
         if first != second:
             site = order[0]
-            for k in range(n):
+            for k in range(len(order)):
                 order[k] = site
                 positions[site] = k
                 site = nxt[site]
     coords = np.array(np.unravel_index(order, (side, side)))
+    # An even board admits reflection through the missing corner and path reversal.
     if rng.integers(2):
-        coords = coords[::-1]
+        coords = side - 1 - coords[::-1] if even else coords[::-1]
     if rng.integers(2):
-        coords = side - 1 - coords
+        coords = coords[:, ::-1] if even else side - 1 - coords
     return np.ravel_multi_index(coords, (side, side))
 
 
@@ -126,7 +128,6 @@ def staircase(side, paths, rng, reroutes):
     gates = []
     for _ in range(paths):
         path = hamiltonian_path(side, rng, reroutes)
-        path = path[: 2 * ((side * side + 1) // 2) - 1]
         for direction in (path, path[::-1]):
             order, layers = physical_round(direction, side, rng)
             gates.extend(effective_cx(order, layers)[0])
