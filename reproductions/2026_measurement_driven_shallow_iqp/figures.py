@@ -3,10 +3,11 @@
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 import numpy as np
+from scipy.stats import gaussian_kde
 
 BLUE = "#596fa0"
 RED = "#b57979"
-GRAY = "#999999"
+GRAY = "#9f9f9f"
 STYLE = {
     "font.family": "serif",
     "mathtext.fontset": "cm",
@@ -25,12 +26,19 @@ def architecture(path, lattice_path, spectra, edges):
         fig.subplots_adjust(left=0.055, right=0.98, bottom=0.18, top=0.89, wspace=0.34)
         side = int(np.sqrt(len(lattice_path)))
         y, x = np.divmod(lattice_path, side)
-        layout.plot(x, y, color="#a2b4b5", lw=3.3, zorder=1)
+        # Orient the sampled endpoint pair along the left edge as in Figure 2(a).
+        if x[0] != x[-1]:
+            x, y = y, x
+        if x[0] != 0:
+            x = side - 1 - x
+        layout.plot(x, y, color="#d5dddd", lw=5.1, zorder=1)
         for i in range(side):
-            layout.plot([0, side - 1], [i, i], ":", lw=0.65, color="#c4cece", zorder=0)
-            layout.plot([i, i], [0, side - 1], ":", lw=0.65, color="#c4cece", zorder=0)
-        layout.scatter(x[::2], y[::2], s=43, c="#617e83", zorder=3)
-        layout.scatter(x[1::2], y[1::2], s=18, c="#b4c2c4", zorder=3)
+            layout.plot([-0.5, side - 0.5], [i, i], ":", lw=0.8, color="#444", zorder=0)
+            layout.plot([i, i], [-0.5, side - 0.5], ":", lw=0.8, color="#444", zorder=0)
+            layout.plot([0, side - 1], [i, i], lw=0.25, color="#777", zorder=2)
+            layout.plot([i, i], [0, side - 1], lw=0.25, color="#777", zorder=2)
+        layout.scatter(x[::2], y[::2], s=85, c="#6d888b", zorder=3)
+        layout.scatter(x[1::2], y[1::2], s=46, c="#b7c7c9", zorder=3)
         layout.legend(
             [
                 Line2D([], [], ls="", marker="o", color="#617e83"),
@@ -44,6 +52,7 @@ def architecture(path, lattice_path, spectra, edges):
         )
         layout.set(aspect="equal", xlim=(-0.5, side - 0.65), ylim=(side - 0.55, -0.48))
         layout.axis("off")
+        xx = np.linspace(0.002, 3.999, 450)
         for group, color, label in zip(
             spectra,
             (BLUE, RED),
@@ -52,7 +61,8 @@ def architecture(path, lattice_path, spectra, edges):
             freq = np.histogram(group, bins=edges)[0]
             counts = freq / (freq.sum() * np.diff(edges))
             ax.stairs(counts, edges, fill=True, alpha=0.38, color=color, label=label)
-        xx = np.linspace(0.002, 3.999, 450)
+            visible = group[(group >= edges[0]) & (group <= edges[-1])]
+            ax.plot(xx, gaussian_kde(visible)(xx), color=color, lw=0.7)
         line = ax.plot(
             xx,
             np.sqrt((4 - xx) / xx) / (2 * np.pi),
@@ -79,63 +89,63 @@ def architecture(path, lattice_path, spectra, edges):
         )
         ax.grid(alpha=0.42)
         for a, letter in zip((layout, ax), ("a", "b")):
-            a.text(-0.15, 1.025, f"({letter})", transform=a.transAxes, fontsize=11)
+            a.text(
+                -0.15,
+                1.025,
+                f"({letter})",
+                transform=a.transAxes,
+                fontfamily="sans-serif",
+                fontsize=12,
+            )
         fig.savefig(path, dpi=210)
         plt.close(fig)
 
 
 def collision(path, rows):
     with plt.rc_context(STYLE):
-        fig, ax = plt.subplots(figsize=(3.8, 3.05))
-        fig.subplots_adjust(left=0.2, right=0.98, top=0.84, bottom=0.18)
-        models = ("MD IQP", "Z + CNOT", "Z + CZ + SWAP")
-        labels = (
-            "MD IQP",
-            r"$Z_\theta$ + CNOT",
-            r"$Z_\theta$ + $\mathrm{CZ}_\theta$ + SWAP",
-        )
-        marker = ("o", "2", "1")
+        fig, ax = plt.subplots(figsize=(3.8, 2.78))
+        fig.subplots_adjust(left=0.19, right=0.985, top=0.965, bottom=0.18)
         rng = np.random.default_rng(305)
-        for i, (model, color) in enumerate(zip(models, (BLUE, RED, GRAY))):
-            group = [z for z in rows if z["model"] == model]
-            x = np.array([z["n"] for z in group]) + (0, 0.17, -0.17)[i]
-            x = x + rng.normal(0, 0.12, len(x))
-            y = np.array([z["absolute_deviation"] for z in group])
+        for name, color, marker, offset, size, line in (
+            ("MD IQP", "#576fa0", "o", 0.0, 0.16, 0.30),
+            ("Z + CNOT", RED, "2", 0.15, 1.10, 0.70),
+            ("Z + CZ + SWAP", GRAY, "1", -0.15, 1.10, 0.70),
+        ):
+            group = [z for z in rows if z["model"] == name]
+            ns = np.array([z["n"] for z in group])
+            x = ns + offset + rng.normal(0, 0.18, len(ns))
             ax.scatter(
                 x,
-                y,
-                marker=marker[i],
-                s=(3.0, 7.0, 7.0)[i],
-                linewidths=0.45,
-                alpha=(0.25, 0.3, 0.3)[i],
+                [z["absolute_deviation"] for z in group],
+                marker=marker,
+                s=size,
+                linewidths=line,
+                alpha=0.2,
                 color=color,
             )
-        handles = [
-            Line2D([], [], ls="", marker=m, color=c, markersize=4, label=l)
-            for m, c, l in zip(marker, (BLUE, RED, GRAY), labels)
-        ]
-        ax.legend(
-            handles=handles,
-            loc="lower center",
-            bbox_to_anchor=(0.5, 1.04),
-            ncol=3,
-            fontsize=7,
-            frameon=False,
-            columnspacing=0.7,
-            handlelength=0.9,
-            handletextpad=0.25,
-            borderpad=0.1,
-        )
-        sizes = sorted({z["n"] for z in rows})
         ax.set(
             xlabel=r"System size $n$",
             ylabel=r"$|\chi/\chi_{\mathrm{Haar}}-1|$",
-            xlim=(min(sizes) - 1.5, max(sizes) + 1.5),
+            xlim=(3.5, 26.5),
             ylim=(3e-4, 30),
             yscale="log",
-            xticks=(6, 10, 14, 18, 22, 26) if max(sizes) == 25 else sizes,
+            xticks=(6, 10, 14, 18, 22, 26),
+            yticks=(1e-3, 1e-2, 1e-1, 1, 10),
+            box_aspect=185 / 257,
         )
-        ax.grid(alpha=0.42)
-        ax.text(-0.22, 1.025, "(b)", transform=ax.transAxes, fontsize=11)
-        fig.savefig(path, dpi=220)
+        ax.xaxis.label.set_family("sans-serif")
+        ax.tick_params(which="both", length=0, pad=3)
+        for spine in ax.spines.values():
+            spine.set(color="#c9c9c9", linewidth=0.8)
+        ax.grid(color="#cccccc", linewidth=0.65)
+        ax.text(
+            -0.2,
+            1.035,
+            "(b)",
+            va="top",
+            transform=ax.transAxes,
+            fontfamily="sans-serif",
+            fontsize=14,
+        )
+        fig.savefig(path, dpi=250)
         plt.close(fig)

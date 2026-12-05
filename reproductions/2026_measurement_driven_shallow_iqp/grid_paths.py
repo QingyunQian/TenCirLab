@@ -11,8 +11,14 @@ def geometry(side):
     a, b = grid[:-1, :-1].ravel(), grid[:-1, 1:].ravel()
     c, d = grid[1:, :-1].ravel(), grid[1:, 1:].ravel()
     sources = np.stack((np.r_[a, b], np.r_[d, c], np.r_[b, a], np.r_[c, d]))
-    snake = grid.copy()
-    snake[1::2] = snake[1::2, ::-1]
+    if side % 2:
+        # Seed the endpoint class illustrated in Fig. 2(a). Reroutes preserve it.
+        columns = grid[1:, 1:][:, ::-1].T.copy()
+        columns[1::2] = columns[1::2, ::-1]
+        snake = np.concatenate((grid[0], columns.ravel(), grid[1:, 0]))
+    else:
+        snake = grid.copy()
+        snake[1::2] = snake[1::2, ::-1]
     neighbors = [
         [
             u * side + v
@@ -63,6 +69,9 @@ def hamiltonian_path(side, rng, reroutes):
         coords = side - 1 - coords[::-1] if even else coords[::-1]
     if rng.integers(2):
         coords = coords[:, ::-1] if even else side - 1 - coords
+    # Sample all eight square symmetries for an intact board.
+    if not even and rng.integers(2):
+        coords[1] = side - 1 - coords[1]
     return np.ravel_multi_index(coords, (side, side))
 
 

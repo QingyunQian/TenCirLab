@@ -1,66 +1,77 @@
 # Measurement-driven IQP sampling on a square grid
 
-Chenfeng Cao and Jens Eisert use mid-circuit measurements and classical feedforward to implement long Pauli rotations with bounded two-qubit depth. Figures 2(a,b) test how well the resulting parity architecture mixes. Figure 3(b) tests whether exact X-basis output probabilities spread over the computational basis at a scale comparable to Haar-random states. [Physical Review Letters **136**, 080601 (2026)](https://doi.org/10.1103/4b99-xmqn) · [arXiv and Supplemental Material](https://arxiv.org/abs/2505.04705)
+Chenfeng Cao and Jens Eisert use mid-circuit measurements and classical feedforward to generate long Pauli rotations at constant two-qubit depth. We reproduce the checkerboard and parity spectrum in Figure 2(a,b) and compare three finite-size collision distributions in Figure 3(b). The paper's sampling-hardness argument additionally assumes its average-case complexity conjecture. [Published paper](https://doi.org/10.1103/4b99-xmqn) · [Protocols and Supplemental Material](https://arxiv.org/html/2505.04705v3)
 
-## Results
+## Figure 2(a,b)
 
-| Paper panel | Observable | Reproduction |
-|---|---|---|
-| 2(a) | Alternating system and auxiliary sites with a sampled Hamiltonian path | The 5 × 5 schematic shows an actual draw from Algorithm 2. |
-| 2(b) | Eigenvalues of the standardized architecture covariance | On the 41 × 41 physical lattice, the maximum gap between the cumulative histograms and the published bars is 0.00603 for measured circuits and 0.00787 for local CNOTs in the displayed window. |
-| 3(b) | Absolute per-circuit departure from the Haar collision probability | At 25 systems the measured circuit's visible median is 0.00451 against the paper's 0.00401. The controlled-phase/SWAP comparator differs substantially. |
+![Sampled checkerboard and parity-architecture spectrum](outputs/result.png)
 
-![Sampled checkerboard and architecture spectrum, panels 2(a,b)](outputs/result.png)
+The schematic shows a sampled Hamiltonian path through alternating system and auxiliary sites. Each of eight measured circuits on the 41 × 41 grid contains 841 systems and 840 auxiliaries. We propagate Z operators in the TensorCircuit-NG stabilizer simulator, diagonalize $(2A-1)(2A-1)^T/n$, and compare with eight 32-layer local CNOT circuits. The mean full-spectrum Kolmogorov distances to Marchenko–Pastur are **0.00639** and **0.58353**, respectively. In the displayed bins, the maximum cumulative-mass differences from the paper are **0.00541** and **0.00759**. Thin colored curves give Gaussian kernel estimates for the displayed eigenvalues. The comparison uses histogram masses.
 
-![Collision-probability deviations, panel 3(b)](outputs/figure3b.png)
+## Figure 3(b)
 
-### Architecture
+![Per-circuit absolute Haar collision deviation versus system size](outputs/figure3b.png)
 
-Place 841 system and 840 auxiliary sites on a checkerboard. Each of the four paths starts as a snake and undergoes 2,000 split-and-mend moves. The snake fixes an endpoint pair. On odd squares we randomize its orientation using transposition and a 180° rotation. Run a forward and a backward ladder, resetting the auxiliaries after every X-basis readout. Each directional round uses one copy/write pair on the path and one randomized pair on eligible nearest-neighbour edges. As in Algorithm 1, the extra copy allows $j=i$, and the extra write requires $k>j+1$. We pick eligible neighbours uniformly without replacement within each extra sublayer. On even squares a single lower-left auxiliary corner is absent from the physical lattice throughout the circuit, as in Appendix A. Rerouting takes place on the remaining sites. Reflection about the diagonal through that corner and reversal of the path preserve the same physical systems and the same $n-1$ auxiliary sites in every round.
+Blue circles denote measured IQP, red upward three-stroke markers denote $Z_\theta$ + CNOT, and gray downward three-stroke markers denote $Z_\theta$ + $\mathrm{CZ}_\theta$ + SWAP. The paper places their shared legend in panel (a). We use the published size coordinates, log axis, offsets and horizontal jitter.
 
-For each of eight independent circuits per family we propagate the system Z operators through a TCNG stabilizer tableau, build the binary matrix $A$, and diagonalize $(2A-1)(2A-1)^T/n$. The local comparison uses the same 841 logical sites on a compact 29 × 29 grid, with 32 random maximal nearest-neighbour CNOT matchings. The paper specifies comparable depth and shows a representative spectrum. Its instance seeds and local matching schedule are unavailable.
+For each circuit $C$ we compute the exact X-basis distribution $p_C$, its collision probability $\chi_C=\sum_xp_C(x)^2$, and the Haar ratio $R_C=(2^n+1)\chi_C/2$. Each dot gives $|R_C-1|$ for one independently sampled circuit. The **17,000 circuits** provide 1,000 draws per size and family. Each table entry gives the visible median as **simulation / paper**, using the same plot window $[0.0003,30]$.
 
-The full-spectrum Kolmogorov distances to the aspect-one Marchenko–Pastur law average **0.00737** for the measured circuits and **0.58353** for the control. The first displayed bin contains 0.1788 and 0.6996 of the respective in-window spectral mass, versus 0.1760 and 0.6918 read from the paper. The archive retains outliers. The largest eigenvalues range from 4.02 to 4.76 for the measured circuits and from 726 to 734 for the controls. Random 32 × 32 minors reach rank at least 30 in **510 of 512** measured samples and **0 of 512** controls. Mean pairwise Hamming distances are 0.500 and 0.500 per bit along the measured rows and columns. Across instances the row-weight width is 0.98–1.46 times the binomial standard deviation. These finite tests address individual parts of Criterion 1. [Eigenvalues](outputs/spectra.npz) · [Per-circuit rank and Hamming diagnostics](outputs/architecture.csv) · [Published and simulated bins](outputs/spectrum_comparison.csv)
+| System qubits | Measured IQP | Z + CNOT | Z + controlled phase + SWAP |
+|---:|---:|---:|---:|
+| 5 | 0.1517 / 0.1443 | — | — |
+| 6 | — | 0.1399 / 0.1399 | 0.2562 / 0.2277 |
+| 8 | 0.09479 / 0.1006 | — | — |
+| 9 | — | 0.1041 / 0.09586 | 0.6459 / 0.6185 |
+| 12 | — | 0.07481 / 0.09036 | 1.227 / 1.143 |
+| 13 | 0.03734 / 0.03898 | — | — |
+| 16 | — | 0.09064 / 0.08322 | 2.199 / 2.139 |
+| 18 | 0.01501 / 0.01565 | — | — |
+| 20 | — | 0.09192 / 0.0858 | 3.952 / 3.529 |
+| 25 | 0.004113 / 0.004011 | 0.08674 / 0.08708 | 5.84 / 6.21 |
 
-### Output collisions
+The selected panels are **reproduced** at these sizes and sample counts. The largest residual is the 12-site CNOT control (median 0.07481 versus 0.09036), followed in CDF distance by the 20-site controlled-phase/SWAP control (3.952 versus 3.529). The smallest nominal two-sample p-value is 0.0105, or 0.179 after Holm adjustment across 17 comparisons. Maximum empirical CDF gaps within the plot window are **0.041 / 0.072 / 0.067** for measured IQP, CNOT and controlled phase with SWAP. At 25 sites the measured mean Haar ratio is **1.01050** (95% whole-circuit bootstrap interval 1.008–1.013). All 1,000 draws enter that mean, including points outside the window.
 
-Prepare `|+⟩` on each system qubit. Interleave three layers of independent uniform Z phases in `[0, 2π)` with two staircases, each with two paths. Computational bits $x$ in a measurement round reach system $Bx$ and auxiliary $Cx$. For X-basis outcome $m$, the byproduct has sign $(-1)^{m^T Cx}$. Applying the classical Pauli frame $B^{-T}C^T m$ removes it on every branch. The large runs use this exact corrected logical map. A Walsh transform evaluates the resulting phase polynomial on all bit strings, and a second gives the final X-basis amplitudes. Its state storage grows as $2^n$, with $O(n2^n)$ arithmetic. Both phase evaluation and readout use double precision.
+### The controlled-phase/SWAP schedule
 
-For circuit $C$ let $R_C=(2^n+1)\sum_x p_C(x)^2/2$. Each plotted dot is $|R_C-1|$, following the published vertical axis. The paper also defines an ensemble collision probability. The archive gives the ensemble mean of $R_C$ with a 4,000-resample bootstrap interval over independent **whole circuits**, as well as the full and plot-window medians. The comparison below applies the same approximate visible window $[0.0003,30]$ to both sources. Source markers encode absolute values and their visible counts can be below 1,000.
+The paper gives a nearest-neighbour square grid, a gate set and comparable depth. The local gate sequence is unpublished. Our grid IQP control covers four horizontal or vertical bond colors. On each color it applies controlled phase, SWAP, a fresh controlled phase and SWAP. This restores the sites before changing color. The two blocks have 16 native two-qubit layers each, with three independent single-Z epochs as in Eq. (1). Summing the independent uniform phases on each bond modulo $2\pi$ gives the law of one uniform phase per distinct grid edge.
 
-| Family | System qubits | Our visible median (95% bootstrap interval) | Paper visible median |
-|---|---:|---:|---:|
-| Measured IQP | 5 | 0.28069 (0.23632–0.32800) | 0.14429 |
-| Measured IQP | 8 | 0.09204 (0.07756–0.11129) | 0.10061 |
-| Measured IQP | 13 | 0.03421 (0.02935–0.04136) | 0.03898 |
-| Measured IQP | 18 | 0.01647 (0.01343–0.02057) | 0.01565 |
-| Measured IQP | 25 | 0.00451 (0.00322–0.00549) | 0.00401 |
-| Local Z + CNOT | 25 | 0.06514 (0.05111–0.12773) | 0.08708 |
-| Local Z + CZ + SWAP | 25 | 0.03609 (0.02590–0.04611) | 6.21042 |
+On a 5 × 5 register this gives **40** logical bonds. Resampling a matching at every controlled phase and SWAP instead gave **112.9** distinct logical bonds on average over 256 routed 32-layer sequences. The earlier 25-qubit visible median was **0.0361** with 32 layers (96 circuits) or **0.977** with 16 layers (48 circuits). Keeping the grid bonds at 32 layers gives **5.84**, against **6.210** in the paper. The CNOT control uses 32 independent maximal grid matchings with random directions.
 
-At 25 qubits the measured ensemble mean ratio is **1.01382** (95% interval 1.00746–1.02159, all 96 instances). Of those circuits 92 lie inside the plot window. The paper's visible medians lie inside our measured-family intervals for four of five sizes. The five-qubit value lies outside, as does the controlled-phase/SWAP comparison at every size.
+A fourth-moment calculation checks this mechanism independently. Averaging the on-site phases leaves two disjoint sets of flipped sites. Averaging a controlled phase rules out an edge between them. For the graph $G$ of distinct logical bonds this gives
 
-The measured family uses $n=5,8,13,18,25$ on square lattices of sides 3 through 7, with 192, 192, 192, 128 and 96 circuits. Each local family uses $n=6,9,12,16,20,25$, with 192, 192, 192, 128, 128 and 96 circuits. All 2,656 circuit instances are independent draws within their ensemble. The two local controls have the same total native two-qubit layer count as the implementation. In each of the two blocks we use 16 random local CNOT matchings, or 16 layers alternating a uniformly phased controlled-phase matching and a SWAP matching. Both controls have three single-Z epochs. The paper gives gate sets and comparable depth but leaves the per-layer local pairing and gate distribution unspecified.
+$$
+\mathbb{E} R_C = \frac{2^n+1}{2\,4^n}
+\#\{(A,B): A\cap B=\varnothing,\ E_G(A,B)=\varnothing\}.
+$$
 
-The End Matter counts $4\mathfrak D$ two-qubit layers per staircase. Explicitly scheduling both copy/write pairs of Algorithm 1 gives four sublayers per directional round, or $8\mathfrak D$ per staircase. The measured state construction uses the same rounds under either count. For the Figure 3 controls we also ran 16 total native layers at all six sizes, with 48 seeded circuits per size and family. At 25 qubits the respective CNOT and controlled-phase/SWAP medians became **1.192** and **0.977** (95% intervals 0.978–1.553 and 0.601–1.124). Depth strongly affects these controls. Neither tested random controlled-phase schedule explains the published 6.210. The overall reproduction is **partial**.
+On the 25-site grid the exact mean ratio is **9.85575** and the simulation gives **9.47** (95% interval 8.984–9.99). These are unconditional means. The plotted median uses an absolute deviation and a finite window. Agreement supports a fixed-logical-grid interpretation. The authors' routing remains unknown.
 
-The result concerns finite-size anticoncentration at fixed two-qubit depth. The inference of classical sampling hardness in the paper additionally assumes its average-case hardness conjecture and noncollapse of the polynomial hierarchy. Figure 2(c,d)'s minimum-depth scans, Figure 3(a)'s entanglement cost, Figure 3(c,d)'s noise tests and Figure 4's reservoir classifier are outside this reproduction. [All collision probabilities](outputs/collisions.csv) · [Ensemble statistics and paper markers](outputs/collision_summary.csv)
+### The five-qubit point
 
-## Running and verifying
+Split-and-mend reroutes preserve both endpoints. A row snake on an intact odd square fixes opposite corners. In Figure 2(a), tracing the thick links gives **the upper-left and lower-left corners**. We seed odd squares with a path between same-side corners and sample all eight square symmetries. This choice is motivated by the schematic. Protocol 2 describes a zigzag initialization and gives no endpoint distribution for Figure 3(b). On even squares the same lower-left auxiliary is absent throughout the circuit, and every symmetry preserves that physical board.
 
-Run these commands in the reproduction directory with the TenCirLab environment active.
+Five systems and four auxiliaries form a 3 × 3 board with only 40 directed Hamiltonian paths. In independent runs of 10,000 circuits each, one fixed diagonal, both diagonals, and same-side corners admitted 4, 8 and 16 directed paths. Their respective median deviations were **0.280, 0.185 and 0.149**. Their empirical CDF distances to the paper were **0.285, 0.127 and 0.029**. The paper's median is **0.1443** (nominal 95% order-statistic interval 0.1356–0.1527). The primary 1,000 rerouted five-qubit circuits give **0.1517** (0.1417–0.1641). The optional sensitivity run also fixes each of 256 independently drawn architectures and varies its angles 1,000 times.
+
+Each circuit uses two staircases with two forward/backward paths each, 2,000 reroutes per path, and $\mathfrak r_1=\mathfrak r_2=1$. Each directional round uses a forced copy/write pair and an extra pair on eligible neighbours in path order. Protocol 1 permits $j=i$ in the extra copy and requires $k>j+1$ in the extra write. The End Matter counts $4\mathfrak D$ layers per staircase. Scheduling all four native sublayers in every directional round gives $8\mathfrak D$. We count native sublayers in the controls. At 16 native layers the restored-bond control still covers every edge and has the same distribution as at 32. The independently routed control changes coverage with depth.
+
+## Data and verification
+
+The run writes two PNGs and one [numerical archive](outputs/samples.npz). Open it with `np.load("outputs/samples.npz", allow_pickle=False)`. The `collisions` table contains sample IDs, normalization, $\chi_C$, $R_C$ and plotted deviations. The `collision_summary` table contains unconditional means, 4,000-resample whole-circuit intervals, visible quartiles, source readings and two-sample Kolmogorov–Smirnov distances. The paper median intervals and two-sample p-values are nominal under independent published draws. Whether the authors varied angles on a shared architecture is unknown. The remaining arrays hold the path, eigenvalues, covariance diagnostics and displayed spectrum bins.
+
+The separate [paper readings](reference/paper.npz) contain **16,863 visible marker heights** digitized from Figure 3(b) and **53 histogram bins** from Figure 2(b). We calibrated the source vectors using horizontal ticks 6 and 26 and logarithmic ticks 1 and 0.001 in Figure 3(b). Markers outside the axes are excluded. Spectral masses are normalized within their displayed bin edges. The article makes the underlying simulation data available from the authors upon request. [Author figure source](https://arxiv.org/src/2505.04705v3) · [Published article](https://doi.org/10.1103/4b99-xmqn)
+
+Run the commands in this reproduction directory with the TenCirLab environment active.
 
 ```sh
 python main.py --scale test --out test-results
-python main.py --scale default --workers 6
+python main.py --scale default
 python verify.py
-python main.py --scale default --control-depth 16 --circuits-per-size 48 --workers 3 --out depth16-results
+python verify.py --sensitivity
+python main.py --scale default --routed-control --circuits-per-size 96 --out routed-results
 ```
 
-Independent seeds depend only on experiment, family, size and circuit index. Worker count changes scheduling. Specifying `--circuits-per-size 1000 --out paper-statistics` reproduces the plotted order of repetition at every published coordinate. Two thousand routing moves are used for both the default and depth comparison. The test scale uses six moves and tiny registers.
+The default uses six CPU workers. Seeds depend on family, size and sample ID. The physical TCNG check resolves all 16 X-readout branches in each five-system/four-auxiliary round, then compares the corrected X-basis probabilities with the Walsh result at absolute tolerance $2\times10^{-12}$. The maximum normalization error in the 17,000 archived distributions is 5.55e-16. Separate checks cover the restored and rerouted controlled-phase schedules at both supported depths, the fixed board, the single-bond angle average and the projector identity in Theorem 1.
 
-`verify.py` explicitly evolves five systems and four auxiliaries with physical TCNG gates. It checks every one of the 16 X-readout branches in each of eight successive rounds, then compares the corrected final probabilities with the Walsh calculation to absolute tolerance $2\times10^{-12}$. It checks fixed physical system and auxiliary site sets across eight seeds at sides 4, 6 and 7. It also checks direct controlled-phase/SWAP evolution on six sites, Eq. (A4) on a bare ladder, and the truncated projector identity behind Theorem 1 at every allowed nonzero discrete angle for $k=1,2,3$ on all 128 seven-bit basis strings.
+The test took **13.3 s** on two CPU cores and **399 MiB** peak RSS. The complete paper-size run took **67 min 41 s** with six workers sharing 24 CPU cores, reaching **10.02 GiB** peak process-tree proportional memory sampled every two seconds. On the same four cores, two warmed evaluations per coordinate, including circuit construction, transforms and synchronized reduction, averaged **0.476 s** at 18 measured sites and **16.48 / 12.55 / 13.12 s** for the three 25-site families. Peak process RSS reached **1.67 GiB**. The measured 21 × 21 and 41 × 41 architectures including rank and spectrum diagnostics took **1.42 / 4.72 s**, respectively.
 
-The cold test took 9.6 s on two CPU cores (396 MiB peak RSS). The default took **8 min 47 s** with six CPU workers sharing 24 cores. Their process tree reached 9.29 GiB proportional set size sampled every two seconds. On a fixed four-core allocation, two warmed runs per coordinate included circuit construction, both transforms and the synchronized collision reduction. Mean times were 0.404 s for the measured 18-qubit circuit and 15.98, 18.35 and 15.19 s for the three 25-qubit families. Peak single-process RSS reached 1.67 GiB. Summing these measured costs across all 17 coordinates projects to **14.36 four-core wall hours** for 1,000 circuits per coordinate, before cold compilation. The full Figure 2 diagnostics took 1.22 s at 21 × 21 and 4.65 s at 41 × 41 (314 and 337 MiB peak RSS).
-
-The comparison tables in `reference/` come from the authors' vector plots in arXiv v3. In Figure 2(b), the linear ticks 0–4 calibrate the bin edges and logarithmic density ticks calibrate the heights. We normalize each displayed histogram to unit mass within its plotted edges. Figure 3(b) uses the centers of the colored markers, resolves the horizontal groups by the 6–26 ticks, and calibrates their log heights against 1 and 0.001. Markers outside the panel are excluded. These readings describe what is visible in the published figure. The paper directs requests for the underlying data to the authors. [Author source and figures](https://arxiv.org/src/2505.04705v3) · [Published spectrum bins](reference/paper_spectrum_bins.csv) · [Published collision quartiles](reference/paper_collision_markers.csv)
+Figure 2(c,d)'s minimum-depth scans, Figure 3's entanglement and noise panels, and Figure 4's reservoir-classification task are outside the selected targets.
