@@ -1,0 +1,49 @@
+title: "Dynamical Localization Transition of String Breaking in Quantum Spin Chains"
+arxiv_id: "2304.12957"
+url: "https://arxiv.org/abs/2304.12957"
+year: 2023
+authors: ["Roberto Verdel", "Guo-Yi Zhu", "Markus Heyl"]
+tags: [many-body-physics, classical-simulation]
+features: [pauli-operator, jit]
+components: [tencirlab.reproduction_io, tencirlab.spectral]
+status: reproduced
+scales:
+  test: {device: cpu, runtime: "8 s", memory: "391 MiB peak RSS"}
+  default: {device: cpu, runtime: "about 11 min", memory: "about 1.1 GiB peak RSS"}
+card_title: "Figures 2–3 · String breaking and impurity localization"
+summary: "A two-percent detuning preserves a four-spin string. An isolated impurity mode explains how a related model localizes at the bath edge."
+setup: >-
+  Diagonalize the periodic Ising ring in exact cyclic momentum sectors and
+  compare its local four-spin-string return probability to the second-order
+  meson graph. At transverse field 0.1 in exchange units, evolve to time
+  10,000 for longitudinal fields 1 and 1.02. Solve the related single-meson
+  open impurity chain in its bright and dark basis and dephase its physical
+  spin. Find the impurity-mode IPR minima, their finite-size shift and the
+  critical slopes on four bath sizes.
+description: >-
+  Reproduce seven numerical panels, Figures 2(b–e) and 3(b–d), and redraw
+  the schematic 3(a). Figure 1, the schematic 2(a) and the supplemental figures
+  are outside this scope. The 272 band energies agree within 0.00012 hopping
+  units and 171 full-chain survival readings within 0.000008. The largest
+  effective-curve difference is 0.00135. The near-resonance graph retains
+  the masses of Eq. (S6), field-dependent hopping and string coupling, and
+  the published contact-to-hopping ratio. The independently extrapolated
+  critical point is 1.414214, with exponents 1.040 and 1.038, compared with
+  1.41(1), 1.00(5) and 1.02(5). With the caption's rounded exponents the
+  collapse differs by up to 2.04 on a 0–100 ordinate. The memory differs
+  by at most 0.00412, including a finite-size floor at zero coupling.
+paper_scale: >-
+  The default uses the published 16-spin ring, 100–800 bath sites, both
+  fields and the full time interval. The authors specify exact diagonalization
+  and finite-size scaling and give no timing, precision or hardware.
+  On eight CPU cores the two standalone ring diagonalizations took 1.55 and
+  1.08 s at 10 spins, and 303 and 319 s at 16 spins. Peak process RSS
+  increased from 289 MiB to 1.08 GiB. Nine symmetry blocks per field replace
+  a dense 65,536-dimensional spin matrix. The largest sector has dimension
+  4,116. The default samples 20,001 times, 1,001 ground-mode couplings per
+  bath size and 501 autocorrelations at 800 bath sites.
+outputs:
+  - {target: "Figure 2(b–e), meson bands and full/effective survival", path: outputs/figure2.png}
+  - {target: "Figure 3(a–d), impurity schematic, IPR, scaling and memory", path: outputs/figure3.png}
+  - {target: "Spectra, survival probabilities, impurity curves and finite-size estimates", path: outputs/observables.npz}
+contributors: ["QingyunQian"]
