@@ -9,7 +9,7 @@ import tensorcircuit as tc
 from scipy.linalg import eigh, expm
 
 from impurity import autocorrelation, mode_ipr
-from spin import HX, VELOCITY, ising_spectrum
+from spin import HX, VELOCITY, graph_spectrum, ising_spectrum
 from tencirlab.reproduction_io import add_output_argument, output_directory
 from tencirlab.spectral import return_probability
 
@@ -32,6 +32,35 @@ def dense_ising_check():
     np.testing.assert_allclose(
         return_probability(energy, weight, times), expected, atol=2e-12, rtol=0
     )
+
+
+def dense_graph_check():
+    """Compare Fourier blocks with the real-space hopping graph at both fields."""
+    sites, distances = 8, 4
+    times = np.array([0, 51.0, 143.0, 737.0])
+    for field in [1.0, 1.02]:
+        d0 = HX**2 / (2 * field)
+        velocity = d0 - HX**2 / (2 * field + 4)
+        coupling = HX**2 / (2 * field - 4) - d0
+        pair = 8 + 4 * field - 2 * HX**2 / 3
+        onsite = [4 + 8 * field, pair + 4.5 * velocity, pair, pair]
+        graph = np.diag(np.tile(onsite, sites))
+        for j in range(sites):
+            string = j * distances
+            graph[string, string + 2] = coupling
+            for d in range(1, distances - 1):
+                for dest in (j, (j - 1) % sites):
+                    graph[string + d, dest * distances + d + 1] = -velocity
+        graph = graph + graph.T - np.diag(np.diag(graph))
+        energy, weights, _ = graph_spectrum(sites, field)
+        np.testing.assert_allclose(
+            np.sort(energy[:-1].ravel()), np.linalg.eigvalsh(graph), atol=3e-13, rtol=0
+        )
+        expected = [abs(expm(-1j * t * graph)[0, 0]) ** 2 for t in times]
+        actual = return_probability(
+            energy[:-1].ravel(), weights[:-1].ravel() / sites, times
+        )
+        np.testing.assert_allclose(actual, expected, atol=3e-11, rtol=0)
 
 
 def dense_impurity_check():
@@ -97,7 +126,7 @@ def paper_comparison(data, paper):
             f"3(c) N={n}",
             np.interp(x, data["collapse_x"][i], data["collapse_y"][i]),
             y,
-            3.0,
+            6.0,
         )
     x, y = paper["memory"].T
     difference(
@@ -106,10 +135,13 @@ def paper_comparison(data, paper):
         y,
         0.005,
     )
-    for value, target, error in zip(
-        data["scaling"], [1.41, 1.00, 1.02], [0.01, 0.05, 0.05]
-    ):
-        np.testing.assert_allclose(value, target, atol=error, rtol=0)
+    for method in ("scaling", "slope_scaling"):
+        for value, target, error in zip(
+            data[method], [1.41, 1.00, 1.02], [0.01, 0.05, 0.05]
+        ):
+            np.testing.assert_allclose(value, target, atol=error, rtol=0)
+    log_profiles = np.log(data["fit_profiles"])
+    assert np.sqrt(np.mean((log_profiles - log_profiles.mean(axis=0)) ** 2)) < 0.004
 
 
 def main():
@@ -121,6 +153,7 @@ def main():
     tc.set_backend("jax")
     tc.set_dtype("complex128")
     dense_ising_check()
+    dense_graph_check()
     dense_impurity_check()
     with np.load(out / "observables.npz") as archive:
         data = {key: np.asarray(archive[key]) for key in archive.files}

@@ -2,7 +2,7 @@
 
 import numpy as np
 from scipy.linalg import eigh_tridiagonal
-from scipy.optimize import minimize_scalar
+from scipy.optimize import least_squares, minimize_scalar
 
 
 def impurity_states(size, coupling, *, lowest):
@@ -62,17 +62,44 @@ def estimate_scaling(sizes):
     return np.array([critical, 1 / inv_nu, power / inv_nu]), minima
 
 
+def fit_collapse(sizes, seed):
+    """Fit a common scaled IPR across sizes within four finite-size widths."""
+    x = np.linspace(-4, 4, 25)
+    lengths = sizes + 2
+
+    def log_profiles(parameters):
+        critical, inv_nu, power = parameters
+        return np.array(
+            [
+                np.log([mode_ipr(n, critical + z / length**inv_nu) for z in x])
+                + power * np.log(length)
+                for n, length in zip(sizes, lengths)
+            ]
+        )
+
+    def residual(parameters):
+        profiles = log_profiles(parameters)
+        return (profiles - profiles.mean(axis=0)).ravel()
+
+    initial = [seed[0], 1 / seed[1], seed[2] / seed[1]]
+    fit = least_squares(residual, initial, x_scale=[0.01, 0.1, 0.1])
+    critical, inv_nu, power = fit.x
+    exponents = np.array([critical, 1 / inv_nu, power / inv_nu])
+    return exponents, x, np.exp(log_profiles(fit.x))
+
+
 def impurity_curves(sizes, coupling_step, memory_step):
     """Return the coupling scans, finite-size estimates and IPR minima."""
     coupling = np.arange(round(10 / coupling_step) + 1) * coupling_step
     memory_coupling = np.arange(round(10 / memory_step) + 1) * memory_step
     ipr = np.array([[mode_ipr(n, g) for g in coupling] for n in sizes])
     memory = np.array([autocorrelation(sizes[-1], g) for g in memory_coupling])
-    scaling, minima = estimate_scaling(sizes)
-    # Use the single-meson dimension and the exponents rounded in the caption.
+    slope_scaling, minima = estimate_scaling(sizes)
+    scaling, fit_x, fit_profiles = fit_collapse(sizes, slope_scaling)
+    critical, nu, zeta = scaling
     length = sizes[:, None] + 2
-    collapse_x = (coupling - scaling[0]) * length  # nu = 1.00
-    collapse_y = ipr * length**1.02  # zeta/nu = 1.02
+    collapse_x = (coupling - critical) * length ** (1 / nu)
+    collapse_y = ipr * length ** (zeta / nu)
     return {
         "sizes": sizes,
         "coupling": coupling,
@@ -80,6 +107,9 @@ def impurity_curves(sizes, coupling_step, memory_step):
         "memory_coupling": memory_coupling,
         "memory": memory,
         "scaling": scaling,
+        "slope_scaling": slope_scaling,
+        "fit_x": fit_x,
+        "fit_profiles": fit_profiles,
         "minima": minima,
         "collapse_x": collapse_x,
         "collapse_y": collapse_y,
