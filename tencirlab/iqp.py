@@ -37,6 +37,12 @@ def walsh(values: jax.Array) -> jax.Array:
     return values.reshape(-1)
 
 
+def _probabilities(n: int, masks: jax.Array, angles: jax.Array) -> jax.Array:
+    coefficients = jnp.zeros(1 << n, dtype=angles.dtype).at[masks].add(angles)
+    amplitudes = walsh(jnp.exp(1j * walsh(coefficients))) / (1 << n)
+    return jnp.real(amplitudes * jnp.conj(amplitudes))
+
+
 @partial(jax.jit, static_argnames=("n",))
 def iqp_probabilities(n: int, masks: jax.Array, angles: jax.Array) -> jax.Array:
     """X-readout probabilities of exp(i sum_a angle[a] Z^mask[a]) acting on |+>.
@@ -45,9 +51,18 @@ def iqp_probabilities(n: int, masks: jax.Array, angles: jax.Array) -> jax.Array:
     Repeated masks add their phases. Two Walsh transforms avoid a table with
     one row per Pauli term and one column per basis state.
     """
-    coefficients = jnp.zeros(1 << n, dtype=angles.dtype).at[masks].add(angles)
-    amplitudes = walsh(jnp.exp(1j * walsh(coefficients))) / (1 << n)
-    return jnp.real(amplitudes * jnp.conj(amplitudes))
+    return _probabilities(n, masks, angles)
+
+
+@partial(jax.jit, static_argnames=("n",))
+def iqp_collision(n: int, masks: jax.Array, angles: jax.Array) -> jax.Array:
+    """Normalization and collision probability (sum p, sum p^2) of an IQP readout.
+
+    Fuses the reduction with the Walsh-Hadamard transform so the length-2**n
+    probability vector does not cross the compiled boundary.
+    """
+    probabilities = _probabilities(n, masks, angles)
+    return jnp.stack((jnp.sum(probabilities), jnp.vdot(probabilities, probabilities)))
 
 
 def parity_masks(architecture: np.ndarray) -> np.ndarray:
@@ -80,3 +95,43 @@ def routed_phase_terms(
         else:
             raise ValueError(f"Unknown phase-network operation {gate!r}")
     return np.asarray(keys, dtype=mapping.dtype), np.asarray(coeffs)
+
+
+def gf2_rank(matrix: np.ndarray) -> int:
+    """Rank of a binary matrix over GF(2) by bit-packed Gaussian elimination."""
+    pivots: dict[int, int] = {}
+    for row in np.packbits(matrix, axis=1, bitorder="little"):
+        value = int.from_bytes(row.tobytes(), "little")
+        while value:
+            leading = value.bit_length() - 1
+            if leading not in pivots:
+                pivots[leading] = value
+                break
+            value ^= pivots[leading]
+    return len(pivots)
+
+
+def effective_cx(
+    order: Sequence[int],
+    layers: Sequence[Sequence[tuple[int, int]]],
+    n_anc: int = 0,
+) -> tuple[list[tuple[int, int]], list[int]]:
+    """Propagate bit parities through CX layers and synthesize a triangular CX map.
+
+    Wires ``0..n-1`` start as system computational bits and ``n..n+n_anc-1``
+    as zero ancillas. Returns ``(gates, ancilla_masks)`` where ``gates`` is a
+    CX list ordered to cancel parities along ``reversed(order)``.
+    """
+    n = len(order)
+    wires = [1 << i for i in range(n)] + [0] * n_anc
+    for layer in layers:
+        for control, target in layer:
+            wires[target] ^= wires[control]
+    gates = []
+    for target in reversed(order):
+        controls = wires[target] ^ (1 << target)
+        while controls:
+            bit = controls & -controls
+            gates.append((bit.bit_length() - 1, target))
+            controls ^= bit
+    return gates, wires[n:]

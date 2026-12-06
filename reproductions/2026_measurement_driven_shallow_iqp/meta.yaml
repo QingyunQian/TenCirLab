@@ -39,9 +39,7 @@ paper_scale: >-
 outputs:
   - {target: "Figures 2(a,b) · Checkerboard and architecture spectrum", path: outputs/result.png}
   - {target: "Figure 3(b) · Haar collision deviation for measured IQP (blue), CNOT (red) and CZ/SWAP (gray)", path: outputs/figure3b.png}
-  - {target: "Spectra, circuit-level collisions and comparisons with the paper", path: outputs/samples.npz}
-budget_note: >-
-  The paper-specific code implements the split-and-mend path, measured ladders,
-  the local control schedules and finite-size statistical comparisons. Reusable
-  Clifford propagation, phase routing and exact Walsh readout live in tencirlab.iqp.
+  - {target: "Path, architecture spectra, covariance diagnostics and circuit-level collisions", path: outputs/samples.npz}
+references:
+  - {path: reference/paper.npz, source: "Digitized from Figures 2(b) and 3(b) of arXiv:2505.04705v3"}
 contributors: ["QingyunQian"]

@@ -6,20 +6,31 @@ from itertools import product
 from math import comb
 from pathlib import Path
 
+import jax
 import numpy as np
 import tensorcircuit as tc
 from scipy.linalg import hadamard
 from scipy.stats import ks_2samp
 
-import grid_paths as grid
-from iqp_models import SEED, local_diagonal_gates
+from main import (  # pylint: disable=no-name-in-module
+    SEED,
+    geometry,
+    hamiltonian_path,
+    local_diagonal_gates,
+    local_edges,
+    physical_round,
+)
 from tencirlab.iqp import (
+    effective_cx,
+    iqp_collision,
     iqp_probabilities,
     parity_masks,
     routed_phase_terms,
     z_architectures,
 )
-from tencirlab.reproduction_io import add_output_argument
+from tencirlab.reproduction_io import add_output_argument, output_directory
+
+HERE = Path(__file__).resolve().parent
 
 
 def bitstrings(n):
@@ -29,7 +40,7 @@ def bitstrings(n):
 def verify_round(state, order, layers):
     """Resolve every physical X measurement before applying its output Pauli frame."""
     n, a = len(order), len(order) - 1
-    logical, anc = grid.effective_cx(order, layers)
+    logical, anc = effective_cx(order, layers, a)
     circuit = tc.Circuit(n + a, inputs=np.kron(state, np.eye(1, 1 << a)[0]))
     for layer in layers:
         for i, j in layer:
@@ -85,9 +96,9 @@ def verify_protocol():
             break
         gates = []
         for _ in range(2):
-            path = grid.hamiltonian_path(side, rng, 32)
+            path = hamiltonian_path(side, rng, 32)
             for direction in (path, path[::-1]):
-                order, layers = grid.physical_round(direction, side, rng)
+                order, layers = physical_round(direction, side, rng)
                 physical = np.r_[sorted(direction[::2]), direction[1::2]]
                 for layer in layers:
                     flat = [q for pair in layer for q in pair]
@@ -106,6 +117,12 @@ def verify_protocol():
     np.testing.assert_allclose(
         fast, np.abs(np.asarray(final.state())) ** 2, rtol=0, atol=2e-12
     )
+    np.testing.assert_allclose(
+        iqp_collision(n, masks, angles.ravel()),
+        [1.0, float(np.vdot(fast, fast))],
+        rtol=0,
+        atol=2e-12,
+    )
     print("All 16 branches agree. Full TCNG and IQP output probabilities agree.")
 
 
@@ -118,7 +135,7 @@ def verify_routing():
         systems = sites[(x + y) % 2 == 0]
         auxiliaries = sites[(x + y) % 2 == 1]
         for seed in range(8):
-            path = grid.hamiltonian_path(side, np.random.default_rng(seed), 128)
+            path = hamiltonian_path(side, np.random.default_rng(seed), 128)
             if side % 2:
                 u, v = np.array(np.divmod(path[[0, -1]], side)).T
                 assert all(coord in (0, side - 1) for coord in (*u, *v))
@@ -155,9 +172,7 @@ def verify_control(depth, routed):
         atol=2e-12,
     )
     if not routed:
-        bonds = {
-            ((1 << (n - 1 - a)) | (1 << (n - 1 - b))) for a, b in grid.local_edges(n)
-        }
+        bonds = {((1 << (n - 1 - a)) | (1 << (n - 1 - b))) for a, b in local_edges(n)}
         assert set(m for m in map(int, masks) if m.bit_count() == 2) == bonds
 
 
@@ -218,9 +233,53 @@ def verify_moment():
     )
 
 
+def verify_outputs(out):
+    """Compare archived spectra and collisions against digitized paper curves."""
+    with (
+        np.load(out / "samples.npz", allow_pickle=False) as saved,
+        np.load(HERE / "reference" / "paper.npz", allow_pickle=False) as paper,
+    ):
+        collisions = np.asarray(saved["collisions"])
+        bins = np.asarray(paper["spectrum_bins"])
+        edges = np.r_[bins["left"], bins["right"][-1]]
+        md_hist = np.histogram(saved["md_spectra"], bins=edges)[0]
+        local_hist = np.histogram(saved["cnot_spectra"], bins=edges)[0]
+        md_density = md_hist / (md_hist.sum() * np.diff(edges))
+        local_density = local_hist / (local_hist.sum() * np.diff(edges))
+        markers = np.asarray(paper["markers"])
+
+    max_norm_err = float(np.max(np.abs(collisions["norm"] - 1.0)))
+    assert max_norm_err < 1e-12
+    assert np.max(np.abs(md_density - bins["md_density"])) < 0.06
+    assert np.max(np.abs(local_density - bins["local_density"])) < 0.12
+
+    limits = {"MD IQP": 0.05, "Z + CNOT": 0.08, "Z + CZ + SWAP": 0.08}
+    max_ks = dict.fromkeys(limits, 0.0)
+    coords = sorted({(int(r["n"]), str(r["model"])) for r in markers})
+    assert len(coords) == 17
+    for n, model in coords:
+        dev = collisions["absolute_deviation"][
+            (collisions["n"] == n) & (collisions["model"] == model)
+        ]
+        visible = dev[(dev >= 3e-4) & (dev <= 30)]
+        assert visible.size > 0
+        published = markers["deviation"][
+            (markers["n"] == n) & (markers["model"] == model)
+        ]
+        gap = float(ks_2samp(visible, published).statistic)
+        max_ks[model] = max(max_ks[model], gap)
+    for model, limit in limits.items():
+        assert max_ks[model] < limit
+    print(
+        f"Outputs verified: max norm error {max_norm_err:.2e}, "
+        f"max KS MD={max_ks['MD IQP']:.4f}, CNOT={max_ks['Z + CNOT']:.4f}, "
+        f"CZ+SWAP={max_ks['Z + CZ + SWAP']:.4f}."
+    )
+
+
 def five_qubit_paths():
     """Enumerate every directed Hamiltonian path on the physical three-by-three grid."""
-    neighbors = grid.geometry(3)[2]
+    neighbors = geometry(3)[2]
 
     def extend(path):
         if len(path) == 9:
@@ -240,8 +299,8 @@ def five_qubit_distribution(paths, rng, n_angles):
         for idx in rng.integers(len(paths), size=2):
             path = np.array(paths[idx])
             for direction in (path, path[::-1]):
-                order, layers = grid.physical_round(direction, 3, rng)
-                gates.extend(grid.effective_cx(order, layers)[0])
+                order, layers = physical_round(direction, 3, rng)
+                gates.extend(effective_cx(order, layers, 4)[0])
         blocks.append(gates)
     masks = np.concatenate([parity_masks(a) for a in z_architectures(5, blocks)])
     theta = rng.uniform(0, 2 * np.pi, (len(masks), n_angles))
@@ -253,7 +312,7 @@ def five_qubit_distribution(paths, rng, n_angles):
 
 def sensitivity():
     for n in (6, 9, 12, 16, 20, 25):
-        edges = grid.local_edges(n)
+        edges = local_edges(n)
         mean = angle_mean_ratio(n, edges)
         print(f"n={n}, {len(edges)} grid bonds, exact mean R={mean:.6f}")
     counts = []
@@ -268,7 +327,7 @@ def sensitivity():
     opposite = [p for p in corners if p[0] + p[-1] == 8]
     one = [p for p in opposite if min(p[0], p[-1]) == 0]
     same_side = [p for p in corners if p[0] + p[-1] != 8]
-    with np.load(Path(__file__).resolve().parent / "reference" / "paper.npz") as paper:
+    with np.load(HERE / "reference" / "paper.npz") as paper:
         markers = np.asarray(paper["markers"])
     published = markers["deviation"][
         (markers["n"] == 5) & (markers["model"] == "MD IQP")
@@ -291,17 +350,17 @@ def sensitivity():
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description=__doc__, epilog="These checks use no saved outputs."
-    )
+    parser = argparse.ArgumentParser(description=__doc__)
     add_output_argument(parser)
     parser.add_argument("--sensitivity", action="store_true")
     args = parser.parse_args()
+    jax.config.update("jax_enable_x64", True)
     tc.set_backend("jax")
     tc.set_dtype("complex128")
     verify_protocol()
     verify_routing()
     verify_synthesis()
     verify_moment()
+    verify_outputs(output_directory(parser, __file__, args.out))
     if args.sensitivity:
         sensitivity()

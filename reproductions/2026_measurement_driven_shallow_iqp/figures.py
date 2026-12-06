@@ -8,6 +8,7 @@ from scipy.stats import gaussian_kde
 BLUE = "#596fa0"
 RED = "#b57979"
 GRAY = "#9f9f9f"
+SPECTRUM_EDGES = np.linspace(0.0, 4.073, 54)
 STYLE = {
     "font.family": "serif",
     "mathtext.fontset": "cm",
@@ -18,7 +19,7 @@ STYLE = {
 }
 
 
-def architecture(path, lattice_path, spectra, edges):
+def architecture(path, lattice_path, spectra, edges=SPECTRUM_EDGES):
     with plt.rc_context(STYLE):
         fig, (layout, ax) = plt.subplots(
             1, 2, figsize=(6.9, 2.85), gridspec_kw={"width_ratios": (0.92, 1.28)}
