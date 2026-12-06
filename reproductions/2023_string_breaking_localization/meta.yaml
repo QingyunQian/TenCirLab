@@ -45,6 +45,9 @@ paper_scale: >-
   4,116. Including the 20,001 time readouts, the two fields took 347 and
   317 s. The four-size IPR scan, scaling fits and 501 autocorrelations at
   800 bath sites took another 21.5 s. The complete run peaked at 1.21 GiB.
+references:
+  - path: reference/paper_readings.npz
+    source: "Vector-path readings from Figures 2–3 of Verdel, Zhu and Heyl, arXiv:2304.12957v2 (https://arxiv.org/abs/2304.12957v2)"
 outputs:
   - {target: "Figure 2(b–e), meson bands and full/effective survival", path: outputs/figure2.png}
   - {target: "Figure 3(a–d), impurity schematic, IPR, scaling and memory", path: outputs/figure3.png}
