@@ -26,3 +26,16 @@ def test_block_boundaries_and_vector_observations():
             3,
         )
     np.testing.assert_allclose(actual, np.abs(evolved) ** 2, atol=2e-7)
+
+
+def test_real_product_state():
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        actual = krylov_observations(
+            lambda v: v[::-1],
+            jnp.array([1.0, 0.0]),
+            lambda v: jnp.abs(v[0]) ** 2,
+            jnp.array([0.2]),
+            3,
+            2,
+        )
+    np.testing.assert_allclose(actual, np.cos(0.2 * np.arange(4)) ** 2, atol=2e-7)

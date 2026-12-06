@@ -97,8 +97,8 @@ def figure1(out, v):
         ms=3,
         lw=0.7,
     )
-    inset.plot([0.5, 4.5], [-.70, -.70], "|-", color="#292929", lw=.5, ms=3)
-    inset.text(2.5, -.83, r"$\ell$", ha="center", va="top", fontsize=7)
+    inset.plot([0.5, 4.5], [-0.70, -0.70], "|-", color="#292929", lw=0.5, ms=3)
+    inset.text(2.5, -0.83, r"$\ell$", ha="center", va="top", fontsize=7)
     inset.set(xlim=(-0.6, 5.6), ylim=(-1.7, 0.6))
     inset.axis("off")
     schema.set_facecolor("#f8f8f8")
@@ -142,12 +142,15 @@ def figure2(out, v):
     for ax, key, letter in zip(axes, ("gue", "trans"), "ab"):
         e, s = v[key + "_e"], v[key + "_s"]
         for series, colour in zip(s, (BLUE, RED)):
-            ax.scatter(e, series, s=0.65, c=colour, linewidths=0, rasterized=True)
+            ax.scatter(e, series, s=1.9, c=colour, linewidths=0, rasterized=True)
         ids = [np.argmax(v["gue_overlap"])] if key == "gue" else np.argsort(s[0])[-2:]
         for series, colour in zip(s, (BLUE, RED)):
-            ax.scatter(e[ids], series[ids], s=10, c=colour, linewidths=0)
-        ax.set(xlabel=r"$E$", ylabel=r"$S^{(2)}$", yticks=range(5), ylim=(-0.2, 4.43))
+            ax.scatter(e[ids], series[ids], s=16, c=colour, linewidths=0)
+        ax.set_xlabel(r"$E$", fontsize=14)
+        ax.set(yticks=range(5), ylim=(-0.2, 4.43))
+        ax.tick_params(labelsize=10)
         labeled(ax, letter)
+    axes[0].set_ylabel(r"$S^{(2)}$", fontsize=14)
     axes[0].set(xticks=np.arange(-30, 31, 10), xlim=(-34, 34))
     axes[1].set(xticks=[-0.5, 0, 0.5], xlim=(-0.75, 0.75))
     inset = axes[0].inset_axes([0.22, 0.28, 0.53, 0.30])
@@ -194,14 +197,24 @@ def figure3(out, v):
     b.set(
         xlabel=r"$E$",
         ylabel=r"$S^{(2)}$",
-        xlim=(-5.5, 5.5),
+        xlim=(v["zero_e"].min() - 0.15, v["zero_e"].max() + 0.15),
         ylim=(-0.45, 4.55),
         xticks=[-4, -2, 0, 2, 4],
         yticks=range(5),
     )
-    b.add_patch(Rectangle((.23,.045),.52,.46,transform=b.transAxes,
-                          facecolor="white",edgecolor="#333333",lw=.55,zorder=4))
-    inset = b.inset_axes([.305,.145,.415,.33], zorder=5)
+    b.add_patch(
+        Rectangle(
+            (0.23, 0.045),
+            0.52,
+            0.46,
+            transform=b.transAxes,
+            facecolor="white",
+            edgecolor="#333333",
+            lw=0.55,
+            zorder=4,
+        )
+    )
+    inset = b.inset_axes([0.305, 0.145, 0.415, 0.33], zorder=5)
     ent = v["tower_entropy"]
     loc = np.arange(len(ent)) - (len(ent) - 1) / 2 + 0.375
     inset.plot(loc, ent, ".", color=BLUE, ms=2.5)
@@ -215,7 +228,9 @@ def figure3(out, v):
     inset.tick_params(labelsize=5, pad=1, length=1.5)
     t = v["spin_t"]
     choices = (0, 0.125, 0.25, 0.5)
-    for delta, colour, label in zip(choices, DYNAMICS, ("0.0","0.125","0.25","0.50")):
+    for delta, colour, label in zip(
+        choices, DYNAMICS, ("0.0", "0.125", "0.25", "0.50")
+    ):
         j = np.flatnonzero(np.isclose(v["deltas"], delta))[0]
         c.plot(t, v["spin"][-1, j], color=colour, lw=1.05, label=f"$D={label}$")
         c.plot(
@@ -227,7 +242,7 @@ def figure3(out, v):
         )
     c.set(
         xlabel=r"$t$",
-        ylabel=r"$\langle(S^x(t))^2\rangle$",
+        ylabel=r"$\langle(S^x(t))^2\rangle/N$",
         xlim=(0, t[-1]),
         ylim=(-0.05, 1.05),
     )
@@ -242,7 +257,7 @@ def figure3(out, v):
             mec="#333333",
             ms=3.4,
             color=colour,
-            label=f"$N={size}$",
+            label=f"$2N={size}$",
         )
         grid = np.linspace(strength[0], strength[-1], 80)
         d.plot(grid, v["alpha"][i] * grid**2, "--", color=colour, lw=0.65)
@@ -293,9 +308,19 @@ def figure4(out, v):
         )
         ax.set_ylim((-1.06, 0.22) if symbol == "x" else (-1.06, 0.46))
     end = t <= 1.5
-    axes[0].add_patch(Rectangle((.345,.035),.645,.55,transform=axes[0].transAxes,
-                                facecolor="white",edgecolor="#333333",lw=.55,zorder=4))
-    inset = axes[0].inset_axes([.423,.135,.54,.415], zorder=5)
+    axes[0].add_patch(
+        Rectangle(
+            (0.345, 0.035),
+            0.645,
+            0.55,
+            transform=axes[0].transAxes,
+            facecolor="white",
+            edgecolor="#333333",
+            lw=0.55,
+            zorder=4,
+        )
+    )
+    inset = axes[0].inset_axes([0.423, 0.135, 0.54, 0.415], zorder=5)
     for curve, colour, style in zip(v["ryd_x"], INTERACTIONS, ("-", "--")):
         inset.plot(t[end], curve[end], style, color=colour, lw=0.65)
     inset.set(

@@ -22,6 +22,7 @@ def krylov_observations(
     at the block duration. Only one block of wave functions is held in memory.
     The output's first axis is time, including the initial observation.
     """
+    initial = tc.gates.num_to_tensor(initial)
     config = tc.matrixfunc.KrylovConfig(max_dim=dimension, reorthogonalization="none")
 
     def step(state, _):

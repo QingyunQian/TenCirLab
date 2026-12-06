@@ -11,7 +11,7 @@ from models import heisenberg, rainbow, real_sparse, translation_terms, xyz_term
 
 
 def cut_average(pairs):
-    """Count cuts by the number of split Bell pairs (Supplement, Eq. S3)."""
+    """Count cuts by the number of split Bell pairs (Supplement, Sec. S1.1)."""
     mean = []
     for length in range(2 * pairs + 1):
         numerator = 0

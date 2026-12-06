@@ -115,21 +115,27 @@ def compare(results):
     weights = [comb(pairs, k) / 2**pairs for k in range(pairs + 1)]
     np.testing.assert_allclose(results["u1_overlap"][tower] ** 2, weights, atol=2e-12)
     paper = np.load(ROOT / "reference" / "figure_readings.npz", allow_pickle=False)
-    ell = np.arange(len(results["cut_mean"]))
-    cut_pairs = (len(ell)-1)//2
-    report("1(a) caption size", ell/(2*cut_pairs), results["cut_mean"]/cut_pairs,
-           paper["random_cuts"])
-    report("1(a) 100-spin diagnostic", np.arange(101)/100, cut_average(50)/50,
-           paper["random_cuts"])
+    for label, entropy in (
+        ("caption size", results["cut_mean"]),
+        ("100-spin diagnostic", cut_average(50)),
+    ):
+        sites = len(entropy) - 1
+        marker_cuts = paper["random_cuts"].copy()
+        marker_cuts[:, 0] = np.rint(sites * marker_cuts[:, 0])
+        report(
+            f"1(a) {label}", np.arange(sites + 1), entropy / (sites / 2), marker_cuts
+        )
     ordered = both[np.argsort(results["trans_e"][both])]
-    for i, name in enumerate(("standard","pair-preserving")):
-        measured = np.r_[results["gue_s"][i,scar],results["trans_s"][i,ordered]]
-        diff = np.abs(measured-paper[f"scar_markers{i}"][:,1])
+    for i, name in enumerate(("standard", "pair-preserving")):
+        measured = np.r_[results["gue_s"][i, scar], results["trans_s"][i, ordered]]
+        diff = np.abs(measured - paper[f"scar_markers{i}"][:, 1])
         print(f"2(a,b) {name} scar entropies: max {diff.max():.6f}")
-    energy_gap = np.abs(results["u1_e"][tower] - paper["tower_markers"][:,0])
-    overlap_gap = np.abs(results["u1_overlap"][tower] - paper["tower_markers"][:,1])
-    print(f"3(a) tower markers: max energy {energy_gap.max():.4f}, "
-          f"max overlap {overlap_gap.max():.6f}")
+    energy_gap = np.abs(results["u1_e"][tower] - paper["tower_markers"][:, 0])
+    overlap_gap = np.abs(results["u1_overlap"][tower] - paper["tower_markers"][:, 1])
+    print(
+        f"3(a) tower markers: max energy {energy_gap.max():.4f}, "
+        f"max overlap {overlap_gap.max():.6f}"
+    )
     for j, delta in enumerate((0, 0.125, 0.25, 0.5)):
         curve = results["spin"][
             -1, np.flatnonzero(np.isclose(results["deltas"], delta))[0]

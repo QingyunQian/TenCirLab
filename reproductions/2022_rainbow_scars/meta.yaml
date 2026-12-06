@@ -10,7 +10,7 @@ contributors: ["QingyunQian"]
 status: reproduced
 scales:
   test: {device: cpu, runtime: "12.7 s on two CPU cores", memory: "443 MiB peak RSS"}
-  default: {device: cpu, runtime: "9 min 6 s on eight CPU cores", memory: "1.72 GiB peak RSS"}
+  default: {device: cpu, runtime: "8 min 32 s and 9 min 6 s on eight CPU cores", memory: "1.72 GiB peak RSS"}
 card_title: "Rainbow scars under two entanglement cuts"
 summary: "A mirror-paired eigenstate has maximal entropy across the middle and zero across a cut that keeps pairs intact. Its scar tower oscillates."
 setup: >-
@@ -26,7 +26,7 @@ description: >-
   match the 100-spin curve within 0.00002 in normalized entropy. The GUE seed
   is an independent draw. At 12 spins the two cuts give 4.158883 and zero on
   all three Figure 2 scar markers. The largest Figure 3(d) rate difference
-  from the digitized markers is 0.00097. For Figure 3(c) the caption gives
+  from the digitized markers is 0.000962. For Figure 3(c) the caption gives
   18 spins and the text gives 20. The default follows the caption. The largest
   trace RMS difference is 0.0236 in Figure 4(c)'s nearest-neighbour model.
   Figure 4(a)'s layout, the eigenstate overlap scan in 4(b), and the
@@ -36,7 +36,7 @@ paper_scale: >-
   choice on CPU. One warmed 26-vector Krylov block with ten readouts took 0.063 s
   at 14 spins and 1.80 s at 18 spins on the same four cores. Process peak RSS
   was 459 MiB and 1.35 GiB. Exact diagonalization uses 4,096 states at 12
-  spins. The end-to-end run took 9 min 6 s and 1.72 GiB. The paper gives no
+  spins. Two end-to-end runs took 8 min 32 s and 9 min 6 s with at most 1.72 GiB peak RSS. The paper gives no
   runtime or machine for these panels.
 outputs:
   - {target: "Figure 2(a,b) · Second-order Rényi entropy of every eigenstate under two cuts", path: outputs/figure2.png}
