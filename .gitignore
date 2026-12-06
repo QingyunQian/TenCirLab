@@ -8,8 +8,11 @@ dist/
 /site/
 *.egg-info/
 .DS_Store
+test_output/
+paper_output/
 # local working notes and agent files, not part of the repository
 notes/
+drafts/
 AGENTS.local.md
 .venv/
 .conda/
