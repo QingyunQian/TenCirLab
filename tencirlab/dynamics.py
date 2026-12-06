@@ -34,7 +34,7 @@ class PauliAction:
 
 @partial(jax.jit, static_argnames=("size",))
 def _group_weights(frequencies, coefficients, size):
-    values = jnp.zeros(size, dtype=coefficients.dtype).at[frequencies].set(coefficients)
+    values = jnp.zeros(size, dtype=coefficients.dtype).at[frequencies].add(coefficients)
     return walsh(values)
 
 

@@ -8,7 +8,7 @@ import tencirpauli as tcp
 import tensorcircuit as tc
 from scipy.linalg import eigh
 
-from tencirlab.dynamics import krylov_observations, pauli_action
+from tencirlab.dynamics import _group_weights, krylov_observations, pauli_action
 
 
 @pytest.mark.parametrize("reorthogonalization", ["none", "full"])
@@ -44,6 +44,11 @@ def test_real_product_state():
             2,
         )
     np.testing.assert_allclose(actual, np.cos(0.2 * np.arange(4)) ** 2, atol=2e-7)
+
+
+def test_group_weights_add_repeated_frequencies():
+    weights = _group_weights(jnp.array([0, 1, 1]), jnp.array([2.0, 0.5, -0.25]), size=2)
+    np.testing.assert_allclose(weights, [2.25, 1.75])
 
 
 def test_grouped_pauli_action_and_coefficient_gradient():

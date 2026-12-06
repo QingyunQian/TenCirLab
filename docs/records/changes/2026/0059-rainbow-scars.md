@@ -38,6 +38,7 @@ The statevector action and the existing VMC local-energy estimator share the sam
 | The positional scale settings were difficult to read and the size-budget note was stale. | Fixed | Use named scale parameters and remove the note under the 400-line threshold. |
 | An exact Pauli phase could promote single-precision coefficients when JAX x64 was enabled. | Fixed | Preserve the precision of supplied coefficients and use TCNG's configured precision for defaults. Test an analytic single-qubit evolution in mixed-precision settings. |
 | The performance and archive claims still described the earlier implementation. | Fixed | Measure both scales on CPU, rerun the dense and paper comparisons, and compare all 24 arrays and four regenerated PNGs with the previous archive. |
+| Repeated frequencies within a Pauli flip group could overwrite earlier coefficients. | Fixed | Add coefficients at each frequency before the Walsh transform and test two contributions to the same frequency. |
 
 ## Outcome
 
