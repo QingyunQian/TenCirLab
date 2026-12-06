@@ -43,20 +43,26 @@ def pauli_action(
 ) -> PauliAction:
     """
     Prepare a matrix-free statevector action with qubit zero most significant.
-    Each distinct flip is applied once. Its row weights broadcast over sites
-    outside that group's Z support. Optional differentiable coefficients follow
-    ``operator.terms`` order. Pass the result as an argument to a jitted solver
+    Each distinct flip is applied once. A group with Z support on k sites stores
+    2**k row weights, broadcast over the other sites. The default coefficients
+    use TCNG's configured precision. Optional differentiable coefficients follow
+    ``operator.terms`` order and keep their precision. Pass the action to a jitted solver
     to vary weights at fixed topology without capturing state-sized constants.
     """
     flips, groups, z, phases = pauli_groups(operator)
     if coefficients is None:
         raw = np.asarray([term.coefficient for term in operator.terms])
-        coefficients = jnp.asarray(raw if raw.imag.any() else raw.real)
+        if raw.imag.any():
+            coefficients = jnp.asarray(raw, dtype=tc.dtypestr)
+        else:
+            coefficients = jnp.asarray(raw.real, dtype=tc.rdtypestr)
     axes, weights = [], []
     for group, flip in enumerate(flips):
         terms = np.flatnonzero(groups == group)
         signs = phases[terms]
-        amplitudes = coefficients[terms] * (signs if signs.imag.any() else signs.real)
+        # The exact signs ±1 and ±i need no double-precision promotion.
+        factors = signs.astype(np.complex64) if signs.imag.any() else signs.real.astype(np.int8)
+        amplitudes = coefficients[terms] * factors
         support = z[terms].any(axis=0)
         frequencies = parity_masks(z[terms][:, support])
         shape = tuple(1 + support.astype(int))

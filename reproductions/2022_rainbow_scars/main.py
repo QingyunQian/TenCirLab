@@ -80,7 +80,9 @@ def simulate(
         fits.append(decay_parameters(values["spin_t"], curves))
         norms.append(err)
     parameters = np.stack(fits)
-    values.update(spin=np.stack(all_spins), amplitude=parameters[..., 0], rate=parameters[..., 1])
+    values.update(
+        spin=np.stack(all_spins), amplitude=parameters[..., 0], rate=parameters[..., 1]
+    )
     powers = deltas**2
     values["alpha"] = values["rate"] @ powers / (powers @ powers)
     values["ryd_t"] = np.arange(100 * rydberg_duration + 1) / 100

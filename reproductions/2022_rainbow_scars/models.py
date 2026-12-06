@@ -66,27 +66,21 @@ def xyz_hamiltonian(sites, jx, jy):
 
 
 def rydberg_hamiltonian(sites, long_range, spacing):
-    """Expand the drive, detunings and n_i n_j interaction of Eq. (5) in Paulis."""
+    """Drive, central detunings and n_i n_j interaction of Eq. (5), in drive units."""
     middle = sites // 2
     positions = np.arange(sites, dtype=float)
     positions[middle:] += spacing - 1
-    identity = "I" * sites
-    terms = [(word(sites, "X", (i,)), 0.5) for i in range(sites)]
-    for i in (middle - 1, middle):
-        detuning = -3 / spacing**6
-        terms.extend([(identity, detuning), (word(sites, "Z", (i,)), detuning)])
+    density = [
+        PauliOperator.from_strings([("I" * sites, 0.5), (word(sites, "Z", (i,)), 0.5)])
+        for i in range(sites)
+    ]
+    drive = spin_sum(sites, "X", ((i,) for i in range(sites)), 0.5)
+    hamiltonian = drive - (6 / spacing**6) * (density[middle - 1] + density[middle])
     for i in range(sites - 1):
         for j in range(i + 1, sites if long_range else i + 2):
-            weight = 3 / (positions[j] - positions[i]) ** 6
-            terms.extend(
-                [
-                    (identity, weight),
-                    (word(sites, "Z", (i,)), weight),
-                    (word(sites, "Z", (j,)), weight),
-                    (word(sites, "ZZ", (i, j)), weight),
-                ]
-            )
-    return PauliOperator.from_strings(terms)
+            interaction = 12 / (positions[j] - positions[i]) ** 6
+            hamiltonian += interaction * (density[i] * density[j])
+    return hamiltonian
 
 
 def spin_sum(sites, letters, bonds, coefficient):
