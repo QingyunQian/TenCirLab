@@ -1,7 +1,7 @@
 """
-Check every reproductions/*/meta.yaml against taxonomy.yaml, the code, and the
-size budget in docs/architecture.md. Prints the counted and plotting lines per
-reproduction.
+Check every reproductions/*/meta.yaml against taxonomy.yaml, the code, the
+folder contents, and the size budget in docs/architecture.md. Prints the
+counted and plotting lines per reproduction.
 """
 
 import ast
@@ -37,10 +37,49 @@ REQUIRED = [
 STATUS = {"reproduced", "partial", "qualitative"}
 SIZE_LIMIT = 400
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024
+MODULES = {"main.py", "figures.py", "verify.py"}
+FILES = MODULES | {"meta.yaml", "README.md"}
+# Files that predate the folder rules in docs/architecture.md. These paths
+# also remain available in cold runs. Entries are only ever removed.
+TEMPORARY_EXEMPTIONS = {
+    "2023_mixed_dimensional_hole_pairing": {
+        "ladder.py",
+        "reference/figure2_experiment.csv",
+        "reference/figure2_theory.csv",
+        "reference/figure3_experiment.csv",
+        "reference/figure3_theory_readings.csv",
+        "reference/tcng_convergence.csv",
+        "reference/tcng_temperature.csv",
+    },
+    "2026_measurement_driven_shallow_iqp": {
+        "grid_paths.py",
+        "iqp_models.py",
+        "reference/paper.npz",
+    },
+    "2026_measurement_unitary_ensembles": {
+        "clifford_scan.py",
+        "cpu_reference.py",
+        "ensemble_results.py",
+        "haar_scan.py",
+        "reference/base_records.zip",
+        "reference/figure2b_circuits.csv",
+        "reference/figure2b_reference.csv",
+        "reference/figure2b_timings.json",
+        "reference/paper_points.csv",
+        "reference/sampling_design.csv",
+        "reference/te_timings.json",
+        "reference/timings.json",
+        "replay_size.py",
+        "size_report.py",
+        "size_statistics.py",
+    },
+}
 
 
 def reproduction_dirs():
-    return sorted(p.parent for p in REPRO.glob("*/main.py"))
+    return sorted(
+        {p.parent for name in ("main.py", "meta.yaml") for p in REPRO.glob(f"*/{name}")}
+    )
 
 
 def is_plotting(path):
@@ -92,21 +131,70 @@ def counted_lines(path):
 
 def tracked_files(folder):
     out = subprocess.run(
-        ["git", "ls-files", "--", str(folder)],
+        ["git", "ls-files", "-z", "--", str(folder)],
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=True,
     ).stdout
-    return {ROOT / line for line in out.splitlines()}
+    return {ROOT / name for name in out.split("\0") if name}
+
+
+def has_cold_run_reference(meta):
+    """Whether the metadata gives a reason to keep its declared references."""
+    reason = meta.get("cold_run_reference")
+    return isinstance(reason, str) and bool(reason.strip() and meta.get("references"))
+
+
+def check_contents(folder, meta, tracked):
+    """Check allowed files and require a declaration for each new reference."""
+    errors = []
+    exempt = {folder / name for name in TEMPORARY_EXEMPTIONS.get(folder.name, ())}
+    for path in sorted((tracked | set(folder.rglob("*.py"))) - exempt):
+        rel = path.relative_to(folder)
+        if rel.suffix == ".py" and rel.as_posix() not in MODULES:
+            errors.append(
+                f"{rel}: the only modules allowed are main.py, figures.py, and "
+                "verify.py; move the code into tencirlab/ or main.py"
+            )
+        elif rel.as_posix() not in FILES and not (
+            len(rel.parts) > 1 and rel.parts[0] in ("outputs", "reference")
+        ):
+            errors.append(f"{rel} not allowed in a reproduction folder")
+    declared = {folder / r["path"]: r for r in meta.get("references", [])}
+    present = {p for p in (folder / "reference").rglob("*") if p.is_file()}
+    errors += [
+        f"reference {p.relative_to(folder)} not declared"
+        for p in present - declared.keys() - exempt
+    ]
+    errors += [
+        f"reference {p.relative_to(folder)} missing from reference/"
+        for p in declared.keys() - present
+    ]
+    errors += [
+        f"reference {p.relative_to(folder)} has no source"
+        for p, r in declared.items()
+        if not isinstance(r.get("source"), str) or not r["source"].strip()
+    ]
+    errors += [
+        f"reference {p.relative_to(folder)} not tracked by git"
+        for p in declared.keys() & present
+        if p not in tracked
+    ]
+    if "cold_run_reference" in meta and not has_cold_run_reference(meta):
+        errors.append("cold_run_reference needs a reason and declared references")
+    return errors
 
 
 def check(folder, taxonomy):
-    errors = []
-    meta_path = folder / "meta.yaml"
-    if not meta_path.exists():
-        return ["missing meta.yaml"]
-    meta = yaml.safe_load(meta_path.read_text())
+    errors = [
+        f"missing {name}"
+        for name in ("main.py", "meta.yaml")
+        if not (folder / name).is_file()
+    ]
+    if errors:
+        return errors
+    meta = yaml.safe_load((folder / "meta.yaml").read_text())
     errors += [f"missing key {k!r}" for k in REQUIRED if k not in meta]
     if errors:
         return errors
@@ -137,6 +225,7 @@ def check(folder, taxonomy):
         )
 
     tracked = tracked_files(folder)
+    errors += check_contents(folder, meta, tracked)
     declared = {folder / o["path"] for o in meta["outputs"]}
     present = {p for p in (folder / "outputs").rglob("*") if p.is_file()}
     errors += [
