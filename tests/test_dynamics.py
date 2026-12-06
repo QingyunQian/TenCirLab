@@ -87,13 +87,19 @@ def test_single_precision_pauli_evolution_with_x64_available():
     initial = jnp.asarray([1, 0], dtype=jnp.complex64)
     with tc.runtime_backend("jax"), tc.runtime_dtype("complex64"):
         jax.config.update("jax_enable_x64", True)
-        explicit = jnp.asarray([term.coefficient for term in operator.terms], dtype=jnp.complex64)
+        explicit = jnp.asarray(
+            [term.coefficient for term in operator.terms], dtype=jnp.complex64
+        )
         for coefficients in (None, explicit):
             action = pauli_action(operator, coefficients)
             assert action(initial).dtype == jnp.complex64
             actual = krylov_observations(
-                action, initial, lambda psi: jnp.abs(psi[1]) ** 2,
-                jnp.array([0.2], dtype=jnp.float32), 2, 2,
+                action,
+                initial,
+                lambda psi: jnp.abs(psi[1]) ** 2,
+                jnp.array([0.2], dtype=jnp.float32),
+                2,
+                2,
             )
             omega = np.hypot(0.75, 0.5)
             expected = (0.75 / omega * np.sin(omega * np.array([0, 0.2, 0.4]))) ** 2

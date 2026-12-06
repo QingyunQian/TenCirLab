@@ -20,7 +20,8 @@ def sector_renyi_entropies(
     Rényi entropies of the columns of ``vectors``, returned as (cuts, columns).
     Row i represents the full computational-basis index ``basis[i]`` with site
     zero most significant. Embed at most ``batch_size`` columns at a time.
-    ``cuts`` lists the sites kept for each reduced density matrix.
+    ``cuts`` lists the sites kept for each reduced density matrix. The Rényi
+    order is an integer of at least two. Entropies use the natural logarithm.
     """
     kept = tuple(tuple(cut) for cut in cuts)
     return _sector_entropies(vectors, basis, sites, kept, order, batch_size)

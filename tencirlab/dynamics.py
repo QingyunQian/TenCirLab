@@ -46,8 +46,8 @@ def pauli_action(
     Each distinct flip is applied once. A group with Z support on k sites stores
     2**k row weights, broadcast over the other sites. The default coefficients
     use TCNG's configured precision. Optional differentiable coefficients follow
-    ``operator.terms`` order and keep their precision. Pass the action to a jitted solver
-    to vary weights at fixed topology without capturing state-sized constants.
+    ``operator.terms`` order and keep their precision. Pass the action to a
+    jitted solver to vary weights without capturing state-sized constants.
     """
     flips, groups, z, phases = pauli_groups(operator)
     if coefficients is None:
@@ -61,7 +61,11 @@ def pauli_action(
         terms = np.flatnonzero(groups == group)
         signs = phases[terms]
         # The exact signs ±1 and ±i need no double-precision promotion.
-        factors = signs.astype(np.complex64) if signs.imag.any() else signs.real.astype(np.int8)
+        factors = (
+            signs.astype(np.complex64)
+            if signs.imag.any()
+            else signs.real.astype(np.int8)
+        )
         amplitudes = coefficients[terms] * factors
         support = z[terms].any(axis=0)
         frequencies = parity_masks(z[terms][:, support])
