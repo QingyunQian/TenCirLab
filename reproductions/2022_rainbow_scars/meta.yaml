@@ -5,7 +5,7 @@ year: 2022
 authors: ["Christopher M. Langlett", "Zhi-Cheng Yang", "Julia Wildeboer", "Alexey V. Gorshkov", "Thomas Iadecola", "Shenglong Xu"]
 tags: ["many-body-physics", "entanglement", "classical-simulation"]
 features: ["circuit", "analog", "jit", "vmap"]
-components: ["tencirlab.dynamics", "tencirlab.reproduction_io"]
+components: ["tencirlab.dynamics", "tencirlab.entanglement", "tencirlab.reproduction_io"]
 contributors: ["QingyunQian"]
 status: reproduced
 scales:
@@ -48,7 +48,3 @@ outputs:
   - {target: "Figure 3(a–d) · U(1) tower, spin oscillations and decay rates", path: outputs/figure3.png}
   - {target: "Figure 4(c,d) · Rydberg inversion-pair dynamics", path: outputs/figure4cd.png}
   - {target: "Eigenstate spectra, both entanglement cuts, time series and fit parameters", path: outputs/results.npz}
-budget_note: >-
-  Independent spin and Rydberg Hamiltonians, sector-resolved spectra, two cuts
-  and time-dependent fits cover ten main-text panels. Observable streaming is
-  shared in tencirlab.dynamics.

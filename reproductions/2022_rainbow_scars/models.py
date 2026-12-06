@@ -1,9 +1,13 @@
-"""Open-chain spin models and initial states of Langlett et al., Eqs. (1)–(5)."""
+"""Spin-chain Hamiltonians, rainbow states and eigenstate spectra in Eqs. (1)–(5)."""
 
-import jax.numpy as jnp
+from math import comb
+
 import numpy as np
+from scipy.linalg import eigh
 import tensorcircuit as tc
 from tencirpauli import PauliOperator
+
+from tencirlab.entanglement import sector_renyi_entropies
 
 
 def word(sites, letters, positions):
@@ -28,14 +32,14 @@ def rainbow(pairs, phase=False, opposite=False):
     return circuit.state()
 
 
-def translation_terms(sites):
+def translation_hamiltonian(sites):
     terms = []
     for i in range(sites - 1):
         for a, strength in (("X", 0.20), ("Y", 0.15)):
             terms.append((word(sites, a * 2, (i, i + 1)), strength / 4))
     for i in range(sites - 2):
         terms.append((word(sites, "ZZZ", (i, i + 1, i + 2)), 0.25 / 8))
-    return terms
+    return PauliOperator.from_strings(terms)
 
 
 def heisenberg(sites, strength):
@@ -43,7 +47,7 @@ def heisenberg(sites, strength):
     return [(word(sites, a * 2, (middle - 1, middle)), strength / 4) for a in "XYZ"]
 
 
-def xyz_terms(sites, jx, jy):
+def xyz_hamiltonian(sites, jx, jy):
     pairs = sites // 2
     terms = heisenberg(sites, 1.5)
     for i in range(pairs):
@@ -58,70 +62,129 @@ def xyz_terms(sites, jx, jy):
                 terms.append((word(sites, letters, sites_on_left), coefficient))
                 terms.append((word(sites, letters, reflected), -coefficient))
     terms.extend((word(sites, "Z", (i,)), 0.5 / 2) for i in range(sites))
-    return terms
+    return PauliOperator.from_strings(terms)
 
 
-def diagonal_action(diagonal, flips):
-    """Apply the precomputed diagonal and the short list of XOR transitions."""
-    indices = jnp.arange(len(diagonal), dtype=jnp.int32)
-    diagonal = jnp.asarray(diagonal)
-    weights = [(mask, jnp.asarray(weight)) for mask, weight in flips]
-
-    def apply(state):
-        result = diagonal * state
-        for mask, weight in weights:
-            result = result + weight * state[indices ^ mask]
-        return result
-
-    return apply
-
-
-def spin_action(sites, jx, jy):
-    """Group real XYZ matrix elements with the same flipped bits."""
-    labels = np.arange(1 << sites, dtype=np.int32)
-    z = [1 - 2 * ((labels >> (sites - 1 - i)) & 1) for i in range(sites)]
-    diagonal = np.zeros(len(labels))
-    flips = {}
-    for string, coefficient in xyz_terms(sites, jx, jy):
-        ids = [i for i, letter in enumerate(string) if letter != "I"]
-        letters = [string[i] for i in ids]
-        if letters[0] == "Z":
-            diagonal += coefficient * np.prod([z[i] for i in ids], axis=0)
-        else:
-            mask = sum(1 << (sites - 1 - i) for i in ids)
-            weight = (
-                coefficient
-                if letters[0] == "X"
-                else -coefficient * z[ids[0]] * z[ids[1]]
-            )
-            flips[mask] = flips.get(mask, 0) + weight
-    return diagonal_action(diagonal, flips.items())
-
-
-def rydberg_diagonal(sites, long_range, spacing=1.51):
-    """Eq. (5) in units of Omega, with occupation one for sigma_z=+1."""
-    positions = np.arange(sites, dtype=float)
+def rydberg_hamiltonian(sites, long_range, spacing):
+    """Expand the drive, detunings and n_i n_j interaction of Eq. (5) in Paulis."""
     middle = sites // 2
+    positions = np.arange(sites, dtype=float)
     positions[middle:] += spacing - 1
-    labels = np.arange(1 << sites, dtype=np.int32)
-    occupation = [1 - ((labels >> (sites - 1 - i)) & 1) for i in range(sites)]
-    diagonal = -6 / spacing**6 * (occupation[middle - 1] + occupation[middle])
+    identity = "I" * sites
+    terms = [(word(sites, "X", (i,)), 0.5) for i in range(sites)]
+    for i in (middle - 1, middle):
+        detuning = -3 / spacing**6
+        terms.extend([(identity, detuning), (word(sites, "Z", (i,)), detuning)])
     for i in range(sites - 1):
         for j in range(i + 1, sites if long_range else i + 2):
-            diagonal += (
-                12 / (positions[j] - positions[i]) ** 6 * occupation[i] * occupation[j]
+            weight = 3 / (positions[j] - positions[i]) ** 6
+            terms.extend(
+                [
+                    (identity, weight),
+                    (word(sites, "Z", (i,)), weight),
+                    (word(sites, "Z", (j,)), weight),
+                    (word(sites, "ZZ", (i, j)), weight),
+                ]
             )
-    return diagonal
+    return PauliOperator.from_strings(terms)
 
 
-def x_action(sites, masks, weight):
-    labels = jnp.arange(1 << sites, dtype=jnp.int32)
-
-    def apply(state):
-        return sum(state[labels ^ mask] for mask in masks) * weight
-
-    return apply
+def spin_sum(sites, letters, bonds, coefficient):
+    return PauliOperator.from_strings(
+        [(word(sites, letters, bond), coefficient) for bond in bonds]
+    )
 
 
-def real_sparse(terms):
-    return PauliOperator.from_strings(terms).csr().to_scipy().real.tocsr()
+def real_sparse(operator):
+    return operator.csr().to_scipy().real.tocsr()
+
+
+def cut_average(pairs):
+    """Count cuts by the number of split Bell pairs (Supplement, Sec. S1.1)."""
+    mean = []
+    for length in range(2 * pairs + 1):
+        numerator = 0
+        for split in range(length % 2, min(length, 2 * pairs - length) + 1, 2):
+            both = (length - split) // 2
+            numerator += (
+                split * comb(pairs, split) * 2**split * comb(pairs - split, both)
+            )
+        mean.append(numerator * np.log(2) / comb(2 * pairs, length))
+    return np.asarray(mean)
+
+
+def resolve_projection(energy, vectors, state):
+    """Choose a specified eigenstate within an exactly degenerate eigenspace."""
+    weight = np.abs(vectors.conj().T @ state) ** 2
+    same = np.abs(energy - energy[np.argmax(weight)]) < 1e-10
+    np.testing.assert_allclose(weight[same].sum(), 1.0, atol=2e-9)
+    block = vectors[:, same]
+    coeff = block.conj().T @ state
+    rotation = np.linalg.qr(np.column_stack((coeff, np.eye(len(coeff)))))[0]
+    vectors[:, same] = block @ rotation
+
+
+def random_spectrum(pairs, seed):
+    size = 1 << pairs
+    rng = np.random.default_rng(seed)
+    a = rng.normal(size=(size, size)) + 1j * rng.normal(size=(size, size))
+    half = (a + a.conj().T) / 2
+    rev = np.array([int(f"{i:0{pairs}b}"[::-1], 2) for i in range(size)])
+    h = np.kron(half, np.eye(size)) - np.kron(
+        np.eye(size), half.conj()[np.ix_(rev, rev)]
+    )
+    coupling = real_sparse(PauliOperator.from_strings(heisenberg(2 * pairs, 5))).tocoo()
+    h[coupling.row, coupling.col] += coupling.data
+    energy, vectors = eigh(h, driver="evd", overwrite_a=True, check_finite=False)
+    cuts = [tuple(range(pairs)), tuple(range(pairs // 2, pairs // 2 + pairs))]
+    values = sector_renyi_entropies(vectors, np.arange(size**2), 2 * pairs, cuts)
+    overlap = np.abs(np.asarray(rainbow(pairs)).conj() @ vectors)
+    return energy, np.asarray(values), overlap
+
+
+def translation_spectrum(pairs):
+    sites = 2 * pairs
+    h = real_sparse(translation_hamiltonian(sites))
+    counts = np.array([i.bit_count() for i in range(1 << sites)])
+    cuts = [tuple(range(pairs)), tuple(range(pairs // 2, pairs // 2 + pairs))]
+    energies, tables = [], []
+    for parity in (0, 1):
+        basis = np.flatnonzero(counts % 2 == parity)
+        energy, vectors = eigh(h[basis][:, basis].toarray(), driver="evd")
+        energies.append(energy)
+        tables.append(sector_renyi_entropies(vectors, basis, sites, cuts))
+    return np.concatenate(energies), np.concatenate(tables, axis=1)
+
+
+def tower_spectra(pairs):
+    sites = 2 * pairs
+    counts = np.array([i.bit_count() for i in range(1 << sites)])
+    bell = np.asarray(rainbow(pairs)).real
+    symmetric = real_sparse(xyz_hamiltonian(sites, 1.0, 1.0))
+    broken = real_sparse(xyz_hamiltonian(sites, 1.0, 1.25))
+    spectra = []
+    for matrix, labels in ((symmetric, counts), (broken, counts % 2)):
+        energies, overlaps = [], []
+        for sector in np.unique(labels):
+            basis = np.flatnonzero(labels == sector)
+            sub = matrix[basis][:, basis].toarray()
+            projected = bell[basis]
+            norm = np.linalg.norm(projected)
+            if norm:
+                energy, vecs = eigh(sub, driver="evd")
+                if matrix is symmetric:
+                    resolve_projection(energy, vecs, projected / norm)
+                weight = np.abs(projected @ vecs)
+            else:
+                energy = eigh(sub, eigvals_only=True)
+                weight = np.zeros(len(energy))
+            energies.append(energy)
+            overlaps.append(weight)
+        spectra.extend((np.concatenate(energies), np.concatenate(overlaps)))
+    basis = np.flatnonzero(counts == pairs)
+    matrix = real_sparse(xyz_hamiltonian(sites, 1.5, 1.5))[basis][:, basis].toarray()
+    energy, vectors = eigh(matrix, driver="evd")
+    projected = bell[basis]
+    resolve_projection(energy, vectors, projected / np.linalg.norm(projected))
+    entropy = sector_renyi_entropies(vectors, basis, sites, [tuple(range(pairs))])[0]
+    return *spectra, energy, np.asarray(entropy)

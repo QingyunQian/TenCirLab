@@ -1,10 +1,72 @@
-"""Stream observables during restarted Hermitian Krylov evolution."""
+"""Matrix-free Pauli actions and observable readout during Krylov evolution."""
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import partial
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
+import numpy as np
+import tencirpauli as tcp
 import tensorcircuit as tc
+
+from tencirlab.iqp import parity_masks, walsh
+from tencirlab.vmc import pauli_groups
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True, eq=False)
+class PauliAction:
+    """Callable PyTree with fixed flipped axes and dynamic matrix elements."""
+
+    sites: int = field(metadata={"static": True})
+    axes: tuple[tuple[int, ...], ...] = field(metadata={"static": True})
+    weights: tuple[jax.Array, ...]
+
+    def __call__(self, state: jax.Array) -> jax.Array:
+        tensor = jnp.reshape(state, (2,) * self.sites)
+        result = jnp.zeros_like(tensor)
+        for axes, weight in zip(self.axes, self.weights):
+            result = result + weight * jnp.flip(tensor, axis=axes)
+        return result.reshape(state.shape)
+
+
+@partial(jax.jit, static_argnames=("size",))
+def _group_weights(frequencies, coefficients, size):
+    values = jnp.zeros(size, dtype=coefficients.dtype).at[frequencies].set(coefficients)
+    return walsh(values)
+
+
+def pauli_action(
+    operator: tcp.PauliOperator, coefficients: jax.Array | None = None
+) -> PauliAction:
+    """
+    Prepare a matrix-free statevector action with qubit zero most significant.
+    Each distinct flip is applied once. Its row weights broadcast over sites
+    outside that group's Z support. Optional differentiable coefficients follow
+    ``operator.terms`` order. Pass the result as an argument to a jitted solver
+    to vary weights at fixed topology without capturing state-sized constants.
+    """
+    flips, groups, z, phases = pauli_groups(operator)
+    if coefficients is None:
+        raw = np.asarray([term.coefficient for term in operator.terms])
+        coefficients = jnp.asarray(raw if raw.imag.any() else raw.real)
+    axes, weights = [], []
+    for group, flip in enumerate(flips):
+        terms = np.flatnonzero(groups == group)
+        signs = phases[terms]
+        amplitudes = coefficients[terms] * (signs if signs.imag.any() else signs.real)
+        support = z[terms].any(axis=0)
+        frequencies = parity_masks(z[terms][:, support])
+        shape = tuple(1 + support.astype(int))
+        weights.append(
+            _group_weights(frequencies, amplitudes, 1 << int(support.sum())).reshape(
+                shape
+            )
+        )
+        axes.append(tuple(int(i) for i in np.flatnonzero(flip)))
+    return PauliAction(operator.nqubits, tuple(axes), tuple(weights))
 
 
 def krylov_observations(
@@ -14,6 +76,7 @@ def krylov_observations(
     times_per_block: jax.Array,
     blocks: int,
     dimension: int,
+    reorthogonalization: Literal["none", "full"] = "none",
 ) -> jax.Array:
     """
     Sample a time-independent Hermitian evolution starting at time zero.
@@ -21,9 +84,12 @@ def krylov_observations(
     Each block restarts from its final state. Positive local readout times end
     at the block duration. Only one block of wave functions is held in memory.
     The output's first axis is time, including the initial observation.
+    Select ``"full"`` to reorthogonalize the Lanczos basis within each block.
     """
     initial = tc.gates.num_to_tensor(initial)
-    config = tc.matrixfunc.KrylovConfig(max_dim=dimension, reorthogonalization="none")
+    config = tc.matrixfunc.KrylovConfig(
+        max_dim=dimension, reorthogonalization=reorthogonalization
+    )
 
     def step(state, _):
         states = tc.timeevol.krylov_evol(action, state, times_per_block, config=config)

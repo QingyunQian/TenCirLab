@@ -10,9 +10,9 @@ import numpy as np
 import tensorcircuit as tc
 from scipy.linalg import eigh
 
-from models import rainbow, real_sparse, spin_action, xyz_terms
+from models import cut_average, rainbow, real_sparse, xyz_hamiltonian
 from quenches import rydberg_curves, spin_curves
-from spectra import cut_average
+from tencirlab.dynamics import pauli_action
 from tencirlab.reproduction_io import add_output_argument, output_directory
 
 ROOT = Path(__file__).resolve().parent
@@ -60,10 +60,10 @@ def check_quenches():
     rng = np.random.default_rng(832)
     trial = rng.normal(size=len(index)) + 1j * rng.normal(size=len(index))
     spin, err = spin_curves(sites, np.array([0.0, 0.25]), duration=2)
-    h = real_sparse(xyz_terms(sites, 1, 1.25)).toarray()
-    np.testing.assert_allclose(
-        spin_action(sites, 1, 1.25)(trial), h @ trial, atol=2e-12
-    )
+    operator = xyz_hamiltonian(sites, 1, 1.25)
+    h = real_sparse(operator).toarray()
+    action = pauli_action(operator)
+    np.testing.assert_allclose(action(trial), h @ trial, rtol=0, atol=2e-12)
     t = np.arange(21) / 10
     sx = sum(x) / 2
     np.testing.assert_allclose(spin[0], np.cos(0.5 * t) ** 2, atol=2e-11)

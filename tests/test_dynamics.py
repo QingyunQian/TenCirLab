@@ -1,14 +1,18 @@
 """Restarted Krylov observations on a Hermitian Hamiltonian."""
 
+import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
+import tencirpauli as tcp
 import tensorcircuit as tc
 from scipy.linalg import eigh
 
-from tencirlab.dynamics import krylov_observations
+from tencirlab.dynamics import krylov_observations, pauli_action
 
 
-def test_block_boundaries_and_vector_observations():
+@pytest.mark.parametrize("reorthogonalization", ["none", "full"])
+def test_block_boundaries_and_vector_observations(reorthogonalization):
     h = np.array([[0.4, 0.7j, -0.1], [-0.7j, -0.3, 0.25], [-0.1, 0.25, 0.8]])
     psi = np.array([1, 1j, -1]) / np.sqrt(3)
     energies, vectors = eigh(h)
@@ -24,6 +28,7 @@ def test_block_boundaries_and_vector_observations():
             jnp.array([0.1, 0.3]),
             3,
             3,
+            reorthogonalization=reorthogonalization,
         )
     np.testing.assert_allclose(actual, np.abs(evolved) ** 2, atol=2e-7)
 
@@ -39,3 +44,39 @@ def test_real_product_state():
             2,
         )
     np.testing.assert_allclose(actual, np.cos(0.2 * np.arange(4)) ** 2, atol=2e-7)
+
+
+def test_grouped_pauli_action_and_coefficient_gradient():
+    operator = tcp.PauliOperator.from_strings(
+        [
+            ("III", 0.31),
+            ("IZI", -0.42),
+            ("XIZ", 0.7j),
+            ("YII", 0.23),
+            ("XYY", -0.41),
+            ("YYY", 0.17 - 0.12j),
+        ]
+    )
+    state = np.arange(8) + 1j * np.arange(7, -1, -1)
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        apply = jax.jit(lambda action, vector: action(vector))
+        np.testing.assert_allclose(
+            apply(pauli_action(operator), state),
+            operator.dense() @ state,
+            atol=2e-13,
+            rtol=0,
+        )
+        words = [t.word.to_string() for t in operator.terms]
+        single = np.stack(
+            [tcp.PauliOperator.from_strings([(s, 1)]).dense() for s in words]
+        )
+
+        def expectation(weights):
+            result = pauli_action(operator, weights)(jnp.asarray(state))
+            return jnp.vdot(state, result).real
+
+        weights = jnp.linspace(-0.5, 0.7, len(words))
+        expected = np.einsum("i,tij,j->t", state.conj(), single, state).real
+        value, derivative = jax.jit(jax.value_and_grad(expectation))(weights)
+        np.testing.assert_allclose(value, expected @ weights, atol=2e-12, rtol=0)
+        np.testing.assert_allclose(derivative, expected, atol=2e-12, rtol=0)
