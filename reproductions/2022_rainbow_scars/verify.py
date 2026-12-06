@@ -10,8 +10,14 @@ import numpy as np
 import tensorcircuit as tc
 from scipy.linalg import eigh
 
-from models import cut_average, rainbow, real_sparse, xyz_hamiltonian
-from quenches import rydberg_curves, spin_curves
+from main import (  # pylint: disable=no-name-in-module
+    cut_average,
+    rainbow,
+    real_sparse,
+    rydberg_curves,
+    spin_curves,
+    xyz_hamiltonian,
+)
 from tencirlab.dynamics import pauli_action
 from tencirlab.reproduction_io import add_output_argument, output_directory
 

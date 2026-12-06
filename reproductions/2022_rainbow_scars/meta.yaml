@@ -44,6 +44,11 @@ paper_scale: >-
   has 4,096 eigenstates.
   The full calculation took 6 min 26 s on eight cores with 1.40 GiB peak RSS.
   The paper gives no runtime or machine for these panels.
+references:
+  - path: reference/figure_readings.npz
+    source: >-
+      Coordinates digitized from the vector artwork for Figures 1–4 of
+      Langlett et al., arXiv:2107.03416v3 (https://arxiv.org/src/2107.03416v3).
 outputs:
   - {target: "Figure 2(a,b) · Second-order Rényi entropy of every eigenstate under two cuts", path: outputs/figure2.png}
   - {target: "Figure 1(a,b) · Random bipartitions and mirror Bell pairs", path: outputs/figure1.png}
