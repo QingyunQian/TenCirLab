@@ -1,5 +1,5 @@
 ---
-pr: 67
+pr: 69
 date: 2026-12-06
 kind: reproduction
 reproductions: [2023_string_breaking_localization]
@@ -7,6 +7,8 @@ components: [tencirlab.spectral, tencirlab.reproduction_io]
 ---
 
 # String breaking and dynamical localization
+
+[Reproduction issue #68](https://github.com/tensorcircuit/TenCirLab/issues/68)
 
 ## Plan
 
