@@ -1,0 +1,75 @@
+# Rydberg scars and thermalization inside Hilbert space fragments
+
+Zhao, Datla, Tian, Aliyu and Loh show that a Rydberg array can relax within a connected component of its Hamiltonian while retaining which component it started in. Figures 4 and 5 show the relaxation and parity memory. The published Figure 8 establishes that the single-drive revivals also persist in a 45-atom array and can be traced to a tower of atypical eigenstates. Panel numbers follow the published article. [Phys. Rev. X 15, 011035](https://doi.org/10.1103/PhysRevX.15.011035)
+
+| Output | Calculation and result |
+| --- | --- |
+| [Figure 8](outputs/figure8.png) | A 45-atom scar quench, a 24-atom mixed fragment with two independently reviving segments, and a 29-atom spectrum with 14 scar eigenstates. |
+| [Figure 4](outputs/figure4.png) | The two-drive coupling graph, magnetization, frozen-site probability, computational-basis projections and single-site entropy. |
+| [Figure 5](outputs/figure5.png) | Ground-state probabilities following equal-energy initial states with excitations at sites $(2,8,12)$ or $(3,9,13)$. Heatmaps show TCNG densities. The right panels show the measured averages and SEM with white diamonds for TCNG. |
+| [Figure 2(e)](outputs/figure2.png) | The 13-atom $\mathbb Z_4$ and 19-atom $\mathbb Z_6$ spectra, with the authors' theory in solid lines, TCNG in dashed lines, and measured diamonds and circles. |
+
+## Figure 8
+
+The inactive parity stays in the ground state under the effective open-chain QPXPQ Hamiltonian. The active end atoms are pinned to the excited state. In the active interior a hole can flip only when both of its neighbours are hole-free, so the evolution from the alternating initial configuration stays within a nearest-neighbour-blockaded hole basis. The 45-atom chain has 21 dynamic sites and 28,657 basis states. The mixed case starts with excitations at sites $1,5,9,13,16,20,24$, identified from the initial color strip. The two ground-state sites between the excited sites 13 and 16 remain frozen, and the 13- and 9-site segments contribute 65 joint basis states. An independent exact diagonalization on the original 24-site projector graph verifies their factorized evolution.
+
+The 29-atom spectrum uses 610 basis states. To match the spectral panel, use the other alternating phase in the active interior with both end excitations still pinned, and split the active interior into alternating sites for the entropy. These choices were inferred from the published markers. Energies are in units of $\Omega/2$ and entropies are in nats. The 14 red crosses select the states of largest overlap in the energy windows of the forward-scattering approximation. The windows come from the Hamiltonian and the initial state. The red-cross states carry a combined initial-state weight of 0.5460.
+
+| Published comparison | RMS error against the authors' Zenodo arrays |
+| --- | ---: |
+| Figure 8(a) site-resolved $\langle Z\rangle$ | $6.25\times10^{-4}$ |
+| Figure 8(b) site-resolved $\langle Z\rangle$ | $4.27\times10^{-4}$ |
+| Figure 8(c) scar energy in $\Omega/2$ | $5.5\times10^{-15}$ |
+| Figure 8(c) initial-state overlap | $1.9\times10^{-15}$ |
+| Figure 8(c) entanglement entropy in nats | $2.5\times10^{-9}$ |
+
+The traces are compared on the common samples of the published and TCNG time grids. The direct 24-site projector evolution agrees with the factorized site populations within $7.8\times10^{-9}$. Tightening the 45-atom integration tolerance from $10^{-8}$ to $10^{-10}$ changes any site population by at most $1.4\times 10^{-6}$.
+
+## Figures 4 and 5
+
+The 13-atom primary blockade block contains 610 configurations. The odd, mixed and even groups contain 127, 420 and 63 configurations. The second drive expands the connected component of the original scar from 13 to 127 states. The microcanonical window has 17 odd-sector and 9 even-sector eigenstates and gives magnetization −0.01825 and active-site ground probabilities 0.52097 and 0.53386, compared with −0.019, 0.52 and 0.53 in the paper.
+
+The archived KRT microstate measurements have 126 rows and the simulated fragment has 127. The Hamming-distance ordering also leaves ties. At matched late experimental times the effective participation, $1/\sum_i p_i^2$ with $p_i$ conditioned on the projection, is 58.8 in the KRT simulation and 52.1 in the experiment. For QPXPQ the corresponding values are 4.3 and 11.4. In Figure 4(d) the active and frozen KRT entropies agree with the authors' simulation to 0.00066 and 0.00577 RMS. The KRT magnetization RMS errors are 0.03683 relative to the authors' simulation and 0.06490 relative to the experiment. The single-drive oscillations are underdamped, with a 0.243 RMS magnetization residual against the measurements.
+
+| Figure 5 initial fragment | Active-site mean ground probability | Frozen-site mean ground probability | RMS residual across the 13 experimental site means |
+| --- | ---: | ---: | ---: |
+| Even | 0.555 | 0.933 | 0.0480 |
+| Odd | 0.558 | 0.951 | 0.0588 |
+
+The site means use $2.7$–$3.0\,\mu\mathrm{s}$. The full site-resolved density traces on the experimental time grid have RMS errors of 0.141 and 0.204.
+
+## Driven Rydberg model and spectral limitations
+
+The effective graphs use open boundaries and $Z=+1$ for excitation. In Eq. (B11), the two next-nearest neighbours facilitate a flip when the nearest neighbours are vacant. The single-neighbour process in Eq. (B12) uses conjugate phases for excitation and de-excitation from Eq. (A2), making the two-drive Hamiltonian Hermitian. The drive ratio is 1.2. The microcanonical half-width is $0.24\,\Omega_F$, with uniform weight per eigenvector.
+
+The full 13-atom quenches keep all van der Waals pair interactions in Eq. (1). The modulated detuning in Eq. (A1) uses $\Omega/(2\pi)=1.48$ MHz, $V_1/(2\pi)=5$ MHz and modulation depth 2.4 at frequency $V_1$. The single drive uses $\Omega/(2\pi)=1.45$ MHz and $\Delta=2V_1$. A fourth-order split composes exact diagonal phases with TCNG RX layers. Halving the internal step from 0.0005 to 0.00025 μs changes the site populations of the 7 μs KRT quench by at most $3.8\times10^{-4}$. At the finer step the short-time populations agree with TCNG's adaptive ODE solver through 0.5 μs within $1.9\times10^{-6}$.
+
+The spectra and Figure 4(b) use 32 fixed-seed realizations of position and Doppler disorder with ideal product-state preparation. The longitudinal displacements give a $0.087\,\mu\mathrm{m}$ bond-length RMS uncertainty in the linearized Appendix E estimate, and the Doppler width follows from $19\,\mu\mathrm{K}$ and the counter-propagating excitation wavelengths. The disorder simulations keep 610 states for the 13-atom case and 1,873 for the 19-atom case after imposing the hard blockade. The magnetization, spectra and final site-density comparisons use ground and Rydberg readout fidelities 0.99 and 0.97. The authors also model imperfect preparation.
+
+Figure 2(e) follows the Zenodo plotting script. The theory uses $0.01\,\mu\mathrm{s}$ samples through 3.0 and 2.5 μs, with the frequency normalized by 1.48 MHz. The experimental spectra use 0.1 μs samples and normalize the frequencies by 1.48 and 1.46 MHz. All spectra subtract the mean and normalize the one-sided power on their native frequency grids. The observed imbalance traces and the inset use the archived arrays directly.
+
+| Spectrum | TCNG peak $(\omega/\Omega,\mathrm{power})$ | Authors' theory peak | Experimental peak |
+| --- | ---: | ---: | ---: |
+| $\mathbb Z_4$ | (0.6734, 0.7474) | (0.6734, 0.6277) | (0.6539, 0.5281) |
+| $\mathbb Z_6$ | (0.8076, 0.4159) | (0.8076, 0.4173) | (0.8219, 0.3009) |
+
+Matching the theory window and frequency grid recovers both peak locations and the relative peak heights. The $\mathbb Z_6$ peak agrees with the authors' theory, while its imbalance trace has a residual of 0.362 RMS. The $\mathbb Z_4$ peak is about 19% too high. These differences and the underdamped single-drive magnetization in Figure 4(b) motivate the partial overall status.
+
+As a preparation sensitivity check, estimate the loss probability on each intended Rydberg site from the first $\mathbb Z_4$ experimental reading after correcting for readout. Simulate the ideal state and each single-loss state with the same 32 disorder draws. Independent losses give these states 94.8% of the total probability. After conditioning on this set, the peak changes from 0.7474 to 0.7304, and the time-domain imbalance RMS against the authors' theory drops from 0.208 to 0.101. The default calculation uses ideal preparation.
+
+## Run and verify
+
+From the reproduction directory with TenCirLab installed:
+
+~~~sh
+python main.py --scale test
+python verify.py --out test_output
+python main.py
+python verify.py
+~~~
+
+Pass `--out DIR` to choose an output directory. The test scale uses short time grids and smaller chains. The default exercises the published sizes. Verification checks both Hamiltonians, the fragment topology, the independent mixed-sector evolution and the comparisons to the authors' data.
+
+The default takes **6 min 13 s** and peaks at **764 MiB RSS**. The test scale takes **33.7 s** and peaks at **612 MiB RSS**. Both measurements use four CPU cores.
+
+The [simulation archive](outputs/observables.npz) holds the computed site densities, entropies, microstate weights, coupling coordinates and spectra. The [reference archive](reference/zhao_data.npz) selects numeric arrays from the authors' CC BY 4.0 data. Figure 2(e) uses the experimental and theoretical imbalance files in ExptData/ForFigure2 and follows Figures/figure2e.m. Figure 4 uses the QPXPQ and KRT runs in ForFigure4 and the corresponding SimResults theory. Figure 5 uses the seven groups in the site-survival archive, with SEM evaluated after averaging the last four times. For Figure 8, Figures/Appendix/AppendixFig8 supplies Z4_sz.npy, density_24_mixed.npy, times.npy and the marked eigenstate arrays. [Author data and license](https://doi.org/10.5281/zenodo.14509452) · [Published article](https://doi.org/10.1103/PhysRevX.15.011035)

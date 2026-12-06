@@ -1,0 +1,65 @@
+title: "Observation of Quantum Thermalization Restricted to Hilbert Space Fragments and Z2k Scars"
+arxiv_id: "2403.09517"
+url: "https://doi.org/10.1103/PhysRevX.15.011035"
+year: 2025
+authors: ["Luheng Zhao", "Prithvi Raj Datla", "Weikun Tian", "Mohammad Mujahid Aliyu", "Huanqian Loh"]
+tags: [many-body-physics, classical-simulation, entanglement]
+features: [analog]
+components: [tencirlab.reproduction_io, tencirlab.rydberg]
+contributors: ["QingyunQian"]
+status: partial
+scales:
+  test: {device: cpu, runtime: "33.7 s on four CPU cores", memory: "612 MiB peak RSS"}
+  default: {device: cpu, runtime: "6 min 13 s on four CPU cores", memory: "764 MiB peak RSS"}
+card_title: "Rydberg scars and thermalization inside fragments"
+summary: "A 45-atom effective quench and a 14-state scar tower complement the relaxation and parity memory seen in smaller Rydberg chains."
+setup: >-
+  Reduce the effective QPXPQ dynamics to spin flips of holes in the active
+  subarray. Use TensorCircuit-NG's projected time evolution for the 45-atom
+  quench and diagonalize the 610-state 29-atom fragment. Evolve the full
+  13-atom Rydberg chains with a fourth-order split of exact diagonal phases
+  and TCNG RX layers. Average projected scar spectra over positional and
+  Doppler disorder.
+description: >-
+  Published Figure 8 reproduces the 45- and 24-atom scar traces to 0.00063
+  and 0.00043 RMS in site-resolved Z and the 14 scar eigenstate entropies
+  to 2.5e-9 nats RMS against the authors' archived arrays. Under both drives
+  the original scar connects 127 states, compared with 13 under one drive. In Figure 4(d)
+  the active and frozen KRT entropy residuals are 0.00066 and 0.00577.
+  The even and odd late site populations in Figure 5 agree with the
+  corresponding measurements to 0.0480 and 0.0588 RMS. Under the authors'
+  Fourier procedure, both Figure 2(e) theory peaks occur at the published
+  frequencies. The Z6 height also agrees, while the overestimated Z4 height
+  and underdamped single-drive magnetization account for the partial
+  overall status. The disorder model assumes ideal preparation.
+  Figure 3 connectivity is verified numerically. Figures 1 and 2(a–d)
+  and the other appendix figures are outside the selected plot scope.
+paper_scale: >-
+  The ideal QPXPQ quenches use the paper's 45 and 24 atoms, with 28,657
+  and 65 accessible states. The eigenspectrum uses 29 atoms and 610
+  accessible states. The 13-atom modulated quenches use the full Hilbert
+  space through 7 microseconds and show a maximum site-population change
+  of 0.00038 when halving the internal time step. The 19-atom Z6 averages
+  use 32 disorder realizations in a 1,873-state blockade projection.
+  The paper names the Julia solvers but gives no runtime or hardware
+  for these panels.
+budget_note: >-
+  The selected panels require separate physical Rydberg and effective
+  QPXPQ models. The paper-specific drive calibration, fragment sorting,
+  reduced scar geometry, disorder ensemble and plotted observables are
+  retained together. The reusable basis indexing and evolution use
+  tencirlab.rydberg.
+outputs:
+  - {target: "Figure 8 · Long-chain and mixed-sector scars and the scar tower", path: outputs/figure8.png}
+  - {target: "Figure 4 · Coupling graph, fragment memory and single-site entropy", path: outputs/figure4.png}
+  - {target: "Figure 5 · Equal-energy inputs thermalize in distinct fragments", path: outputs/figure5.png}
+  - {target: "Figure 2(e) · Z4 and Z6 scar spectra", path: outputs/figure2.png}
+  - {target: "Computed observables and scar spectra", path: outputs/observables.npz}
+references:
+  - path: reference/zhao_data.npz
+    source: >-
+      Selected experimental and simulated arrays from Zhao et al.,
+      Zenodo 10.5281/zenodo.14509452 (https://doi.org/10.5281/zenodo.14509452),
+      converted from ExptData.zip, Code.zip and Figures.zip. Figure 2(e)
+      follows the Fourier convention of figure2e.m. Figure 8 references
+      use the authors' numerical arrays in Figures/Appendix/AppendixFig8.
