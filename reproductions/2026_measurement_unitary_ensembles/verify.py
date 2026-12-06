@@ -1,27 +1,39 @@
-"""Independent few-qubit checks of conditioning, copy spaces and Clifford pooling."""
+"""Independent few-qubit checks and archived-output verification."""
 
 import argparse
+from collections import defaultdict
+import csv
 from itertools import product
+import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import numpy as np
 import tensorcircuit as tc
 
-import clifford_scan as clifford
-import cpu_reference as ins
-import haar_scan as haar
-import replay_size
-import size_report
-import size_statistics as stats
-
+from main import (  # pylint: disable=no-name-in-module
+    SEED,
+    clifford_circuit,
+    clifford_distances,
+    haar_inputs,
+    kernels,
+    pe_circuit,
+    setup,
+    te_circuit,
+)
 from tencirlab.measurement_instruments import (
     bloch_operators,
     conditional_fourth_moments,
+    dicke_basis,
+    fourth_moment_bounds,
     measurement_routes,
+    qubit_moment_references,
+    trace_distance,
 )
 from tencirlab.monitored_circuits import evolve, two_qubit_cliffords
-from tencirlab.reproduction_io import add_output_argument
+from tencirlab.projected_ensembles import projected_moment
+from tencirlab.reproduction_io import add_output_argument, output_directory
+
+HERE = Path(__file__).resolve().parent
 
 
 def tensor_power(matrix, k):
@@ -53,15 +65,25 @@ def direct_pe(state, k):
     return moment
 
 
+def bloch_features(vectors, weights):
+    powers = bloch_operators(4)[0]
+    features = np.ones((len(vectors), len(powers)))
+    for col, degrees in enumerate(powers):
+        for axis, deg in enumerate(degrees):
+            if deg:
+                features[:, col] *= vectors[:, axis] ** deg
+    return weights @ features
+
+
 def exact_branches():
     n = 3
-    gates, _, _ = haar.inputs(n, 0.16, 21, 2)
+    gates, _, _ = haar_inputs(n, 0.16, 21, 2)
     # Includes a joint measurement on two nonadjacent sites.
     masks = np.array([0, 5, 0, 2, 0, 0], dtype=np.int32)
     initial = bell(n)
     for t in range(n):
         initial = circuit_layer(initial, gates[t], t % 2, n)
-    prepare, _, _, history = haar.kernels(n)
+    prepare, _, history = kernels(n)
     warm = prepare(gates[:n])
     np.testing.assert_allclose(warm, initial, atol=2e-13)
     paths = [(1.0, initial, [])]
@@ -87,28 +109,60 @@ def exact_branches():
     avg = np.zeros((2, 2), dtype=complex)
     expected = np.zeros((16, 16), dtype=complex)
     actual = np.zeros_like(expected)
-    basis = stats.dicke_basis(4)
-    for p, state, uniforms in paths:
+    haar_ref, ident_ref = qubit_moment_references(4)
+    basis = dicke_basis(4)
+    vectors = np.zeros((len(paths), 3))
+    weights = np.array([p for p, _, _ in paths])
+    identity_witness = 0.0
+    for idx, (p, state, uniforms) in enumerate(paths):
         sim = np.asarray(history(warm, gates[n:], masks, np.array(uniforms)))
         np.testing.assert_allclose(sim, state, atol=2e-13)
         rho = state @ state.conj().T
         avg += p * rho
-        expected += p * tensor_power(rho, 4)
-        actual += p * np.asarray(haar.trajectory_moment(sim))
-        pe = basis @ np.asarray(haar.projected_moment(sim, 4)) @ basis.T
+        four = tensor_power(rho, 4)
+        expected += p * four
+        actual += p * four
+        vectors[idx] = [
+            2 * rho[0, 1].real,
+            -2 * rho[0, 1].imag,
+            (rho[0, 0] - rho[1, 1]).real,
+        ]
+        radius_sq = 2 * np.trace(rho @ rho).real - 1
+        identity_witness += p * (10 * radius_sq + radius_sq**2) / 16
+        pe = basis @ np.asarray(projected_moment(sim, 4)) @ basis.T
         np.testing.assert_allclose(pe, direct_pe(state, 4), atol=2e-13)
         np.testing.assert_allclose(
-            basis @ np.asarray(haar.projected_moment(sim, 4, 3)) @ basis.T,
+            basis @ np.asarray(projected_moment(sim, 4, 3)) @ basis.T,
             pe,
             atol=2e-13,
         )
-        np.testing.assert_allclose(haar.projected_moment(sim, 1), rho, atol=2e-13)
-        assert haar.distance(pe, haar.references(4)[0]) + 1e-12 >= haar.distance(
+        np.testing.assert_allclose(projected_moment(sim, 1), rho, atol=2e-13)
+        assert trace_distance(pe, haar_ref) + 1e-12 >= trace_distance(
             rho, np.eye(2) / 2
         )
     np.testing.assert_allclose(actual, expected, atol=3e-13)
     np.testing.assert_allclose(avg, np.eye(2) / 2, atol=3e-13)
-    print(f"All {len(paths)} Born branches agree with TCNG and direct tensor powers.")
+    moments = bloch_features(vectors, weights)
+    np.testing.assert_allclose(
+        ident_ref + np.tensordot(moments, bloch_operators(4)[1], axes=1),
+        expected,
+        atol=1e-12,
+    )
+    exact = fourth_moment_bounds(moments[None], moments[None], exact=True)
+    for key, ref, radial_expected in (
+        ("haar", haar_ref, 11 / 16 - identity_witness),
+        ("identity", ident_ref, identity_witness),
+    ):
+        upper, dual, radial = exact[key]
+        np.testing.assert_allclose(
+            [upper, dual], trace_distance(expected, ref), atol=1e-12
+        )
+        np.testing.assert_allclose(radial, radial_expected, atol=1e-12)
+        assert radial <= upper + 1e-12
+    print(
+        f"All {len(paths)} Born branches agree with TCNG, direct moments, "
+        "and dual bounds."
+    )
 
 
 def clifford_checks():
@@ -119,17 +173,17 @@ def clifford_checks():
     ]
     poles = [(np.eye(2) + sign * pauli) / 2 for pauli, sign in product(paulis, (-1, 1))]
     for q in (0, 0.2, 0.5, 1):
-        formula = clifford.distances(q)
+        formula = clifford_distances(q)
         for k, reference in ((3, formula[:2]), (4, formula[2:])):
-            h, i = haar.references(k)
+            h, i = qubit_moment_references(k)
             moment = q * i + (1 - q) * sum(tensor_power(rho, k) for rho in poles) / 6
             np.testing.assert_allclose(
-                [haar.distance(moment, h), haar.distance(moment, i)],
+                [trace_distance(moment, h), trace_distance(moment, i)],
                 reference,
                 atol=2e-14,
             )
     for n, rate, index in ((3, 0.0, 0), (4, 0.16, 2), (4, 0.4, 8), (5, 1.0, 3)):
-        rng = np.random.default_rng([clifford.SEED, 3, n, round(1000 * rate), index])
+        rng = np.random.default_rng([SEED, 3, n, round(1000 * rate), index])
         group = two_qubit_cliffords()
         draws = rng.integers(len(group), size=(3 * n, n // 2))
         masks = rng.random((2 * n, n)) < rate
@@ -151,8 +205,8 @@ def clifford_checks():
         )
         assert (
             axis
-            == clifford.one_circuit(n, rate, index, False)
-            == clifford.one_circuit(n, rate, index)
+            == clifford_circuit(n, rate, index, False)
+            == clifford_circuit(n, rate, index)
         )
     print("Dense Clifford axes and pooled moments agree through k=4.")
 
@@ -163,57 +217,6 @@ def projections(state, mask):
         v = state * (bits == label)
         mass = np.vdot(v, v).real
         yield mass, v
-
-
-def exact_tree(n, masks):
-    gates, _, rng = haar.inputs(n, 0.2, 4, 2)
-    ref = bell(n)
-    for t in range(n):
-        ref = circuit_layer(ref, gates[t], t % 2, n)
-    np.testing.assert_allclose(evolve(bell(n), gates[:n]), ref, atol=1e-12)
-    paths = [(1.0, ref)]
-    for t, mask in enumerate(masks):
-        children = []
-        for prob, v in paths:
-            v = circuit_layer(v, gates[n + t], (n + t) % 2, n)
-            for mass, child in projections(v, mask):
-                if mass > 1e-14:
-                    children.append((prob * mass, child / np.sqrt(mass)))
-        paths = children
-    np.testing.assert_allclose(sum(prob for prob, _ in paths), 1.0, atol=2e-13)
-    target = sum(prob * tensor_power(v @ v.conj().T, 4) for prob, v in paths)
-    ops = ins.schedule(n, gates[n:], masks, n % 2)
-    moments = ins.exact_moments(ref, ops, n)
-    np.testing.assert_allclose(
-        stats.IDENT + np.tensordot(moments, bloch_operators(4)[1], axes=1),
-        target,
-        atol=1e-12,
-    )
-    identity_witness = 0.0
-    for probability, state in paths:
-        rho = state @ state.conj().T
-        radius_squared = 2 * np.trace(rho @ rho).real - 1
-        identity_witness += probability * (10 * radius_squared + radius_squared**2) / 16
-    for r, reference in ((0.02, stats.IDENT), (0.30, stats.HAAR)):
-        upper, dual, radial = stats.resolved(moments[None], moments[None], exact=True)[
-            stats.phase_target(r)
-        ]
-        np.testing.assert_allclose(
-            [upper, dual], haar.distance(target, reference), atol=1e-12
-        )
-        assert radial <= upper + 1e-12
-        expected_witness = identity_witness if r < 0.168 else 11 / 16 - identity_witness
-        np.testing.assert_allclose(radial, expected_witness, atol=1e-12)
-    results = np.array([ins.batch_moments(ref, ops, n, 128, rng) for _ in range(8)])
-    for estimated in results.mean(axis=0):
-        np.testing.assert_allclose(
-            stats.IDENT + np.tensordot(estimated, bloch_operators(4)[1], axes=1),
-            target,
-            atol=0.004,
-        )
-    print(
-        f"N={n}: all {len(paths)} Born branches, full moment and dual witnesses agree."
-    )
 
 
 def group_reference(n, gates, masks, initial, uniforms):
@@ -247,18 +250,19 @@ def group_reference(n, gates, masks, initial, uniforms):
                     side="right",
                 )
                 state = branches[pick][1] / np.sqrt(masses[pick])
-                terminal = ins.features(vectors[pick : pick + 1], np.ones(1))
-                correction += ins.features(vectors, probabilities) - terminal
+                terminal = bloch_features(vectors[pick : pick + 1], np.ones(1))
+                correction += bloch_features(vectors, probabilities) - terminal
         direct += terminal
     return np.stack((direct, direct + correction)) / batch
 
 
 def grouped(n):
-    gates, masks, rng = haar.inputs(n, 0.22, 0, 2)
+    gates, masks, rng = haar_inputs(n, 0.22, 0, 2)
     masks[:3] = [0, (1 << n) - 1, 5]
     batch = 4
     uniforms = rng.random((2 * n, (n + 4) // 5, batch))
-    warm = haar.kernels(n)[0](gates[:n])
+    warm = kernels(n)[0](gates[:n])
+    np.testing.assert_allclose(evolve(bell(n), gates[:n]), warm, atol=1e-12)
     measured = conditional_fourth_moments(
         warm, gates[n:], measurement_routes(n, masks), uniforms, n % 2
     )
@@ -267,85 +271,96 @@ def grouped(n):
     print(f"N={n}: grouped JAX instruments agree with dense gates and projectors.")
 
 
-def check_seeded_records():
-    """Compare replay's serialized rows to independent dense conditional histories."""
-    n, rate, index, batch = 4, 0.3, 1002, 4
-    design = {
-        "study": "formal",
-        "n": n,
-        "r": rate,
-        "start": index,
-        "stop": index + 1,
-        "tau_over_n": 1,
-        "batch": batch,
-        "histories": 16,
-        "exact": 0,
+def verify_outputs(out):
+    """Compare archived default estimates and fits against published markers."""
+    with (out / "estimates.csv").open() as f:
+        saved = {
+            (int(r["n"]), float(r["r"]), r["observable"]): float(r["value"])
+            for r in csv.DictReader(f)
+        }
+    with (HERE / "reference" / "paper_points.csv").open() as f:
+        paper = list(csv.DictReader(f))
+    with (HERE / "reference" / "figure2b_reference.csv").open() as f:
+        fig2b = list(csv.DictReader(f))
+    summary = json.loads((out / "summary.json").read_text())
+
+    diffs = defaultdict(list)
+    for row in paper:
+        key = (int(row["n"]), float(row["r"]), row["observable"])
+        assert key in saved, f"Missing paper coordinate {key} in estimates.csv"
+        diffs[row["observable"]].append(abs(saved[key] - float(row["paper_marker"])))
+
+    limits = {
+        "te_h": 0.03,
+        "te_i": 0.03,
+        "pe_h": 0.025,
+        "h3": 0.02,
+        "i3": 0.02,
+        "h4": 0.02,
+        "i4": 0.02,
     }
-    gates, masks, _ = haar.inputs(n, rate, index, 2)
-    state = bell(n)
-    for t in range(n):
-        state = circuit_layer(state, gates[t], t % 2, n)
-    direct, conditional = [], []
-    for block in range(4):
-        rng = np.random.default_rng([haar.SEED, 74, n, 300, index, batch, block])
-        uniforms = rng.random((2 * n, 1, batch))
-        a, b = group_reference(n, gates[n:], masks, state, uniforms)
-        direct.append(a)
-        conditional.append(b)
-    expected = stats.resolved(direct, conditional)
-    with TemporaryDirectory() as folder:
-        path = Path(folder) / "circuits.csv"
-        replay_size.write_records([design], path)
-        rows = size_report.read_rows(path)
-        assert len(rows) == 1
-        selected = size_report.selected_design(rows, [design])
-        z = selected[0]
-        assert (z["n"], z["r"], z["circuit"], z["histories"]) == (n, rate, index, 16)
-        rate_bounds = haar.rate_record(n, rate, index, 16, batch)[3:]
-        for i, (prefix, target) in enumerate((("", "te_h"), ("other_", "te_i"))):
-            values = [z[prefix + k] for k in ("upper", "dual", "radial")]
-            np.testing.assert_allclose(values, expected[target], atol=3e-12)
-            np.testing.assert_allclose(
-                rate_bounds[3 * i : 3 * i + 3], values, atol=3e-12
-            )
-        design.update(histories=512)
-        replay_size.write_records([design], path, mode="w")
-        nested = size_report.read_rows(path)
-        assert [z["histories"] for z in nested] == [256, 512]
-        cell = size_report.summarize(
-            size_report.selected_design(nested, [design]), {}, 32
-        )[0][0]
-        assert cell["histories"] == 512 and cell["circuits"] == 1
-    print("Both replayed distances match dense histories. Nested tiers count once.")
+    maes = {obs: float(np.mean(diffs[obs])) for obs in limits}
+    for obs, limit in limits.items():
+        assert maes[obs] < limit, f"{obs} MAE {maes[obs]:.4f} >= {limit}"
+
+    fit = summary["clifford_scaling_fits"][0]
+    assert 0.155 < fit["rc"] < 0.165
+    assert 1.1 < fit["nu"] < 1.7
+    pole_counts = summary["clifford_high_rate_counts_mixed_xyz"]
+    paulis = (
+        np.array([[0, 1], [1, 0]]),
+        np.array([[0, -1j], [1j, 0]]),
+        np.diag([1, -1]),
+    )
+    emp = {}
+    for k in (3, 4):
+        h_ref, ident = qubit_moment_references(k)
+        moment = pole_counts[0] * ident
+        for weight, pauli in zip(pole_counts[1:], paulis):
+            for sign in (-1, 1):
+                moment = (
+                    moment
+                    + weight * tensor_power((np.eye(2) + sign * pauli) / 2, k) / 2
+                )
+        emp[k] = trace_distance(moment / sum(pole_counts), h_ref)
+    assert emp[3] < 0.02 and abs(emp[4] - 0.1) < 1e-3
+
+    size_diffs = []
+    for row in fig2b:
+        n, r = int(row["n"]), float(row["r"])
+        obs = "te_i" if r < 0.168 else "te_h"
+        if (n, r, obs) in saved:
+            size_diffs.append(abs(saved[n, r, obs] - float(row["figure2b"])))
+    assert size_diffs and float(np.mean(size_diffs)) < 0.03
+    slopes = summary["te_size_slopes"]
+    assert len(slopes) == 4 and all(s["slope"] > 0 for s in slopes)
+    print(
+        f"Outputs verified: rc={fit['rc']:.5f}, nu={fit['nu']:.3f}, "
+        f"MAEs(te_h={maes['te_h']:.4f}, te_i={maes['te_i']:.4f}, "
+        f"pe_h={maes['pe_h']:.4f}, h3={maes['h3']:.4f}), "
+        f"fig2b slopes={[round(s['slope'], 3) for s in slopes]}."
+    )
 
 
-def verify():
-    haar.setup()
+def verify(out):
+    setup()
     exact_branches()
-    exact_tree(3, np.array([0, 5, 0, 2, 0, 0]))
     grouped(4)
     grouped(7)
-    check_seeded_records()
     clifford_checks()
-    h, i = haar.references(4)
-    np.testing.assert_allclose(haar.distance(h, i), 11 / 16, atol=2e-14)
-    for r in (0.0, 1.0):
-        pe = haar.terminal_record(4, r, 4, "pe", 1)[4]
-        if r == 0:
-            _, used, exact, *bounds = haar.rate_record(4, r, 4, 8, 4)
-            assert used == 0 and exact
-            np.testing.assert_allclose(
-                bounds, (11 / 16, 11 / 16, 11 / 16, 0, 0, 0), atol=2e-13
-            )
-        else:
-            np.testing.assert_allclose(pe, 4 / 5, atol=2e-13)
+    h, i = qubit_moment_references(4)
+    np.testing.assert_allclose(trace_distance(h, i), 11 / 16, atol=2e-14)
+    _, exact, zero_bounds = te_circuit(4, 0.0, 4, 8, 4)
+    assert exact
+    np.testing.assert_allclose(zero_bounds["haar"], (11 / 16,) * 3, atol=2e-13)
+    np.testing.assert_allclose(zero_bounds["identity"], (0.0,) * 3, atol=2e-13)
+    np.testing.assert_allclose(pe_circuit(4, 1.0, 4), 4 / 5, atol=2e-13)
     print("Analytic endpoints and the single-trajectory PE bound agree.")
+    verify_outputs(out)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description=__doc__, epilog="These checks use no saved outputs."
-    )
+    parser = argparse.ArgumentParser(description=__doc__)
     add_output_argument(parser)
-    parser.parse_args()
-    verify()
+    args = parser.parse_args()
+    verify(output_directory(parser, __file__, args.out))

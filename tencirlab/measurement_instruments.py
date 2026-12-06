@@ -2,6 +2,7 @@
 
 from functools import lru_cache, partial
 from itertools import product
+from math import comb
 
 import jax
 import jax.numpy as jnp
@@ -182,3 +183,106 @@ def conditional_fourth_moments(
     _, correction, last = carry
     direct = jnp.mean(last, axis=0)
     return direct, direct + correction / batch
+
+
+@lru_cache(maxsize=None)
+def dicke_basis(order: int) -> np.ndarray:
+    """Orthonormal symmetric-subspace basis for order copies of one qubit."""
+    basis = np.zeros((1 << order, order + 1))
+    for i in range(1 << order):
+        weight = i.bit_count()
+        basis[i, weight] = 1.0 / np.sqrt(comb(order, weight))
+    return basis
+
+
+@lru_cache(maxsize=None)
+def qubit_moment_references(order: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return the (Haar, maximally mixed) single-qubit k-copy reference moments."""
+    basis = dicke_basis(order)
+    return basis @ basis.T / (order + 1), np.eye(1 << order) / (1 << order)
+
+
+def trace_distance(a: np.ndarray, b: np.ndarray) -> float:
+    """Half the trace norm ||a - b||_1 for Hermitian operators."""
+    return float(np.abs(np.linalg.eigvalsh(a - b)).sum() / 2)
+
+
+def _isotropic_bloch(values: np.ndarray) -> np.ndarray:
+    keys = bloch_operators(4)[0]
+    axis2 = [keys.index(tuple(2 if i == j else 0 for i in range(3))) for j in range(3)]
+    axis4 = [keys.index(tuple(4 if i == j else 0 for i in range(3))) for j in range(3)]
+    pairs4 = [keys.index(tuple(0 if i == j else 2 for i in range(3))) for j in range(3)]
+    s2 = values[..., axis2].sum(axis=-1)
+    s4 = values[..., axis4].sum(axis=-1) + 2 * values[..., pairs4].sum(axis=-1)
+    result = np.zeros_like(values)
+    result[..., axis2] = s2[..., None] / 3
+    result[..., axis4] = s4[..., None] / 5
+    result[..., pairs4] = s4[..., None] / 15
+    return result
+
+
+def _positive_projector(delta: np.ndarray) -> np.ndarray:
+    w, v = np.linalg.eigh(delta)
+    positive = v[:, w > 0]
+    return positive @ positive.conj().T
+
+
+def fourth_moment_bounds(
+    direct: np.ndarray,
+    conditional: np.ndarray,
+    *,
+    exact: bool = False,
+    weights: np.ndarray | None = None,
+) -> dict[str, tuple[float, float, float]]:
+    """
+    Estimate four-copy trace distances to Haar and I/2 from moment batches.
+
+    Combines terminal radial moments from ``direct`` with conditional angular
+    increments from ``conditional``. Returns ``{"haar": (upper, dual, radial),
+    "identity": (upper, dual, radial)}`` combining the plug-in upper bound,
+    cross-fitted dual witness, and symmetric-sector radial witness.
+    """
+    haar_ref, ident_ref = qubit_moment_references(4)
+    sym_ref = 5.0 * haar_ref
+    basis = dicke_basis(4)
+    moments = np.asarray(conditional) + _isotropic_bloch(
+        np.asarray(direct) - np.asarray(conditional)
+    )
+
+    def matrix(values, counts):
+        mean = np.average(values, axis=0, weights=counts)
+        return ident_ref + np.tensordot(mean, bloch_operators(4)[1], axes=1)
+
+    matrices = [matrix(moments, weights)]
+    if not exact and len(moments) > 1:
+        for start in (0, 1):
+            half_weights = None if weights is None else weights[start::2]
+            matrices.append(matrix(moments[start::2], half_weights))
+
+    def bounds(target):
+        if target == "identity":
+            deltas = [m - ident_ref for m in matrices]
+            offset = 0.0
+            radial = float(np.vdot(sym_ref, deltas[0]).real)
+        else:
+            symmetric = [basis.T @ m @ basis for m in matrices]
+            offset = radial = 1.0 - float(np.trace(symmetric[0]).real)
+            deltas = [m - np.eye(5) / 5 for m in symmetric]
+        upper = offset + float(np.maximum(np.linalg.eigvalsh(deltas[0]), 0).sum())
+        if exact:
+            dual = upper
+        elif len(deltas) == 1:
+            dual = radial
+        else:
+            first, second = deltas[1:]
+            dual = (
+                offset
+                + (
+                    float(np.vdot(_positive_projector(first), second).real)
+                    + float(np.vdot(_positive_projector(second), first).real)
+                )
+                / 2
+            )
+        return (upper, dual, radial)
+
+    return {target: bounds(target) for target in ("haar", "identity")}

@@ -5,75 +5,55 @@ year: 2026
 authors: ["Saptarshi Mandal", "Sthitadhi Roy"]
 tags: ["random-circuit", "many-body-physics", "entanglement"]
 features: ["circuit", "stabilizer", "jit", "vmap"]
-components: ["tencirlab.measurement_instruments", "tencirlab.monitored_circuits", "tencirlab.projected_ensembles", "tencirlab.reproduction_io"]
+components: ["tencirlab.measurement_instruments", "tencirlab.monitored_circuits", "tencirlab.projected_ensembles", "tencirlab.random_circuits", "tencirlab.reproduction_io"]
 status: partial
 scales:
-  test: {device: cpu, runtime: "30 s on two cores", memory: "489 MiB peak RSS"}
-  default: {device: cpu, runtime: "about 77 min for the base scan with eight Clifford workers, or 24 s for a four-core archive redraw", memory: "about 0.8 GiB per process in the mixed default validation"}
+  test: {device: cpu, runtime: "3 s"}
+  default: {device: cpu, runtime: "13 min 56 s with eight Clifford workers"}
 card_title: "Figure 3 · Clifford ensembles across purification"
 summary: "Clifford trajectories approach a 3-design, while increasing the measurement rate drives the two Haar ensembles in opposite directions."
 setup: >-
   Entangle a reference qubit with site one of an open chain. Scramble N layers,
   then alternate two-qubit gates and random projective measurements for 2N layers.
-  Random Haar circuits resolve Born histories within each circuit. The projected
-  ensemble resolves the remaining system spins within one trajectory. For Clifford
-  gates, pool the reference Pauli axes over independent circuits before taking distances.
+  Haar circuits resolve grouped conditional fourth-moment bounds across Born
+  histories for the trajectory ensemble (Figure 2), and sample the full bath
+  projected moment for individual trajectories (Figure 4). Clifford circuits pool
+  unsigned probe Pauli axes across independent circuits (Figure 3).
 description: >-
   Figure 3 covers all five published sizes through N=512 with 8,277 circuits,
-  giving a crossing of 0.15931 and exponent 1.394. Figure 2(a) uses N=8–14,
-  and uses finite-history bounds at every rate. At the eight shared coordinates the two panels use identical circuits and bounds. At N=12, r=0.30 the common Haar distance is 0.02978 (0.01664–0.04305). Figure 2(b)
-  reanalyses 2,732 primary simulated circuits at all 36 paper coordinates.
-  Both high-rate slope intervals contain the paper slopes. At N=12 and r=0.02
-  a separate 512-circuit test puts the 95% lower bound at 0.00494 for scrambling
-  depth N, above the graphical reading 0.00392. Doubling the warm-up changes
-  the size dependence. Figure 4 samples N=12–18. Rare Clifford tails and
-  the full N=24 projected ensemble remain unresolved.
+  giving a crossing of rc=0.15931 (95% CI 0.15863–0.16000) and exponent nu=1.394
+  (1.21–1.60), with MAEs of 0.00876 (h3) and 0.00910 (h4) against 75 markers.
+  Figure 2(a) uses N=8–14 with grouped conditional fourth-moment bounds (16
+  circuits per point; 128–256 Born histories), yielding MAEs of 0.01765 (te_h)
+  and 0.01613 (te_i) over 18 shared markers. Figure 2(b) fits the N=8–14 size
+  decay at r=0.02, 0.10, 0.20, 0.30, finding positive decay rates [0.219, 0.094,
+  0.035, 0.122] and a 0.01420 MAE against the N=12, 14 paper markers. Figure 4
+  samples N=12–18 (128 trajectories at N=12, 14; 32 at N=16; 24 at N=18), giving
+  a 0.00891 MAE across 43 markers. The full N=15–20 Figure 2(b) grid, N=24
+  projected ensemble, and rare Clifford tails exceed the CPU default scale.
 paper_scale: >-
-  The paper gives sizes but omits disorder and trajectory sample counts.
-  The separate size scan used 2.430 A800-hours plus independent CPU samples.
-  At r=0.30, N=12,16,20 gave 348,78,10 histories/s, with measured accelerator
-  allocations of 0.035,0.278,0.926 GB. At N=20 a 12-circuit, 1,024-history
-  grid point costs about 20 min at the measured rate. At r=0.16 the N=16,18,20
-  projected CPU trajectories took 1.39,10.19,49.32 s. One N=24 cold trajectory
-  including the full readout took 974 s and 5.45 GiB peak process RSS. An
-  illustrative 128 independent cold runs would take about 35 serial hours at
-  that measured cost. Over all nine sizes and 23 Figure 2(a) rates, a serial
-  four-core grouped-estimator projection is 315 hours for 16 circuits with 128 histories at each
-  nonzero rate. Across seven even sizes and 26 Figure 4 rates, 128 trajectories
-  per point project to 1,160 serial four-core hours. The grouped estimator took
-  0.342 and 15.49 s per warmed N=16,20 history with peaks of 424 and 711 MiB.
-  The CPU projections model measured costs at r=0.16 in log time versus size.
-  For the same sample budgets, warm complex128 benchmarks at r=0.16 on one H200
-  put monitored evolution and readout at about 22 min for Figure 2(a) and 30 min
-  for Figure 4. The grouped N=20 benchmark with batches of 64 peaked at 6.2 GiB
-  on device, and the projected N=24 benchmark with full readout peaked at 2.5 GiB.
-  The projections interpolate
-  or extrapolate missing costs in log time versus size and exclude the initial
-  N scrambling layers, gate preparation and compilation. Figure 4 scrambles
-  once per trajectory, which the benchmark report estimates could bring its
-  runtime to roughly 45 min. The paper does not specify these repeat counts.
+  The paper states sizes and rates but omits circuit and history sample counts.
+  Measured H200 complex128 benchmarks at r=0.16 gave 0.78 ms (N=16) and 15.9 ms
+  (N=20, 6.2 GiB peak) per grouped TE history at batch 64, and 13.9, 34.6, 92.7,
+  and 341 ms per PE trajectory at N=16, 20, 22, 24 (2.5 GiB peak at N=24). For
+  16 circuits x 128 histories on Figure 2(a) (N=12–20, 22 nonzero rates) and
+  128 trajectories on Figure 4 (even N=12–24, 26 rates), monitored evolution and
+  readout project to ~22 min and ~30 min (~45 min including per-trajectory
+  scrambling) on one H200, well within the two-day GPU budget.
 outputs:
   - {target: "Figure 3(a–d) · Clifford trajectory ensemble", path: outputs/result.png}
   - {target: "Figure 2(a,b) · Haar trajectory ensemble", path: outputs/figure2.png}
-  - {target: "Figure 2(b) · All published sizes and rates", path: outputs/figure2b.png}
   - {target: "Figure 4(a,b) · Haar projected ensemble", path: outputs/figure4.png}
-  - {target: "Base circuit averages, errors and graphical paper readings", path: outputs/estimates.csv}
-  - {target: "Clifford scaling fits, sample counts and base-scan comparisons", path: outputs/summary.json}
-  - {target: "Figure 2(b) · Simulation estimates, confidence limits and paper markers", path: outputs/figure2b_points.csv}
-  - {target: "Figure 2(b) · Size exponents and curvature", path: outputs/figure2b_slopes.csv}
-  - {target: "Fixed-history pointwise estimates", path: outputs/figure2b_points_1024.csv}
-  - {target: "Fixed-history size exponents", path: outputs/figure2b_slopes_1024.csv}
-  - {target: "Balanced accelerator sample in the primary estimates", path: outputs/figure2b_design.csv}
-  - {target: "Independent weak-rate magnitude test", path: outputs/figure2b_confirmation.csv}
-  - {target: "Independent disorder samples at both weak rates", path: outputs/figure2b_disorder.csv}
-  - {target: "Paired scrambling-depth dependence", path: outputs/figure2b_warmup.csv}
-  - {target: "Doubled-scrambling size exponent", path: outputs/figure2b_warmup_slope.csv}
+  - {target: "Simulated ensemble estimates across all figures and rates", path: outputs/estimates.csv}
+  - {target: "Clifford scaling fits, TE size decay fits, and run timings", path: outputs/summary.json}
+references:
+  - {path: reference/paper_points.csv, source: "Digitized graphical markers from Figures 2(a), 3(a–d), and 4(a,b) of arXiv:2611.17322v1"}
+  - {path: reference/figure2b_reference.csv, source: "Digitized vector markers from Figures 2(a) and 2(b) of arXiv:2611.17322v1"}
 budget_note: >-
-  The eight plotted panels use two different averaging orders, a stabilizer
-  finite-size fit and rare-event limits. The paper-size panel additionally
-  needs a fixed-circuit CPU reference to replay the archived samples, control
-  variates, two independent lower witnesses, a stratified bootstrap and a
-  scrambling-depth comparison. The reusable evolution, projected moments and
-  grouped JAX measurement instruments live in the library.
+  One self-contained script drives all three ensembles (Clifford purification
+  with binomial finite-size scaling fits for Figure 3, Haar trajectory fourth-moment
+  bounds and size-decay fits for Figure 2, and Haar projected-ensemble sampling
+  for Figure 4) while all reusable evolution, Haar sampling, projected-moment,
+  and Bloch-moment primitives live in tencirlab.
 migrated_from: "Unpublished TensorCircuit-NG example examples/reproduce_papers/2026_measurement_unitary_ensembles, source tree c10b7350b4b6e758e40579ca8dd486698226a8eb"
 contributors: ["QingyunQian"]

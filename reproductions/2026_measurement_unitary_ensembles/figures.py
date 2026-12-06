@@ -6,8 +6,6 @@ import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 
-import ensemble_results as results
-
 STYLE = {
     "font.family": "serif",
     "mathtext.fontset": "cm",
@@ -25,6 +23,7 @@ STYLE = {
 }
 BLUE = "#124d88"
 ORANGE = "#c75413"
+SIZE_RATES = (0.02, 0.10, 0.20, 0.30)
 
 
 def lines(ax, x, y, color, marker="o", inset=False, sparse=False):
@@ -114,8 +113,8 @@ def series(rows, s, n=None, r=None):
 
 def rates_legend(ax, handles, loc, anchor=None, ncol=1):
     return ax.legend(
-        [h for h, label in handles],
-        [label for h, label in handles],
+        [h for h, _ in handles],
+        [label for _, label in handles],
         title=r"$r$",
         loc=loc,
         bbox_to_anchor=anchor,
@@ -166,21 +165,33 @@ def size_panel(ax, rows, spec, marker):
     return handles
 
 
-def paper_size_panel(ax, points, slopes):
-    """Open circles are simulated upper estimates; lines fit these data alone."""
+def te_size_panel(ax, rows, sizes, slopes):
+    """Plot simulated TE size points (circles) and exponential fits (lines)."""
     colors = ("#fd9a4e", "#e25508", "#5ba3d0", "#083c7d")
     handles = []
-    bottom = min((z["lower95"] for z in points if z["lower95"] > 1e-13), default=1e-3)
-    sizes = sorted({z["n"] for z in points})
-    for r, color in zip((0.02, 0.10, 0.20, 0.30), colors):
-        data = sorted((z for z in points if z["r"] == r), key=lambda z: z["n"])
+    selected = [
+        z
+        for z in rows
+        if z["n"] in sizes
+        and z["r"] in SIZE_RATES
+        and z["observable"] == ("te_i" if z["r"] < 0.168 else "te_h")
+    ]
+    bottom = min((z["lower95"] for z in selected if z["lower95"] > 1e-13), default=1e-3)
+    top = max((z["upper95"] for z in selected), default=0.3)
+    draw_fits = len(sizes) >= 3 and bool(slopes)
+    for r, color in zip(SIZE_RATES, colors):
+        obs = "te_i" if r < 0.168 else "te_h"
+        data = sorted(
+            (z for z in selected if z["r"] == r and z["observable"] == obs),
+            key=lambda z: z["n"],
+        )
         n = np.array([z["n"] for z in data])
-        y = np.array([z["upper"] for z in data])
+        y = np.array([z["value"] for z in data])
         fit = next((z for z in slopes if z["r"] == r), None)
-        if fit is not None:
+        if draw_fits and fit is not None:
             ax.plot(
                 n,
-                np.exp(fit["log_intercept"] - fit["lambda_tcng"] * n),
+                np.exp(fit["log_intercept"] - fit["slope"] * n),
                 color=color,
                 lw=1.25,
             )
@@ -208,12 +219,9 @@ def paper_size_panel(ax, points, slopes):
         handles.append((line, f"{r:g}"))
     ax.set_yscale("log")
     ax.set(
-        xlim=(sizes[0] - 1, sizes[-1] + 1),
-        xticks=(12, 15, 18, 20) if slopes else sizes,
-        ylim=(
-            min(4.8e-4, bottom * 0.75),
-            max(0.255, 1.08 * max(z["upper95"] for z in points)),
-        ),
+        xlim=(sizes[0] - 0.6, sizes[-1] + 0.6),
+        xticks=sizes,
+        ylim=(min(4.8e-4, bottom * 0.75), max(0.255, 1.08 * top)),
         xlabel=r"$N$",
     )
     weak = rates_legend(ax, handles[:2], "center right", (1.03, 0.72))
@@ -221,21 +229,21 @@ def paper_size_panel(ax, points, slopes):
     strong = rates_legend(ax, handles[2:], "center right", (1.03, 0.33))
     for legend in (weak, strong):
         for handle in legend.get_lines():
-            handle.set_linestyle("-" if slopes else "none")
+            handle.set_linestyle("-" if draw_fits else "none")
             handle.set_linewidth(1.1)
 
 
-def figure2(rows, example, size_tables):
+def figure2(rows, sizes, slopes):
     fig, (a, b) = plt.subplots(
         1, 2, figsize=(7.15, 2.95), gridspec_kw={"width_ratios": (2.25, 1)}
     )
     fig.subplots_adjust(left=0.13, right=0.98, bottom=0.19, top=0.93, wspace=0.37)
-    sizes = (8, 10, 12, 14) if example else (4, 6)
     small = inset_axes(a, (0.565, 0.33, 0.395, 0.38), (-1.25, 2.6), [0, 2])
     small.set_ylim(-0.035, 0.74)
     for n, shade in zip(sizes, np.linspace(0.37, 0.88, len(sizes))):
         for s, palette in (("te_h", "Blues"), ("te_i", "Oranges")):
             x, y, group = series(rows, s, n=n)
+            sparse = len(sizes) > 2 and n == sizes[-1] and len(x) <= len(SIZE_RATES)
             color = mpl.colormaps[palette](shade)
             a.vlines(
                 x,
@@ -246,14 +254,14 @@ def figure2(rows, example, size_tables):
                 alpha=0.55,
                 zorder=1,
             )
-            lines(a, x, y, color, sparse=n == 14)
+            lines(a, x, y, color, sparse=sparse)
             lines(
                 small,
                 (x - 0.168) * n ** (1 / 1.31),
                 y,
                 color,
                 inset=True,
-                sparse=n == 14,
+                sparse=sparse,
             )
     critical(a, 0.168)
     a.axhline(11 / 16, color=".35", ls=(0, (3, 2)), lw=0.65, zorder=0)
@@ -265,13 +273,13 @@ def figure2(rows, example, size_tables):
         xlabel=r"$r$",
     )
     label_pair(a, True)
-    paper_size_panel(b, *size_tables)
+    te_size_panel(b, rows, sizes, slopes)
     panel(a, "a", -0.19, 1.065)
     panel(b, "b", -0.32, 1.065)
     return fig
 
 
-def figure3(rows, example):
+def figure3(rows, sizes):
     fig, axes = plt.subplots(
         2,
         2,
@@ -279,7 +287,7 @@ def figure3(rows, example):
         gridspec_kw={"width_ratios": (1.85, 1), "hspace": 0.16, "wspace": 0.32},
     )
     fig.subplots_adjust(left=0.15, right=0.975, bottom=0.13, top=0.955)
-    sizes = (32, 64, 128, 256, 512) if example else (6, 8)
+    large = max(sizes) > 32
     for row, (k, marker) in enumerate(((3, "^"), (4, "o"))):
         a, b = axes[row]
         top = 0.525 if k == 3 else 0.715
@@ -322,9 +330,9 @@ def figure3(rows, example):
             )
             rates_legend(b, h[2:], "lower left")
         b.set(
-            xlim=(5, 535) if example else (5.7, 8.3),
+            xlim=(5, 535) if large else (sizes[0] - 0.3, sizes[-1] + 0.3),
             ylim=(2e-5, 0.55) if k == 3 else (4e-5, 0.52),
-            xticks=(32, 256, 512) if example else sizes,
+            xticks=(sizes[0], 256, sizes[-1]) if large else sizes,
         )
         if k == 4:
             for ax in (a, small, b):
@@ -339,21 +347,26 @@ def figure3(rows, example):
     return fig
 
 
-def figure4(rows, example):
+def figure4(rows, sizes):
     fig, (a, b) = plt.subplots(
         1, 2, figsize=(7.1, 3.35), gridspec_kw={"width_ratios": (2.18, 1)}
     )
     fig.subplots_adjust(left=0.125, right=0.98, bottom=0.19, top=0.96, wspace=0.29)
-    sizes = (12, 14, 16, 18) if example else (4, 6)
     small = inset_axes(a, (0.475, 0.265, 0.42, 0.40), (-1.7, 2.8), [0, 2])
     small.set_ylim(-0.03, 0.84)
     hs = []
     for n, shade in zip(sizes, np.linspace(0.38, 0.93, len(sizes))):
         x, y, _ = series(rows, "pe_h", n=n)
+        sparse = len(sizes) > 2 and n == sizes[-1] and len(x) <= len(SIZE_RATES)
         color = mpl.colormaps["OrRd"](shade)
-        hs.append(lines(a, x, y, color, sparse=n == 18))
+        hs.append(lines(a, x, y, color, sparse=sparse))
         lines(
-            small, (x - 0.168) * n ** (1 / 1.31), y, color, inset=True, sparse=n == 18
+            small,
+            (x - 0.168) * n ** (1 / 1.31),
+            y,
+            color,
+            inset=True,
+            sparse=sparse,
         )
     a.legend(
         hs,
@@ -378,14 +391,12 @@ def figure4(rows, example):
     )
     critical(a, 0.168)
     colors = mpl.colormaps["Greens"](np.linspace(0.35, 0.87, 4))
-    h = size_panel(
-        b, rows, [("pe_h", r, c) for r, c in zip((0.02, 0.1, 0.2, 0.3), colors)], "o"
-    )
+    h = size_panel(b, rows, [("pe_h", r, c) for r, c in zip(SIZE_RATES, colors)], "o")
     if h:
         rates_legend(b, h, "center right", (0.99, 0.60))
     b.set(
-        xticks=(12, 14, 16, 18) if example else sizes,
-        xlim=(11.7, 18.3) if example else (3.7, 6.3),
+        xticks=sizes,
+        xlim=(sizes[0] - 0.3, sizes[-1] + 0.3),
         ylim=(0.0028, 1.05),
     )
     panel(a, "a", 0.02, 0.99)
@@ -393,30 +404,13 @@ def figure4(rows, example):
     return fig
 
 
-def plot_size_result(out, tables):
-    """Render the separate size panel from the same observations as Figure 2."""
-    with mpl.rc_context(STYLE):
-        standalone, ax = plt.subplots(figsize=(3.5, 3.2))
-        standalone.subplots_adjust(left=0.21, right=0.96, bottom=0.185, top=0.91)
-        paper_size_panel(ax, tables[0], tables[1])
-        panel(ax, "b", -0.23, 1.075)
-        standalone.savefig(out / "figure2b.png", dpi=240)
-        plt.close(standalone)
-
-
-def plot(out, scale, records, shared, size_tables):
+def plot(out, rows, slopes, te_sizes, clifford_sizes, pe_sizes):
     out = Path(out)
-    rows = results.summarize(records, scale, out, shared)
-    plot_size_result(out, size_tables)
     with mpl.rc_context(STYLE):
-        for build, name in (
-            (figure2, "figure2.png"),
-            (figure3, "result.png"),
-            (figure4, "figure4.png"),
+        for fig, name in (
+            (figure2(rows, te_sizes, slopes), "figure2.png"),
+            (figure3(rows, clifford_sizes), "result.png"),
+            (figure4(rows, pe_sizes), "figure4.png"),
         ):
-            if build is figure2:
-                fig = figure2(rows, scale == "default", size_tables)
-            else:
-                fig = build(rows, scale == "default")
             fig.savefig(out / name, dpi=220)
             plt.close(fig)
