@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from functools import partial
+
+import jax
+import jax.numpy as jnp
 import numpy as np
-import tensorcircuit as tc
 from numpy.typing import ArrayLike
 from scipy.sparse import csr_matrix
 
@@ -12,16 +15,9 @@ class CyclicBasis:
     """Resolve a basis permutation into momentum sectors, including short orbits."""
 
     def __init__(self, permutation: ArrayLike, order: int) -> None:
-        """Use permutation[i] for the image of basis state i under one step."""
+        """Use a one-step basis permutation with periods dividing the group order."""
         permutation = np.asarray(permutation)
         dimension = permutation.size
-        if (
-            order < 1
-            or permutation.ndim != 1
-            or not np.issubdtype(permutation.dtype, np.integer)
-            or not np.array_equal(np.sort(permutation), np.arange(dimension))
-        ):
-            raise ValueError("expected a basis permutation and a positive order")
         self.order = order
         self.orbit = np.full(dimension, -1, dtype=int)
         self.offset = np.empty(dimension, dtype=int)
@@ -36,8 +32,6 @@ class CyclicBasis:
                 self.offset[state] = length
                 state = permutation[state]
                 length += 1
-            if order % length:
-                raise ValueError("orbit length must divide the group order")
             periods.append(length)
         self.periods = np.array(periods, dtype=int)
 
@@ -58,27 +52,24 @@ class CyclicBasis:
         )
 
 
-def _return_block(energy, weight, time):
-    phases = tc.backend.exp(-1j * time[:, None] * energy[None, :])
-    return tc.backend.abs(tc.backend.sum(phases * weight[None, :], axis=1)) ** 2
-
-
+@partial(jax.jit, static_argnames=("block_size",))
 def return_probability(
     energies: ArrayLike, weights: ArrayLike, times: ArrayLike, *, block_size: int = 32
-) -> np.ndarray:
+) -> jax.Array:
     """
     Return |sum w exp(-i E t)|² at each time for normalized spectral weights.
-    Energies, weights and times are real one-dimensional arrays. Only block_size
-    times reside on the backend at once. The returned array is on the host.
+    Energies, weights and times are real one-dimensional arrays. Each block
+    spans block_size time rows of phases. The result has one value per time.
     """
-    if block_size < 1:
-        raise ValueError("block_size must be positive")
-    times = np.asarray(times)
-    result = np.empty(times.shape, dtype=float)
-    energy = tc.backend.convert_to_tensor(energies - np.dot(energies, weights))
-    weight = tc.backend.convert_to_tensor(weights)
-    evaluate = tc.backend.jit(_return_block)
-    for start in range(0, len(times), block_size):
-        index = slice(start, start + block_size)
-        result[index] = np.asarray(evaluate(energy, weight, times[index]))
-    return result
+    energies, weights = jnp.asarray(energies), jnp.asarray(weights)
+    centered = energies - jnp.dot(energies, weights)
+    times = jnp.asarray(times)
+    padded = jnp.pad(times, (0, -times.size % block_size))
+    blocks = padded.reshape(-1, block_size)
+
+    def probability(_, block):
+        phases = jnp.exp(-1j * (block[:, None] * centered))
+        return None, jnp.abs(jnp.sum(phases * weights, axis=1)) ** 2
+
+    _, values = jax.lax.scan(probability, None, blocks, unroll=2)
+    return values.reshape(-1)[: times.size]

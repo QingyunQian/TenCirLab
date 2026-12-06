@@ -1,7 +1,8 @@
 """Cyclic sectors and coherent spectral sums against independent small references."""
 
+import jax
+import jax.numpy as jnp
 import numpy as np
-import tensorcircuit as tc
 from scipy.linalg import expm
 
 from tencirlab.spectral import CyclicBasis, return_probability
@@ -26,8 +27,23 @@ def test_blocked_return_probability_matches_propagator():
     energies, vectors = np.linalg.eigh(hamiltonian)
     times = np.array([0, 0.31, 1.1, 2.9, 7.0])
     expected = [abs(expm(-1j * t * hamiltonian)[0, 0]) ** 2 for t in times]
-    with tc.runtime_backend("jax"):
-        actual = return_probability(
-            energies + 103, abs(vectors[0]) ** 2, times, block_size=2
-        )
+    actual = return_probability(
+        energies + 103, abs(vectors[0]) ** 2, times, block_size=2
+    )
+    assert isinstance(actual, jax.Array)
     np.testing.assert_allclose(actual, expected, atol=1e-6)
+
+
+def test_return_probability_batched_gap_gradient():
+    times = np.array([0.0, 0.3, 1.1, 2.9, 7.0])
+    weights = jnp.array([0.25, 0.75])
+    gaps = jnp.array([0.7, 1.6])
+
+    def total(gap):
+        energies = jnp.array([0.0, gap])
+        return return_probability(energies, weights, times, block_size=2).sum()
+
+    gradient = jax.vmap(jax.grad(total))(gaps)
+    phase = np.asarray(gaps)[:, None] * times
+    expected = -2 * 0.25 * 0.75 * np.sum(times * np.sin(phase), axis=1)
+    np.testing.assert_allclose(gradient, expected, atol=2e-6, rtol=1e-6)

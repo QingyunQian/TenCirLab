@@ -4,12 +4,12 @@ url: "https://arxiv.org/abs/2304.12957"
 year: 2023
 authors: ["Roberto Verdel", "Guo-Yi Zhu", "Markus Heyl"]
 tags: [many-body-physics, classical-simulation]
-features: [pauli-operator, jit]
+features: [pauli-operator]
 components: [tencirlab.reproduction_io, tencirlab.spectral]
 status: reproduced
 scales:
-  test: {device: cpu, runtime: "7.6 s", memory: "391 MiB peak RSS"}
-  default: {device: cpu, runtime: "11 min 14 s", memory: "1.24 GiB peak RSS"}
+  test: {device: cpu, runtime: "5.9 s", memory: "397 MiB peak RSS"}
+  default: {device: cpu, runtime: "11 min 29 s", memory: "1.21 GiB peak RSS"}
 card_title: "Figures 2–3 · String breaking and impurity localization"
 summary: "A two-percent detuning preserves a four-spin string. An isolated impurity mode explains how a related model localizes at the bath edge."
 setup: >-
@@ -42,9 +42,9 @@ paper_scale: >-
   1.08 s at 10 spins, and 303 and 319 s at 16 spins. Peak process RSS
   increased from 289 MiB to 1.08 GiB. Nine symmetry blocks per field replace
   a dense 65,536-dimensional spin matrix. The largest sector has dimension
-  4,116. Including the 20,001 time readouts, the two fields took 326 and
-  320 s. The four-size IPR scan, scaling fits and 501 autocorrelations at
-  800 bath sites took another 21.7 s. The complete run peaked at 1.24 GiB.
+  4,116. Including the 20,001 time readouts, the two fields took 347 and
+  317 s. The four-size IPR scan, scaling fits and 501 autocorrelations at
+  800 bath sites took another 21.5 s. The complete run peaked at 1.21 GiB.
 outputs:
   - {target: "Figure 2(b–e), meson bands and full/effective survival", path: outputs/figure2.png}
   - {target: "Figure 3(a–d), impurity schematic, IPR, scaling and memory", path: outputs/figure3.png}

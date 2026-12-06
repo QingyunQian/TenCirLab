@@ -162,7 +162,8 @@ def main():
     np.testing.assert_allclose(data["vt"][-1], 1e4 * VELOCITY, atol=1e-12, rtol=0)
     for key in ["full", "effective", "memory", "impurity_ipr"]:
         assert np.all((data[key] >= -1e-12) & (data[key] <= 1 + 1e-12)), key
-    if data["momentum"].size == 17 or out == Path(__file__).with_name("outputs"):
+    published = Path(__file__).resolve().with_name("outputs")
+    if data["momentum"].size == 17 or out == published:
         np.testing.assert_array_equal(data["sizes"], [100, 200, 400, 800])
         with np.load(REFERENCE) as paper:
             paper_comparison(data, paper)

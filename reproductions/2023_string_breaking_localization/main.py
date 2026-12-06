@@ -1,4 +1,11 @@
-"""Reproduce Figures 2(b–e) and 3(b–d) of Verdel, Zhu and Heyl, PRL 131, 230402."""
+"""
+Reproduction of "Dynamical Localization Transition of String Breaking
+in Quantum Spin Chains"
+Link: https://arxiv.org/abs/2304.12957
+
+Description:
+This script reproduces Figures 2(b–e) and 3(b–d) using TenCirLab components.
+"""
 
 import argparse
 from time import perf_counter
@@ -38,13 +45,14 @@ def spin_curves(sites, steps):
     for field in fields:
         started = perf_counter()
         energy, weight = ising_spectrum(sites, field)
-        full.append(return_probability(energy, weight, times))
+        full.append(np.asarray(return_probability(energy, weight, times)))
         graph, string, ipr = graph_spectrum(sites, field)
         bands.append((graph - (4 + 8 * field)) / hopping(field))
         colors.append(ipr)
-        effective.append(
-            return_probability(graph[:-1].ravel(), string[:-1].ravel() / sites, times)
+        graph_probability = return_probability(
+            graph[:-1].ravel(), string[:-1].ravel() / sites, times
         )
+        effective.append(np.asarray(graph_probability))
         print(f"L={sites} h_z/J={field:g}: {perf_counter()-started:.2f} s", flush=True)
     return {
         "fields": fields,
