@@ -42,15 +42,6 @@ FILES = MODULES | {"meta.yaml", "README.md"}
 # Files that predate the folder rules in docs/architecture.md. These paths
 # also remain available in cold runs. Entries are only ever removed.
 TEMPORARY_EXEMPTIONS = {
-    "2023_mixed_dimensional_hole_pairing": {
-        "ladder.py",
-        "reference/figure2_experiment.csv",
-        "reference/figure2_theory.csv",
-        "reference/figure3_experiment.csv",
-        "reference/figure3_theory_readings.csv",
-        "reference/tcng_convergence.csv",
-        "reference/tcng_temperature.csv",
-    },
     "2026_measurement_driven_shallow_iqp": {
         "grid_paths.py",
         "iqp_models.py",

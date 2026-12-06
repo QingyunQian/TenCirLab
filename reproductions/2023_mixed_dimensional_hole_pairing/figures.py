@@ -1,11 +1,24 @@
 """Draw the published experimental markers and regenerated thermal theory."""
 
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import AutoMinorLocator
 import numpy as np
 
-from ladder import reference
+REFERENCE = Path(__file__).resolve().parent / "reference"
+
+
+def reference(name):
+    return np.genfromtxt(
+        REFERENCE / f"{name}.csv",
+        delimiter=",",
+        names=True,
+        dtype=None,
+        encoding="utf8",
+    )
+
 
 BLUE, BROWN = "#4d6987", "#a47940"
 FILL = {"mixD": "#a1bce8", "standard": "#e6d5be"}
@@ -85,8 +98,7 @@ def plot_results(data, out):
     left.spines["right"].set_visible(False)
     i = np.flatnonzero(np.isclose(data["temperature"], 0.8)).item()
     y, err = data["spatial"][i], data["spatial_error"][i]
-    theory = reference("figure2_theory")
-    d = theory["distance"]
+    d = np.arange(len(y))
     left.plot(d, y, color=LINE, lw=3, clip_on=False)
     left.fill_between(d, y - err, y + err, color=LINE, alpha=0.5, clip_on=False)
     measured(left, reference("figure2_experiment"), "distance")
