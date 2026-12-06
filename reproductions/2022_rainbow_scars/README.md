@@ -40,11 +40,16 @@ The largest pointwise difference is 0.0773 in the fast nearest-neighbour $XX$ os
 From the reproduction directory, with TenCirLab installed:
 
 ~~~sh
-python main.py --scale test --out test-results
+python main.py --scale test
+python verify.py --out test_output
 python main.py
 python verify.py --compare
 ~~~
 
+Both commands accept `--out DIR`. The test simulation writes to `test_output/` and the default simulation writes to `outputs/`. The verifier checks the requested archive against exact eigenstates and unperturbed dynamics. The additional `--compare` option uses default-scale results for comparison with the digitized paper figures.
+
 The test run took 12.7 s on two CPU cores with 443 MiB peak RSS. Two full runs on the same eight CPU cores took **9 min 6 s** and **8 min 32 s**, with peak RSS at most **1.72 GiB**. Using the same seed, all 24 numerical arrays matched exactly and produced four byte-identical PNGs. A warmed 26-vector Krylov block spanning one time unit and ten readouts took 0.063 s and 1.80 s at 14 and 18 spins on the same four cores. Increasing the Krylov dimension from 26 to 36 changed the strongest 18-spin trace by at most $9.9\times10^{-11}$ through $t=5$. Increasing it from 45 to 60 changed both 16-atom long-range observables by less than $4\times10^{-15}$ through $t\Omega=1$. The maximum norm drift in the full run was $2.3\times10^{-13}$.
 
 [Simulation arrays](outputs/results.npz) hold spectra, both cuts, overlaps, all computed time traces, amplitudes, rates and norm errors. [Paper readings](reference/figure_readings.npz) hold coordinates digitized independently from the axes of the authors' vector PDFs. Both archives open with NumPy's default numeric-only loader. The reference arrays are read only by the comparison. Small-system checks enumerate every cut of a six-spin Bell circuit, compare the matrix-free spin action with a Pauli Hamiltonian, and compare both Rydberg observables with a separate dense eigensolver.
+
+The digitized coordinates are adapted from the figures by Christopher M. Langlett and colleagues in arXiv v3, distributed under CC BY 4.0. [Source figures](https://arxiv.org/html/2107.03416v3) · [License](https://creativecommons.org/licenses/by/4.0/)

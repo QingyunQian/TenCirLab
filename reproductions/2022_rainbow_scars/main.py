@@ -8,7 +8,6 @@ This script reproduces Figures 1, 2, 3 and 4(c,d) using TenCirLab components.
 
 import argparse
 from math import comb
-from pathlib import Path
 import time
 
 import jax
@@ -18,8 +17,8 @@ import tensorcircuit as tc
 from figures import draw
 from quenches import decay_parameters, rydberg_curves, spin_curves
 from spectra import cut_average, random_spectrum, tower_spectra, translation_spectrum
+from tencirlab.reproduction_io import add_output_argument, output_directory
 
-ROOT = Path(__file__).resolve().parent
 SCALES = {
     "test": (10, 4, (6, 8), 8, 6, 2),
     "default": (100, 6, (12, 14, 16, 18), 16, 30, 15),
@@ -92,13 +91,9 @@ def simulate(scale):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scale", choices=SCALES, default="default")
-    parser.add_argument("--out", type=Path)
+    add_output_argument(parser)
     args = parser.parse_args()
-    if args.scale != "default" and (
-        args.out is None or args.out.resolve() == ROOT / "outputs"
-    ):
-        parser.error("use --out DIR for a non-default scale")
-    out = args.out or ROOT / "outputs"
+    out = output_directory(parser, __file__, args.out, scale=args.scale)
     out.mkdir(parents=True, exist_ok=True)
     jax.config.update("jax_enable_x64", True)
     tc.set_backend("jax")

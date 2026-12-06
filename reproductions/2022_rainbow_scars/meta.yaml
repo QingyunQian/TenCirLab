@@ -5,7 +5,7 @@ year: 2022
 authors: ["Christopher M. Langlett", "Zhi-Cheng Yang", "Julia Wildeboer", "Alexey V. Gorshkov", "Thomas Iadecola", "Shenglong Xu"]
 tags: ["many-body-physics", "entanglement", "classical-simulation"]
 features: ["circuit", "analog", "jit", "vmap"]
-components: ["tencirlab.dynamics"]
+components: ["tencirlab.dynamics", "tencirlab.reproduction_io"]
 contributors: ["QingyunQian"]
 status: reproduced
 scales:
@@ -24,11 +24,15 @@ description: >-
   Figures 1(a,b), 2(a,b), 3(a–d) and 4(c,d) are reproduced at the stated
   sizes. Figure 1(a) uses its caption's 200 spins. The published markers instead
   match the 100-spin curve within 0.00002 in normalized entropy. The GUE seed
-  is an independent draw. At 12 spins the two cuts give 4.158883 and zero on
-  all three Figure 2 scar markers. The largest Figure 3(d) rate difference
-  from the digitized markers is 0.000962. For Figure 3(c) the caption gives
-  18 spins and the text gives 20. The default follows the caption. The largest
-  trace RMS difference is 0.0236 in Figure 4(c)'s nearest-neighbour model.
+  is an independent draw, with mean gap ratio 0.606 (paper 0.594). At 12 spins
+  the two cuts give 4.158883 and zero on all three Figure 2 scar markers.
+  The inset uses the colors specified in the caption. In 3(a) the overlap
+  amplitudes agree within 0.00002 and the marker energies differ by up to 0.12.
+  The 3(c) calculation uses the caption's 18 spins. The text gives 20. The largest
+  difference among the 56 decay rates in 3(d) is 0.000962. The central
+  Rydberg bond has interaction equal to the drive, giving spacing 1.51309
+  (paper about 1.51). The largest trace RMS difference is 0.0236 in 4(c)
+  for nearest neighbours.
   Figure 4(a)'s layout, the eigenstate overlap scan in 4(b), and the
   supplementary panels are outside the targets.
 paper_scale: >-
@@ -36,8 +40,8 @@ paper_scale: >-
   choice on CPU. One warmed 26-vector Krylov block with ten readouts took 0.063 s
   at 14 spins and 1.80 s at 18 spins on the same four cores. Process peak RSS
   was 459 MiB and 1.35 GiB. Exact diagonalization uses 4,096 states at 12
-  spins. Two end-to-end runs took 8 min 32 s and 9 min 6 s with at most 1.72 GiB peak RSS. The paper gives no
-  runtime or machine for these panels.
+  spins. Two end-to-end runs took 8 min 32 s and 9 min 6 s with at most
+  1.72 GiB peak RSS. The paper gives no runtime or machine for these panels.
 outputs:
   - {target: "Figure 2(a,b) · Second-order Rényi entropy of every eigenstate under two cuts", path: outputs/figure2.png}
   - {target: "Figure 1(a,b) · Random bipartitions and mirror Bell pairs", path: outputs/figure1.png}

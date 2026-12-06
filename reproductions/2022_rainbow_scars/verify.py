@@ -13,6 +13,7 @@ from scipy.linalg import eigh
 from models import rainbow, real_sparse, spin_action, xyz_terms
 from quenches import rydberg_curves, spin_curves
 from spectra import cut_average
+from tencirlab.reproduction_io import add_output_argument, output_directory
 
 ROOT = Path(__file__).resolve().parent
 
@@ -94,7 +95,7 @@ def check_quenches():
         np.testing.assert_allclose(err, 0, atol=2e-10)
 
 
-def compare(results):
+def check_archive(results):
     pairs = int(np.log2(len(results["gue_e"]))) // 2
     scar = results["gue_overlap"].argmax()
     np.testing.assert_allclose(results["gue_e"][scar], 1.25, atol=2e-12)
@@ -114,7 +115,14 @@ def compare(results):
     )
     weights = [comb(pairs, k) / 2**pairs for k in range(pairs + 1)]
     np.testing.assert_allclose(results["u1_overlap"][tower] ** 2, weights, atol=2e-12)
-    paper = np.load(ROOT / "reference" / "figure_readings.npz", allow_pickle=False)
+    np.testing.assert_allclose(results["norm_error"], 0, atol=5e-11)
+    np.testing.assert_allclose(
+        results["spin"][:, 0] - np.cos(results["spin_t"] / 2) ** 2, 0, atol=5e-11
+    )
+    return scar, both[np.argsort(results["trans_e"][both])], tower
+
+
+def compare(results, paper, scar, ordered, tower):
     for label, entropy in (
         ("caption size", results["cut_mean"]),
         ("100-spin diagnostic", cut_average(50)),
@@ -125,7 +133,6 @@ def compare(results):
         report(
             f"1(a) {label}", np.arange(sites + 1), entropy / (sites / 2), marker_cuts
         )
-    ordered = both[np.argsort(results["trans_e"][both])]
     for i, name in enumerate(("standard", "pair-preserving")):
         measured = np.r_[results["gue_s"][i, scar], results["trans_s"][i, ordered]]
         diff = np.abs(measured - paper[f"scar_markers{i}"][:, 1])
@@ -165,21 +172,27 @@ def report(label, time, trace, paper):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_output_argument(parser)
     parser.add_argument(
         "--compare",
         action="store_true",
-        help="compare the archived default run with the paper",
+        help="also compare default-scale results with the paper's figures",
     )
     args = parser.parse_args()
+    out = output_directory(parser, __file__, args.out)
     jax.config.update("jax_enable_x64", True)
     tc.set_backend("jax")
     tc.set_dtype("complex128")
     check_cuts()
     check_quenches()
-    print("All Bell-cut and dense time-evolution checks passed.")
-    if args.compare:
-        with np.load(ROOT / "outputs" / "results.npz", allow_pickle=False) as results:
-            compare(results)
+    with np.load(out / "results.npz", allow_pickle=False) as results:
+        scar, ordered, tower = check_archive(results)
+        if args.compare:
+            with np.load(ROOT / "reference" / "figure_readings.npz") as paper:
+                if len(tower) != len(paper["tower_markers"]):
+                    parser.error("--compare requires default-scale results")
+                compare(results, paper, scar, ordered, tower)
+    print("Bell cuts, dense evolution and saved results verified.")
 
 
 if __name__ == "__main__":
