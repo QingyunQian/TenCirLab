@@ -9,14 +9,15 @@ components: ["tencirlab.dynamics", "tencirlab.entanglement", "tencirlab.reproduc
 contributors: ["QingyunQian"]
 status: reproduced
 scales:
-  test: {device: cpu, runtime: "12.7 s on two CPU cores", memory: "443 MiB peak RSS"}
-  default: {device: cpu, runtime: "8 min 32 s and 9 min 6 s on eight CPU cores", memory: "1.72 GiB peak RSS"}
+  test: {device: cpu, runtime: "11.8 s on two CPU cores", memory: "571 MiB peak RSS"}
+  default: {device: cpu, runtime: "6 min 26 s on eight CPU cores", memory: "1.40 GiB peak RSS"}
 card_title: "Rainbow scars under two entanglement cuts"
 summary: "A mirror-paired eigenstate has maximal entropy across the middle and zero across a cut that keeps pairs intact. Its scar tower oscillates."
 setup: >-
   Prepare mirror Bell pairs with TensorCircuit-NG, count split pairs for each cut
   size, and diagonalize the coupled GUE copies and open spin chains at 12 spins.
-  Resolve magnetization sectors for the U(1) tower. Use restarted TCNG Krylov
+  Resolve magnetization sectors for the U(1) tower and evaluate Rényi entropies
+  in batches. Apply grouped TenCirPauli operators in a restarted TCNG Krylov
   evolution to measure the collective spin in 12–18 spins and inversion-pair
   correlations in 16 Rydberg atoms. Compare nearest-neighbour and full
   van der Waals interactions and fit the decay rates at 14 positive anisotropies.
@@ -37,11 +38,12 @@ description: >-
   supplementary panels are outside the targets.
 paper_scale: >-
   The default runs every selected size, field, time window and interaction
-  choice on CPU. One warmed 26-vector Krylov block with ten readouts took 0.063 s
-  at 14 spins and 1.80 s at 18 spins on the same four cores. Process peak RSS
-  was 459 MiB and 1.35 GiB. Exact diagonalization uses 4,096 states at 12
-  spins. Two end-to-end runs took 8 min 32 s and 9 min 6 s with at most
-  1.72 GiB peak RSS. The paper gives no runtime or machine for these panels.
+  choice on CPU. One warmed 26-vector Krylov block with ten spin and norm readouts
+  took 0.041 s at 14 spins and 0.91 s at 18 spins on the same four cores.
+  Process peak RSS was 469 MiB and 682 MiB, respectively. Each Figure 2 model
+  has 4,096 eigenstates.
+  The full calculation took 6 min 26 s on eight cores with 1.40 GiB peak RSS.
+  The paper gives no runtime or machine for these panels.
 outputs:
   - {target: "Figure 2(a,b) · Second-order Rényi entropy of every eigenstate under two cuts", path: outputs/figure2.png}
   - {target: "Figure 1(a,b) · Random bipartitions and mirror Bell pairs", path: outputs/figure1.png}
