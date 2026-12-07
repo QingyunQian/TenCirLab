@@ -13,6 +13,7 @@ from scipy.linalg import hadamard
 from scipy.stats import ks_2samp
 
 from main import (  # pylint: disable=no-name-in-module
+    MODELS,
     SEED,
     geometry,
     hamiltonian_path,
@@ -242,38 +243,81 @@ def verify_outputs(out):
         collisions = np.asarray(saved["collisions"])
         bins = np.asarray(paper["spectrum_bins"])
         edges = np.r_[bins["left"], bins["right"][-1]]
+        widths = np.diff(edges)
         md_hist = np.histogram(saved["md_spectra"], bins=edges)[0]
         local_hist = np.histogram(saved["cnot_spectra"], bins=edges)[0]
-        md_density = md_hist / (md_hist.sum() * np.diff(edges))
-        local_density = local_hist / (local_hist.sum() * np.diff(edges))
+        md_density = md_hist / (md_hist.sum() * widths)
+        local_density = local_hist / (local_hist.sum() * widths)
+        md_cum_gap = float(
+            np.max(
+                np.abs(
+                    np.cumsum(md_hist / md_hist.sum())
+                    - np.cumsum(bins["md_density"] * widths)
+                )
+            )
+        )
+        local_cum_gap = float(
+            np.max(
+                np.abs(
+                    np.cumsum(local_hist / local_hist.sum())
+                    - np.cumsum(bins["local_density"] * widths)
+                )
+            )
+        )
         markers = np.asarray(paper["markers"])
 
     max_norm_err = float(np.max(np.abs(collisions["norm"] - 1.0)))
     assert max_norm_err < 1e-12
     assert np.max(np.abs(md_density - bins["md_density"])) < 0.06
     assert np.max(np.abs(local_density - bins["local_density"])) < 0.12
+    assert md_cum_gap < 0.01 and local_cum_gap < 0.015
 
     limits = {"MD IQP": 0.05, "Z + CNOT": 0.08, "Z + CZ + SWAP": 0.08}
     max_ks = dict.fromkeys(limits, 0.0)
     coords = sorted({(int(r["n"]), str(r["model"])) for r in markers})
     assert len(coords) == 17
+    pvalues = []
+    boot_stats = {}
+    five_ci = ()
     for n, model in coords:
-        dev = collisions["absolute_deviation"][
-            (collisions["n"] == n) & (collisions["model"] == model)
-        ]
+        subset = collisions[(collisions["n"] == n) & (collisions["model"] == model)]
+        dev = subset["absolute_deviation"]
         visible = dev[(dev >= 3e-4) & (dev <= 30)]
         assert visible.size > 0
         published = markers["deviation"][
             (markers["n"] == n) & (markers["model"] == model)
         ]
-        gap = float(ks_2samp(visible, published).statistic)
-        max_ks[model] = max(max_ks[model], gap)
+        result = ks_2samp(visible, published)
+        max_ks[model] = max(max_ks[model], float(result.statistic))
+        pvalues.append(float(result.pvalue))
+        if (n, model) == (5, "MD IQP") or n == 25:
+            rng = np.random.default_rng([SEED, 4, n, MODELS.index(model)])
+            vals = subset["ratio"]
+            mean_draws = vals[rng.integers(len(vals), size=(4000, len(vals)))].mean(
+                axis=1
+            )
+            lo, hi = np.quantile(mean_draws, [0.025, 0.975])
+            boot_stats[(n, model)] = (float(vals.mean()), float(lo), float(hi))
+            if (n, model) == (5, "MD IQP"):
+                med_draws = rng.choice(visible, size=(4000, visible.size))
+                mlo, mhi = np.quantile(np.median(med_draws, axis=1), [0.025, 0.975])
+                five_ci = (float(np.median(visible)), float(mlo), float(mhi))
     for model, limit in limits.items():
         assert max_ks[model] < limit
+    min_p = min(pvalues)
+    holm_p = min(1.0, len(pvalues) * min_p)
+    assert holm_p > 0.05
+    md25 = boot_stats[(25, "MD IQP")]
+    cz25 = boot_stats[(25, "Z + CZ + SWAP")]
     print(
-        f"Outputs verified: max norm error {max_norm_err:.2e}, "
+        f"Outputs verified: max norm err {max_norm_err:.2e}, "
+        f"cum mass gaps MD={md_cum_gap:.5f}, CNOT={local_cum_gap:.5f}; "
         f"max KS MD={max_ks['MD IQP']:.4f}, CNOT={max_ks['Z + CNOT']:.4f}, "
-        f"CZ+SWAP={max_ks['Z + CZ + SWAP']:.4f}."
+        f"CZ+SWAP={max_ks['Z + CZ + SWAP']:.4f} "
+        f"(min p={min_p:.4f}, Holm={holm_p:.3f}); "
+        f"n=5 med={five_ci[0]:.4f} [{five_ci[1]:.4f}, {five_ci[2]:.4f}]; "
+        f"n=25 MD={md25[0]:.5f} [{md25[1]:.3f}, {md25[2]:.3f}], "
+        f"CZ+SWAP={cz25[0]:.2f} [{cz25[1]:.3f}, {cz25[2]:.2f}]."
     )
 
 
