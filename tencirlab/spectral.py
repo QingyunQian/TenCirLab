@@ -8,7 +8,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from numpy.typing import ArrayLike
-from scipy.sparse import csr_matrix
 
 
 class CyclicBasis:
@@ -35,8 +34,14 @@ class CyclicBasis:
             periods.append(length)
         self.periods = np.array(periods, dtype=int)
 
-    def projector(self, momentum: int) -> csr_matrix:
-        """Return orthonormal columns for eigenvalue exp(2π i momentum / order)."""
+    def projector(
+        self, momentum: int
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, tuple[int, int]]:
+        """Return ``(rows, columns, values, shape)`` of the momentum-sector projector.
+
+        The entries assemble orthonormal columns for eigenvalue
+        ``exp(2π i momentum / order)`` at the caller's matrix boundary.
+        """
         periods = self.periods
         allowed = (momentum * periods) % self.order == 0
         rows = np.flatnonzero(allowed[self.orbit])
@@ -47,9 +52,7 @@ class CyclicBasis:
         values = phase / np.sqrt(periods[self.orbit[rows]])
         if 2 * momentum % self.order == 0:
             values = values.real
-        return csr_matrix(
-            (values, (rows, columns)), shape=(self.orbit.size, allowed.sum())
-        )
+        return rows, columns, values, (self.orbit.size, int(allowed.sum()))
 
 
 @partial(jax.jit, static_argnames=("block_size",))

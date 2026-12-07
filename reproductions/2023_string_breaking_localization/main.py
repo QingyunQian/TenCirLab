@@ -13,8 +13,10 @@ from time import perf_counter
 import jax
 import numpy as np
 import tensorcircuit as tc
+from scipy.interpolate import CubicSpline
 from scipy.linalg import eigh, eigh_tridiagonal
-from scipy.optimize import least_squares, minimize_scalar
+from scipy.optimize import minimize, minimize_scalar
+from scipy.sparse import csr_matrix
 
 from figures import plot_graph, plot_impurity
 from tencirlab.reproduction_io import add_output_argument, output_directory
@@ -68,7 +70,8 @@ def ising_spectrum(sites, field):
     energies, weights = [], []
     string = 0b1111
     for momentum in range(sites // 2 + 1):
-        projector = basis.projector(momentum)
+        rows, columns, values, shape = basis.projector(momentum)
+        projector = csr_matrix((values, (rows, columns)), shape=shape)
         column = projector.getrow(string)
         block = (projector.conj().T @ (hamiltonian @ projector)).toarray(order="F")
         values, vectors = eigh(
@@ -114,7 +117,7 @@ def graph_spectrum(sites, field):
 
 
 def impurity_states(size, coupling, *, lowest):
-    """Eq. (S10) in dark, bright, bath order; drop the common (M-2T) shift."""
+    """Eq. (S11) in dark, bright, bath order; drop the common (M-2T) shift."""
     diagonal = np.zeros(size + 2)
     bonds = np.full(size + 1, -1.0)
     bonds[0] = coupling
@@ -171,29 +174,61 @@ def estimate_scaling(sizes):
 
 
 def fit_collapse(sizes, seed):
-    """Fit a common scaled IPR across sizes within four finite-size widths."""
-    x = np.linspace(-4, 4, 25)
+    """Fit a collapse over a near-critical physical window fixed before optimization."""
+    critical0, nu0, zeta0 = seed
+    x_grid = np.linspace(-4, 4, 25)
     lengths = sizes + 2
+    fixed_g = [critical0 + x_grid / length ** (1 / nu0) for length in lengths]
+    fixed_log_ipr = [
+        np.log([mode_ipr(int(n), float(g)) for g in couplings])
+        for n, couplings in zip(sizes, fixed_g)
+    ]
 
-    def log_profiles(parameters):
+    def objective(parameters):
         critical, inv_nu, power = parameters
-        return np.array(
-            [
-                np.log([mode_ipr(n, critical + z / length**inv_nu) for z in x])
-                + power * np.log(length)
-                for n, length in zip(sizes, lengths)
-            ]
-        )
+        if inv_nu <= 0:
+            return 1e6
+        xs = [(g - critical) * length**inv_nu for g, length in zip(fixed_g, lengths)]
+        ys = [ly + power * np.log(length) for ly, length in zip(fixed_log_ipr, lengths)]
+        splines = [CubicSpline(x, y) for x, y in zip(xs, ys)]
+        residuals = []
+        for i in range(len(sizes)):
+            counts = np.zeros_like(xs[i])
+            total = np.zeros_like(xs[i])
+            for j in range(len(sizes)):
+                if i == j:
+                    continue
+                mask = (xs[i] >= xs[j][0]) & (xs[i] <= xs[j][-1])
+                total[mask] += splines[j](xs[i][mask])
+                counts[mask] += 1
+            valid = counts > 0
+            if np.any(valid):
+                residuals.append(ys[i][valid] - total[valid] / counts[valid])
+        if not residuals:
+            return 1e6
+        pooled = np.concatenate(residuals)
+        if pooled.size < 3 * x_grid.size:
+            return 1e6
+        return float(np.mean(pooled**2))
 
-    def residual(parameters):
-        profiles = log_profiles(parameters)
-        return (profiles - profiles.mean(axis=0)).ravel()
-
-    initial = [seed[0], 1 / seed[1], seed[2] / seed[1]]
-    fit = least_squares(residual, initial, x_scale=[0.01, 0.1, 0.1])
+    initial = [critical0, 1 / nu0, zeta0 / nu0]
+    fit = minimize(
+        objective,
+        initial,
+        method="Nelder-Mead",
+        options={"xatol": 1e-8, "fatol": 1e-13, "maxiter": 5000},
+    )
     critical, inv_nu, power = fit.x
+    xs_opt = [(g - critical) * length**inv_nu for g, length in zip(fixed_g, lengths)]
+    ys_opt = [ly + power * np.log(length) for ly, length in zip(fixed_log_ipr, lengths)]
+    lo = max(x[0] for x in xs_opt)
+    hi = min(x[-1] for x in xs_opt)
+    x_common = np.linspace(lo, hi, 25)
+    log_profiles = np.array(
+        [CubicSpline(x, y)(x_common) for x, y in zip(xs_opt, ys_opt)]
+    )
     exponents = np.array([critical, 1 / inv_nu, power / inv_nu])
-    return exponents, x, np.exp(log_profiles(fit.x))
+    return exponents, x_common, np.exp(log_profiles)
 
 
 def impurity_curves(sizes, coupling_step, memory_step):
@@ -235,6 +270,7 @@ def spin_curves(sites, steps):
         graph, string, ipr = graph_spectrum(sites, field)
         bands.append((graph - (4 + 8 * field)) / hopping(field))
         colors.append(ipr)
+        # Evolve the bare four-spin string without the Eq. (S10) SW initial dressing.
         graph_probability = return_probability(
             graph[:-1].ravel(), string[:-1].ravel() / sites, times
         )

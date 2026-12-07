@@ -12,7 +12,12 @@ def test_cyclic_projector_short_orbits():
     image = [1, 2, 3, 0, 5, 4, 6]
     translation = np.eye(7)[:, image]
     basis = CyclicBasis(image, 4)
-    sectors = [basis.projector(k).toarray() for k in range(4)]
+    sectors = []
+    for k in range(4):
+        rows, columns, values, shape = basis.projector(k)
+        q = np.zeros(shape, dtype=values.dtype)
+        q[rows, columns] = values
+        sectors.append(q)
     assert [q.shape[1] for q in sectors] == [3, 1, 2, 1]
     for k, q in enumerate(sectors):
         np.testing.assert_allclose(
@@ -20,6 +25,17 @@ def test_cyclic_projector_short_orbits():
         )
     complete = np.column_stack(sectors)
     np.testing.assert_allclose(complete.conj().T @ complete, np.eye(7), atol=1e-14)
+
+    rows, columns, values, shape = basis.projector(1)
+    vec = jnp.arange(7, dtype=jnp.complex64)
+    project = jax.jit(
+        lambda v: jnp.zeros(shape[1], dtype=jnp.complex64)
+        .at[columns]
+        .add(jnp.asarray(values, dtype=jnp.complex64).conj() * v[rows])
+    )
+    np.testing.assert_allclose(
+        project(vec), sectors[1].conj().T @ np.asarray(vec), atol=1e-6
+    )
 
 
 def test_blocked_return_probability_matches_propagator():

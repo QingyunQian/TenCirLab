@@ -25,13 +25,16 @@ description: >-
   the schematic 3(a). Figure 1, the schematic 2(a) and the supplemental figures
   are outside this scope. The 272 band energies agree within 0.00012 hopping
   units and 171 full-chain survival readings within 0.000008. The largest
-  effective-curve difference is 0.00135. The near-resonance graph retains
+  effective-curve difference is 0.00135; the effective dynamics evolve the bare
+  four-spin string without the Schrieffer–Wolff initial-state dressing of
+  Eq. (S10). The near-resonance graph retains
   the masses of Eq. (S6), field-dependent hopping and string coupling, and
-  the published contact-to-hopping ratio. The collapse of our simulated
-  IPR gives 1.41420, 1.023 and 1.026 for the critical coupling, nu and zeta,
-  compared with 1.41(1), 1.00(5) and 1.02(5). Its RMS log spread over four
-  sizes is 0.00295 in the fit window. Across the full 0–100 ordinate the
-  largest vertical discrepancy is 5.312. The IPR minima independently
+  the published contact-to-hopping ratio. Fitting a fixed near-critical coupling
+  window across all four bath sizes gives 1.41420, 1.024 and 1.027 for the
+  critical coupling, nu and zeta, compared with 1.41(1), 1.00(5) and 1.02(5).
+  Its common-overlap RMS log spread over four sizes is 0.00297. Across the full
+  0–100 ordinate the largest vertical discrepancy is 5.643. The IPR minima
+  independently
   extrapolate to 1.414214. The memory differs
   by at most 0.00412, including a finite-size floor at zero coupling.
 paper_scale: >-
