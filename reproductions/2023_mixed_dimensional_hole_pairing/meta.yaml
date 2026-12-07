@@ -48,6 +48,18 @@ paper_scale: >-
 outputs:
   - {target: "Figures 2(a) and 3(a), theory curves and published markers", path: outputs/result.png}
   - {target: "Temperature, spatial and spin correlations, standard errors and counts", path: outputs/summary.npz}
-  - {target: "Comparison against the spatial theory data and temperature panel", path: outputs/comparison.json}
+references:
+  - path: reference/figure2_experiment.csv
+    source: "Experimental markers from Figure 2(a) workbook (41586_2022_5437_MOESM4_ESM.xlsx) of Hirthe et al., Nature 613, 463 (2023), arXiv:2203.10027"
+  - path: reference/figure2_theory.csv
+    source: "Published MPS theory curve from Figure 2(a) workbook (41586_2022_5437_MOESM4_ESM.xlsx) of Hirthe et al., Nature 613, 463 (2023), arXiv:2203.10027"
+  - path: reference/figure3_experiment.csv
+    source: "Experimental markers from Figure 3(a) workbook (41586_2022_5437_MOESM5_ESM.xlsx) of Hirthe et al., Nature 613, 463 (2023), arXiv:2203.10027"
+  - path: reference/figure3_theory_readings.csv
+    source: "Digitized theory curve readings from Figure 3(a) of Hirthe et al., Nature 613, 463 (2023), arXiv:2203.10027"
+cold_run_reference: >-
+  figures.py overlays the published experimental markers from
+  reference/figure2_experiment.csv and reference/figure3_experiment.csv when
+  drawing outputs/result.png at both test and default scales.
 migrated_from: "Unpublished TensorCircuit-NG example examples/reproduce_papers/2023_hole_pairing, physics.py Git blob 3baeb009af2b9fdd12619843bb01e714e47bfee2"
 contributors: ["QingyunQian"]

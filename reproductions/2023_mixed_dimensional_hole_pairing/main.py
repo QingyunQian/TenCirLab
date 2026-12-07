@@ -8,7 +8,7 @@ This script reproduces the mixed-dimensional theory in Figures 2(a) and 3(a).
 """
 
 import argparse
-import json
+from functools import partial
 from time import perf_counter
 
 import jax
@@ -16,21 +16,131 @@ import jax.numpy as jnp
 import numpy as np
 import tensorcircuit as tc
 
-from ladder import HOLE_WEIGHTS, ladder_terms, observables, reference, sample_block
 from figures import plot_results
 from tencirlab import thermal_mps
+from tencirlab.mps_sampling import sample_mps_block
 from tencirlab.reproduction_io import add_output_argument, output_directory
 
+# Heights of the 2-, 3- and 4-hole bars in Extended Data Figure 4(a).
+HOLE_WEIGHTS = np.array([91, 165, 70]) / 326
 TEMPERATURE = (1.4, 1.2, 1.0, 0.9, 0.8, 0.7, 0.6, 0.55, 0.5)
-# Bond dimension, time step, temperatures, block count, batches per block, batch size.
 SCALES = {
-    "test": (9, 0.12, (1.2, 0.8, 0.6), 8, 4, 512),
-    "default": (128, 0.025, TEMPERATURE, 20, 50, 1000),
+    "test": {
+        "bond_dim": 9,
+        "dt": 0.12,
+        "temperatures": (1.2, 0.8, 0.6),
+        "blocks": 8,
+        "batches": 4,
+        "batch_size": 512,
+    },
+    "default": {
+        "bond_dim": 128,
+        "dt": 0.025,
+        "temperatures": TEMPERATURE,
+        "blocks": 20,
+        "batches": 50,
+        "batch_size": 1000,
+    },
 }
 
 
+def ladder_terms(rungs, hopping=(0.0, 0.7), exchange=(1.0, 0.047), mu=0.3):
+    """Return rung-major bonds and local terms in the (hole, up, down) basis."""
+    rung_bonds = [(i, i + 1) for i in range(0, 2 * rungs, 2)]
+    leg_bonds = [(i, i + 2) for i in range(2 * rungs - 2)]
+    bonds = rung_bonds + leg_bonds
+    degree = np.bincount(np.ravel(bonds))
+    eye = jnp.eye(3)
+    occupied = jnp.diag(jnp.array([0.0, 1.0, 1.0]))
+    n_left, n_right = jnp.kron(occupied, eye), jnp.kron(eye, occupied)
+    sz = jnp.diag(jnp.array([0.0, 0.5, -0.5]))
+    flip = jnp.outer(eye[1], eye[2])
+    spin = jnp.kron(sz, sz) + (jnp.kron(flip, flip.T) + jnp.kron(flip.T, flip)) / 2
+    spin -= jnp.kron(occupied, occupied) / 4
+    hop = jnp.zeros((9, 9))
+    for species in (1, 2):
+        remove = jnp.outer(eye[0], eye[species])
+        hop -= jnp.kron(remove, remove.T) + jnp.kron(remove.T, remove)
+    terms = []
+    for i, (a, b) in enumerate(bonds):
+        kind = int(i >= len(rung_bonds))
+        terms.append(
+            hopping[kind] * hop
+            + exchange[kind] * spin
+            - mu * (n_left / degree[a] + n_right / degree[b])
+        )
+    return bonds, jnp.stack(terms)
+
+
+def sector_sums(samples, fields):
+    holes = samples == 0
+    left, right = holes[:, ::2].sum(axis=1), holes[:, 1::2].sum(axis=1)
+    sectors = ((left + right)[:, None] == jnp.arange(2, 5)) & (
+        jnp.abs(left - right) <= 1
+    )[:, None]
+    return sectors.T.astype(jnp.float64) @ jnp.column_stack(
+        (jnp.ones(len(samples)), *fields)
+    )
+
+
+def charge_sums(samples):
+    a, b = (samples[:, ::2] == 0).astype(float), (samples[:, 1::2] == 0).astype(float)
+    return sector_sums(
+        samples, (a, b, (a[:, :, None] * b[:, None, :]).reshape(len(a), -1))
+    )
+
+
+def spin_sums(samples):
+    a, b = samples[:, ::2], samples[:, 1::2]
+    za = (a == 1).astype(float) - (a == 2)
+    zb = (b == 1).astype(float) - (b == 2)
+    return sector_sums(
+        samples, ((a != 0) & (b != 0), za * (b != 0), zb * (a != 0), za * zb)
+    )
+
+
+@partial(jax.jit, static_argnames=("batches", "batch_size"))
+def sample_block(tensors, key, batches, batch_size):
+    """Compress two detector channels into per-sector counts and moments."""
+
+    def draw(k):
+        state_key, type_key, charge_key, spin_key = jax.random.split(k, 4)
+        uniforms = jax.random.uniform(
+            state_key, (len(tensors), batch_size), dtype=tensors[0].real.dtype
+        ).T
+        atoms = sample_mps_block(tensors, uniforms)[:, ::2]
+        fidelity = jnp.where(
+            jax.random.uniform(type_key, (batch_size, 1)) < 0.61, 0.987, 0.958
+        )
+        charge = jnp.where(
+            jax.random.uniform(charge_key, atoms.shape) < fidelity, atoms, 0
+        )
+        spin = jnp.where(jax.random.uniform(spin_key, atoms.shape) < 0.958, atoms, 0)
+        return charge_sums(charge), spin_sums(spin)
+
+    return jax.tree.map(
+        lambda x: x.sum(axis=0), jax.lax.map(draw, jax.random.split(key, batches))
+    )
+
+
+def observables(charge, spin):
+    """Match each sector first, then apply density and occupied-rung normalizations."""
+    rungs = (spin.shape[1] - 1) // 4
+    charge_mean = (HOLE_WEIGHTS / charge[:, 0]) @ charge[:, 1:]
+    a, b = charge_mean[: 2 * rungs].reshape(2, rungs)
+    pairs = charge_mean[2 * rungs :].reshape(rungs, rungs)
+    connected = pairs / np.outer(a, b) - 1
+    distances = np.abs(np.arange(rungs)[:, None] - np.arange(rungs))
+    spatial = [connected[distances == d].mean() for d in range(rungs)]
+    occ, za, zb, zz = ((HOLE_WEIGHTS / spin[:, 0]) @ spin[:, 1:]).reshape(4, rungs)
+    strength = -np.mean(zz / occ - za * zb / occ**2)
+    return np.array([*spatial, strength])
+
+
 def simulate(scale):
-    chi, dt, temperatures, blocks, batches, batch_size = SCALES[scale]
+    cfg = SCALES[scale]
+    chi, dt, temperatures = cfg["bond_dim"], cfg["dt"], cfg["temperatures"]
+    blocks, batches, batch_size = cfg["blocks"], cfg["batches"], cfg["batch_size"]
     bonds, terms = ladder_terms(7)
     advance = thermal_mps.thermal_step(bonds, terms, jnp.array([0, 1, 1]), chi)
     state = thermal_mps.infinite_temperature(14, 3, chi)
@@ -80,33 +190,6 @@ def simulate(scale):
     }
 
 
-def compare(data):
-    """Compare the regenerated curves with the paper's theory data and readings."""
-    i = np.flatnonzero(np.isclose(data["temperature"], 0.8)).item()
-    y, err = data["spatial"][i], data["spatial_error"][i]
-    theory = reference("figure2_theory")
-    diff = y - theory["g2"]
-    comparison = {
-        "distance": theory["distance"].tolist(),
-        "calculated": y.tolist(),
-        "paper": theory["g2"].tolist(),
-        "mc_sem": err.tolist(),
-        "paper_sem": theory["error"].tolist(),
-        "rmse": float(np.sqrt(np.mean(diff**2))),
-        "max_abs": float(np.max(np.abs(diff))),
-    }
-    x, rung = data["spin"], data["spatial"][:, 0]
-    readings = reference("figure3_theory_readings")
-    readings = readings[(readings["spin"] >= x.min()) & (readings["spin"] <= x.max())]
-    comparison["figure3"] = {
-        "spin": readings["spin"].tolist(),
-        "calculated": np.interp(readings["spin"], x, rung).tolist(),
-        "paper": readings["rung"].tolist(),
-        "graphical_tolerance": readings["half_linewidth"].tolist(),
-    }
-    return comparison
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scale", choices=SCALES, default="default")
@@ -119,9 +202,6 @@ def main():
     tc.set_dtype("complex128")
     data = simulate(args.scale)
     np.savez_compressed(out / "summary.npz", **data)
-    (out / "comparison.json").write_text(
-        json.dumps(compare(data), indent=2) + "\n", encoding="utf8"
-    )
     plot_results(data, out)
 
 
