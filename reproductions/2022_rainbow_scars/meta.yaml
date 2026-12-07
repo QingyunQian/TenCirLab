@@ -1,0 +1,57 @@
+title: "Rainbow Scars: From Area to Volume Law"
+arxiv_id: "2107.03416"
+url: "https://arxiv.org/abs/2107.03416"
+year: 2022
+authors: ["Christopher M. Langlett", "Zhi-Cheng Yang", "Julia Wildeboer", "Alexey V. Gorshkov", "Thomas Iadecola", "Shenglong Xu"]
+tags: ["many-body-physics", "entanglement", "classical-simulation"]
+features: ["circuit", "analog", "jit", "vmap"]
+components: ["tencirlab.dynamics", "tencirlab.entanglement", "tencirlab.reproduction_io"]
+contributors: ["QingyunQian"]
+status: reproduced
+scales:
+  test: {device: cpu, runtime: "11.8 s on two CPU cores", memory: "571 MiB peak RSS"}
+  default: {device: cpu, runtime: "6 min 26 s on eight CPU cores", memory: "1.40 GiB peak RSS"}
+card_title: "Rainbow scars under two entanglement cuts"
+summary: "A mirror-paired eigenstate has maximal entropy across the middle and zero across a cut that keeps pairs intact. Its scar tower oscillates."
+setup: >-
+  Prepare mirror Bell pairs with TensorCircuit-NG, count split pairs for each cut
+  size, and diagonalize the coupled GUE copies and open spin chains at 12 spins.
+  Resolve magnetization sectors for the U(1) tower and evaluate Rényi entropies
+  in batches. Apply grouped TenCirPauli operators in a restarted TCNG Krylov
+  evolution to measure the collective spin in 12–18 spins and inversion-pair
+  correlations in 16 Rydberg atoms. Compare nearest-neighbour and full
+  van der Waals interactions and fit the decay rates at 14 positive anisotropies.
+description: >-
+  Figures 1(a,b), 2(a,b), 3(a–d) and 4(c,d) are reproduced at the stated
+  sizes. Figure 1(a) uses its caption's 200 spins. The published markers instead
+  match the 100-spin curve within 0.00002 in normalized entropy. The GUE seed
+  is an independent draw, with mean gap ratio 0.606 (paper 0.594). At 12 spins
+  the two cuts give 4.158883 and zero on all three Figure 2 scar markers.
+  The inset uses the colors specified in the caption. In 3(a) the overlap
+  amplitudes agree within 0.00002 and the marker energies differ by up to 0.12.
+  The 3(c) calculation uses the caption's 18 spins. The text gives 20. The largest
+  difference among the 56 decay rates in 3(d) is 0.000962. The central
+  Rydberg bond has interaction equal to the drive, giving spacing 1.51309
+  (paper about 1.51). The largest trace RMS difference is 0.0236 in 4(c)
+  for nearest neighbours.
+  Figure 4(a)'s layout, the eigenstate overlap scan in 4(b), and the
+  supplementary panels are outside the targets.
+paper_scale: >-
+  The default runs every selected size, field, time window and interaction
+  choice on CPU. One warmed 26-vector Krylov block with ten spin and norm readouts
+  took 0.041 s at 14 spins and 0.91 s at 18 spins on the same four cores.
+  Process peak RSS was 469 MiB and 682 MiB, respectively. Each Figure 2 model
+  has 4,096 eigenstates.
+  The full calculation took 6 min 26 s on eight cores with 1.40 GiB peak RSS.
+  The paper gives no runtime or machine for these panels.
+references:
+  - path: reference/figure_readings.npz
+    source: >-
+      Coordinates digitized from the vector artwork for Figures 1–4 of
+      Langlett et al., arXiv:2107.03416v3 (https://arxiv.org/src/2107.03416v3).
+outputs:
+  - {target: "Figure 2(a,b) · Second-order Rényi entropy of every eigenstate under two cuts", path: outputs/figure2.png}
+  - {target: "Figure 1(a,b) · Random bipartitions and mirror Bell pairs", path: outputs/figure1.png}
+  - {target: "Figure 3(a–d) · U(1) tower, spin oscillations and decay rates", path: outputs/figure3.png}
+  - {target: "Figure 4(c,d) · Rydberg inversion-pair dynamics", path: outputs/figure4cd.png}
+  - {target: "Eigenstate spectra, both entanglement cuts, time series and fit parameters", path: outputs/results.npz}

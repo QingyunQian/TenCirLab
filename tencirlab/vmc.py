@@ -43,18 +43,31 @@ class PauliLocal(NamedTuple):
     diagonal: jax.Array
 
 
-def pauli_local(operator: tcp.PauliOperator) -> PauliLocal:
-    """Prepare a TenCirPauli operator; qubit ``i`` is occupation ``s[i]``."""
-    codes = np.array([term.word.to_codes() for term in operator.terms])
+def pauli_groups(
+    operator: tcp.PauliOperator,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Group canonical terms by flipped sites. Return the distinct flip masks, each
+    term's group index, its Z support and its row-basis Y phase in term order.
+    """
+    codes = np.asarray([term.word.to_codes() for term in operator.terms]).reshape(
+        len(operator.terms), operator.nqubits
+    )
     x = np.isin(codes, (1, 2)).astype(np.int32)
     z = np.isin(codes, (2, 3)).astype(np.int32)
     # <s|Y|1-s> = -i (-1)**s and <s|Z|s> = (-1)**s
     phases = np.array([1, -1j, -1, 1j])[(x * z).sum(axis=1) % 4]
-    coefficients = np.array([t.coefficient for t in operator.terms]) * phases
     masks, index = np.unique(x, axis=0, return_inverse=True)
-    groups = np.eye(len(masks))[:, index.ravel()]
-    diagonal = (x.sum(axis=1) == 0).astype(float)
-    keep = masks.sum(axis=1) > 0
+    return masks, index.ravel(), z, phases
+
+
+def pauli_local(operator: tcp.PauliOperator) -> PauliLocal:
+    """Prepare a TenCirPauli operator; qubit ``i`` is occupation ``s[i]``."""
+    masks, index, z, phases = pauli_groups(operator)
+    coefficients = np.array([t.coefficient for t in operator.terms]) * phases
+    groups = np.eye(len(masks))[:, index]
+    keep = masks.any(axis=1)
+    diagonal = (~keep[index]).astype(float)
     return PauliLocal(
         jnp.asarray(masks[keep]),
         jnp.asarray(z),
