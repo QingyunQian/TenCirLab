@@ -42,11 +42,6 @@ FILES = MODULES | {"meta.yaml", "README.md"}
 # Files that predate the folder rules in docs/architecture.md. These paths
 # also remain available in cold runs. Entries are only ever removed.
 TEMPORARY_EXEMPTIONS = {
-    "2026_measurement_driven_shallow_iqp": {
-        "grid_paths.py",
-        "iqp_models.py",
-        "reference/paper.npz",
-    },
     "2026_measurement_unitary_ensembles": {
         "clifford_scan.py",
         "cpu_reference.py",

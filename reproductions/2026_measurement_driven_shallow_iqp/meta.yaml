@@ -30,18 +30,22 @@ description: >-
   instance generation, local schedules and seeds are unavailable.
 paper_scale: >-
   The default executes all selected sizes and 1,000 repetitions per collision
-  coordinate. At 25 sites each state contains 33,554,432 amplitudes.
-  Two warmed full circuits per coordinate on four CPU cores give 0.476 s
-  at 18 measured sites and 16.48 / 12.55 / 13.12 s at 25 sites, with 1.67 GiB peak RSS.
-  Across all coordinates the timings project to 12.35 serial four-core hours.
-  The complete parallel run took 67 min 41 s and 10.02 GiB peak aggregate PSS.
-  The paper does not report a runtime for these panels.
+  coordinate. At 25 sites each state contains 33,554,432 amplitudes. On eight
+  CPU cores, a matched synchronized comparison (1 warmup + 2 timed circuits per
+  coordinate) between the archived two-JIT readout and the fused iqp_collision
+  kernel matches to 0.00e+00 max difference: at 18 measured sites, 0.109 s
+  end-to-end (0.005 s kernel, 0.382 GiB RSS) versus 0.114 s (0.007 s kernel,
+  0.388 GiB); at 25 sites across all three families, 1.81 / 2.09 / 2.18 s
+  (1.69 / 2.08 / 2.18 s kernels) versus 1.91 / 1.98 / 1.92 s (1.79 / 1.98 /
+  1.92 s kernels), reducing single-process peak RSS from 1.50 GiB to 1.37 GiB.
+  The archived pre-fusion default run took 67 min 41 s across six workers on
+  24 cores (10.02 GiB peak PSS; earlier four-core pre-fusion baseline: 0.476 s
+  at 18 sites and 16.48 / 12.55 / 13.12 s at 25 sites, 1.67 GiB RSS, 12.35 serial
+  four-core hours). The paper does not report a runtime for these panels.
 outputs:
   - {target: "Figures 2(a,b) · Checkerboard and architecture spectrum", path: outputs/result.png}
   - {target: "Figure 3(b) · Haar collision deviation for measured IQP (blue), CNOT (red) and CZ/SWAP (gray)", path: outputs/figure3b.png}
-  - {target: "Spectra, circuit-level collisions and comparisons with the paper", path: outputs/samples.npz}
-budget_note: >-
-  The paper-specific code implements the split-and-mend path, measured ladders,
-  the local control schedules and finite-size statistical comparisons. Reusable
-  Clifford propagation, phase routing and exact Walsh readout live in tencirlab.iqp.
+  - {target: "Path, architecture spectra, covariance diagnostics and circuit-level collisions", path: outputs/samples.npz}
+references:
+  - {path: reference/paper.npz, source: "Digitized from Figures 2(b) and 3(b) of arXiv:2505.04705v3"}
 contributors: ["QingyunQian"]
