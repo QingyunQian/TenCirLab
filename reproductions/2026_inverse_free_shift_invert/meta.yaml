@@ -1,0 +1,47 @@
+title: "Inverse-free shift-invert imaginary-time evolution for excited-state preparation"
+arxiv_id: "2612.07403"
+url: "https://arxiv.org/abs/2612.07403"
+year: 2026
+authors: ["Yu-Hao Chen", "Renata Wong"]
+tags: ["variational-algorithm", "quantum-algorithm", "many-body-physics"]
+features: ["pauli-operator"]
+components:
+  - tencirlab.commutator_circuits
+  - tencirlab.reproduction_io
+  - tencirlab.shift_invert
+  - tencirlab.spectral
+status: "reproduced"
+scales:
+  test: {device: cpu, runtime: "3.5 s", memory: "520 MiB peak RSS"}
+  default: {device: cpu, runtime: "52 s", memory: "1315 MiB peak RSS"}
+card_title: "Figure 2 · Inverse-free shift-invert checks"
+summary: "Circuit checks recover the predicted descent and step-size dependence. The exact folded flow needs far more Euler steps."
+setup: >-
+  Build real, magnetization-preserving commutator circuits with TenCirPauli for open random-field Heisenberg chains.
+  Assemble the exchange Hamiltonian with TensorCircuit-NG. Simulate and differentiate sector statevectors with JAX
+  to fit the inverse-free update in the shifted-Hamiltonian metric.
+  Diagonalize the zero-magnetization sector to count explicit Euler steps in the exact shift-invert and folded flows.
+description: >-
+  Figure 2(a) uses the published eight-spin bitstring, fields and initial angles.
+  Its seven-step fits give slopes 0.969 and 1.996, compared with 1.01 and 2.00 in the supplement.
+  We use SciPy trust-region least squares on the residual vector with the amplitude eliminated,
+  starting from the original angles as in the companion's BFGS calculation.
+  Figure 2(b) uses the companion's sampling protocol and seed for 300 eight- and ten-spin circuits drawn from the full
+  zero-magnetization basis. Both panels use TenCirPauli's canonical word order for schedule ties.
+  The confirmed descent rates range from 6.36e-5 to 0.824, with maximum relative discrepancy 1.27e-7.
+  The published panel extends above 1, while the equality-line comparison holds across our sampled range.
+  Figure 2(c) uses the published disorder seeds and perturbative warm start.
+  At L = 14, the median step counts are 8 for shift-invert and 1.52e8 for folding.
+paper_scale: >-
+  The default run covers the paper's full Figure 2 sizes and sample counts in double precision.
+  The variational panels compile each layer as paired rotations in the magnetization sector and use
+  batched JAX forward differentiation. The largest batch holds six state tangents with 252 rows and 40 columns.
+  The sector solves use a dense real symmetric eigendecomposition, with cubic time and quadratic storage in the sector dimension.
+  Warm times at dimensions 70, 252, 924 and 3432 were 0.0004, 0.0038, 0.0733 and 3.2642 s per draw.
+  One array of the largest sector's matrix or eigenvector shape takes 89.9 MiB.
+  The full run measured 52 s and 1315 MiB peak process RSS including compilation.
+  The paper reports neither hardware nor elapsed time for Figure 2.
+outputs:
+  - {target: "Figure 2(a–c)", path: "outputs/figure2.png"}
+  - {target: "Figure 2(a–c) numerical data", path: "outputs/figure2.npz"}
+contributors: ["tensorcircuit-bot"]
