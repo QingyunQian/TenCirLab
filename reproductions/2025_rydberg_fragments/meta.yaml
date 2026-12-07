@@ -4,13 +4,13 @@ url: "https://doi.org/10.1103/PhysRevX.15.011035"
 year: 2025
 authors: ["Luheng Zhao", "Prithvi Raj Datla", "Weikun Tian", "Mohammad Mujahid Aliyu", "Huanqian Loh"]
 tags: [many-body-physics, classical-simulation, entanglement]
-features: [analog]
+features: [analog, jit, scan]
 components: [tencirlab.reproduction_io, tencirlab.rydberg]
 contributors: ["QingyunQian"]
 status: partial
 scales:
-  test: {device: cpu, runtime: "33.7 s on four CPU cores", memory: "612 MiB peak RSS"}
-  default: {device: cpu, runtime: "6 min 13 s on four CPU cores", memory: "764 MiB peak RSS"}
+  test: {device: cpu, runtime: "27.8 s on four CPU cores", memory: "592 MiB peak RSS"}
+  default: {device: cpu, runtime: "5 min 45 s on four CPU cores", memory: "775 MiB peak RSS"}
 card_title: "Rydberg scars and thermalization inside fragments"
 summary: "A 45-atom effective quench and a 14-state scar tower complement the relaxation and parity memory seen in smaller Rydberg chains."
 setup: >-
@@ -24,14 +24,18 @@ description: >-
   Published Figure 8 reproduces the 45- and 24-atom scar traces to 0.00063
   and 0.00043 RMS in site-resolved Z and the 14 scar eigenstate entropies
   to 2.5e-9 nats RMS against the authors' archived arrays. Under both drives
-  the original scar connects 127 states, compared with 13 under one drive. In Figure 4(d)
-  the active and frozen KRT entropy residuals are 0.00066 and 0.00577.
+  the original scar connects 127 states, compared with 13 under one drive.
+  In Figure 4(d), the active and frozen KRT entropy residuals are 0.00066
+  and 0.00577. With the published 1.48 MHz drive, the corresponding QPXPQ
+  residuals are 4.3e-5 and 1.1e-5. The QPXPQ magnetization in Figure 4(b)
+  differs from the authors' simulation by 0.172 RMS.
   The even and odd late site populations in Figure 5 agree with the
   corresponding measurements to 0.0480 and 0.0588 RMS. Under the authors'
   Fourier procedure, both Figure 2(e) theory peaks occur at the published
-  frequencies. The Z6 height also agrees, while the overestimated Z4 height
-  and underdamped single-drive magnetization account for the partial
-  overall status. The disorder model assumes ideal preparation.
+  frequencies. The signed Z4 and Z6 imbalances differ from the archived
+  theory by 0.0627 and 0.1543 RMS. The Z4 peak remains too high and the
+  single-drive magnetization is underdamped. The disorder model assumes
+  ideal preparation. These differences account for the partial overall status.
   Figure 3 connectivity is verified numerically. Figures 1 and 2(a–d)
   and the other appendix figures are outside the selected plot scope.
 paper_scale: >-
@@ -41,14 +45,14 @@ paper_scale: >-
   space through 7 microseconds and show a maximum site-population change
   of 0.00038 when halving the internal time step. The 19-atom Z6 averages
   use 32 disorder realizations in a 1,873-state blockade projection.
+  The full run took 5 min 45 s and 775 MiB peak RSS on four CPU cores.
+  The coherent quenches took 94.4 s, the Figure 2 disorder averages 65.0 s,
+  the Figure 4 disorder averages and reductions 105.6 s, and the Figure 8
+  calculations 61.9 s. In a matched 13-atom benchmark through 0.5 microseconds,
+  warm split evolution took 3.36–3.90 s with indexed flips and 2.47–2.81 s
+  with reshaped pairs, at about 402 and 401 MiB peak process RSS.
   The paper names the Julia solvers but gives no runtime or hardware
   for these panels.
-budget_note: >-
-  The selected panels require separate physical Rydberg and effective
-  QPXPQ models. The paper-specific drive calibration, fragment sorting,
-  reduced scar geometry, disorder ensemble and plotted observables are
-  retained together. The reusable basis indexing and evolution use
-  tencirlab.rydberg.
 outputs:
   - {target: "Figure 8 · Long-chain and mixed-sector scars and the scar tower", path: outputs/figure8.png}
   - {target: "Figure 4 · Coupling graph, fragment memory and single-site entropy", path: outputs/figure4.png}

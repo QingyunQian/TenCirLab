@@ -6,8 +6,13 @@ import tensorcircuit as tc
 from scipy.integrate import solve_ivp
 
 from tencirlab.rydberg import (
+    basis_occupations,
+    blockaded_basis,
     evolve_rydberg,
+    projected_eigenstate_entropies,
     single_site_observables,
+    sinusoidal_detuning,
+    sinusoidal_detuning_integral,
     site_populations,
     spin_flip_indices,
     split_rydberg,
@@ -39,18 +44,18 @@ def test_projected_driven_evolution():
         atol=1e-12,
     ).y.T
     with tc.runtime_backend("jax"), tc.runtime_dtype("complex64"):
-        occupation, flips = spin_flip_indices(jnp.arange(3, dtype=jnp.int32), 2)
+        occupation, flips = spin_flip_indices(blockaded_basis(2, blockade=1), 2)
         np.testing.assert_array_equal(flips, [[2, 1], [3, 0], [0, 3]])
         actual = evolve_rydberg(
             initial,
             time,
             occupation,
-            flips,
             jnp.array([[0.0, 2.0], [2.0, 0.0]]),
             site_shift,
             rabi,
             detuning_at,
             jnp.array([detuning, modulation]),
+            flips=flips,
             rtol=2e-6,
         )
     np.testing.assert_allclose(actual, expected, atol=7e-6, rtol=7e-6)
@@ -65,6 +70,9 @@ def test_single_site_entropy_of_bell_and_product_states():
     np.testing.assert_allclose(population, density, atol=1e-6)
     np.testing.assert_allclose(error, 0, atol=1e-6)
     np.testing.assert_allclose(entropy, [[np.log(2)] * 2, [0, 0]], atol=2e-6)
+    with tc.runtime_backend("jax"):
+        cut = projected_eigenstate_entropies(trajectory.T, occupation, (0,))
+    np.testing.assert_allclose(cut, [np.log(2), 0], atol=2e-6)
 
 
 def test_split_evolution_includes_clock_and_interaction_phases():
@@ -72,14 +80,13 @@ def test_split_evolution_includes_clock_and_interaction_phases():
     initial = np.array([0, 1, 0, 0], dtype=np.complex64)
     x = np.array([[0, 1], [1, 0]])
     rabi = 1.3
+    depth, frequency = 0.55, 1.8
     drive = rabi / 2 * (np.kron(x, np.eye(2)) + np.kron(np.eye(2), x))
 
     def rhs(t, state):
-        energies = [0, -np.sin(t), -np.sin(t), 1.7 - 2 * np.sin(t)]
+        field = depth * frequency * np.sin(frequency * t)
+        energies = [0, -field, -field, 1.7 - 2 * field]
         return -1j * ((drive @ state) + energies * state)
-
-    def integrated_detuning(t, amplitude):
-        return -amplitude * jnp.cos(t)
 
     expected = solve_ivp(
         rhs,
@@ -89,17 +96,34 @@ def test_split_evolution_includes_clock_and_interaction_phases():
         rtol=1e-11,
         atol=1e-13,
     ).y.T
-    with tc.runtime_backend("jax"), tc.runtime_dtype("complex64"):
-        occupation, _ = spin_flip_indices(jnp.arange(4, dtype=jnp.int32), 2)
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        occupation = basis_occupations(blockaded_basis(2), 2)
+        couplings = jnp.array([[0, 1.7], [1.7, 0]])
+        local = jnp.zeros(2)
+        parameters = jnp.array([0, depth, frequency])
         actual = split_rydberg(
             initial,
             clock,
             occupation,
-            jnp.array([[0, 1.7], [1.7, 0]]),
-            jnp.zeros(2),
+            couplings,
+            local,
             rabi,
-            integrated_detuning,
-            jnp.array(1.0),
+            sinusoidal_detuning_integral,
+            parameters,
             substeps=5,
         )
+        adaptive = evolve_rydberg(
+            initial.astype(np.complex128),
+            clock,
+            occupation,
+            couplings,
+            local,
+            rabi,
+            sinusoidal_detuning,
+            parameters,
+        )
+    assert actual.dtype == jnp.complex64
     np.testing.assert_allclose(actual, expected, atol=7e-6, rtol=7e-6)
+    np.testing.assert_allclose(
+        np.abs(np.asarray(adaptive)) ** 2, np.abs(expected) ** 2, atol=2e-8, rtol=0
+    )

@@ -12,8 +12,8 @@ GREEN = "#559750"
 GRAY = "#777777"
 BROWN = "#9f4f24"
 BLUE = "#2171ae"
-OMEGA_F = 0.43 * 1.48
-RABI_SCAR = 1.45
+RABI_SCAR = 1.48
+OMEGA_F = 0.43 * RABI_SCAR
 MICROSTATE_COLORS = LinearSegmentedColormap.from_list(
     "microstate_probability", ("#080303", "#a50f1f", "#ee2d24", "#ffb21c", "#fff9d0")
 )
@@ -93,13 +93,18 @@ def figure2(values, exp):
     )
     ax.legend(frameon=False, loc="upper right", fontsize=8)
     inset = ax.inset_axes([0.45, 0.28, 0.48, 0.34])
-    for i, (color, name, size) in enumerate(
-        (("#a65e48", "$P_B$", 3.0), ("#237dae", "$P_C$", 2.3))
+    for i, (key, color, name, size) in enumerate(
+        (("z6_pb", "#a65e48", "$P_B$", 3.0), ("z6_pc", "#237dae", "$P_C$", 2.3))
     ):
-        if exp is None:
-            population = 1 - values["z6"][:, i + 1 :: 3].mean(axis=1)
-            inset.plot(values["t_z6"], population, color=color, label=name, lw=0.8)
-        else:
+        inset.plot(
+            values["t_z6"],
+            values[key],
+            color=color,
+            label=name,
+            ls=(3 * i, (3, 3)),
+            lw=0.85,
+        )
+        if exp is not None:
             inset.errorbar(
                 exp["z6_inset_time"],
                 exp["z6_inset_ground"][i],
@@ -109,7 +114,6 @@ def figure2(values, exp):
                 color=color,
                 mew=0.35,
                 lw=0.55,
-                label=name,
             )
     inset.set(
         xlabel=r"$t$ ($\mu$s)",
@@ -276,8 +280,9 @@ def figure4(data, exp):
     entropy.text(0.18, 0.73, r"$\ln(2)$", fontsize=8)
     duration = min(4.45, data["t"][-1] * RABI_SCAR)
     high = max(0.5, float(data["krt_m"].max()), float(data["scar_m"].max()))
+    time_axis = r"$\Omega_Ft/(2\pi)$ (KRT), $\Omega t/(2\pi)$ (QPXPQ)"
     b.set(
-        xlabel=r"$\Omega_Ft/(2\pi)$",
+        xlabel=time_axis,
         ylabel="$M$",
         xlim=(0, duration),
         ylim=(-1, high + 0.03),
@@ -287,7 +292,7 @@ def figure4(data, exp):
     inset.tick_params(labelsize=7)
     inset.legend(fontsize=6, loc="lower right", frameon=False)
     entropy.set(
-        xlabel=r"$\Omega_Ft/(2\pi)$",
+        xlabel=time_axis,
         ylabel=r"$S_{\mathrm{ent}}$",
         xlim=(0, min(3.6, duration)),
         ylim=(0, 0.95),
@@ -379,7 +384,7 @@ def figure8(data):
     time = data["appendix_t"]
     for axis, key, ylabel, stride, letter in (
         (axes[0, 0], "appendix_large", "Site", 5, "a"),
-        (axes[1, 0], "appendix_mixed", "site", 3, "b"),
+        (axes[1, 0], "appendix_mixed", "Site", 3, "b"),
     ):
         density = data[key]
         view = density_image(axis, time, density)
@@ -417,9 +422,9 @@ def figure8(data):
     return fig
 
 
-def draw(out, values):
+def draw(out, values, *, compare):
     """Render simulated panels and overlay the relevant published measurements."""
-    if values["graph_sites"] == 13:
+    if compare:
         with np.load(REFERENCE, allow_pickle=False) as source:
             experiment = dict(source.items())
     else:

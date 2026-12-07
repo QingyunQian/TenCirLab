@@ -24,11 +24,19 @@ from scipy.sparse.csgraph import connected_components
 from figures import draw
 from tencirlab.reproduction_io import add_output_argument, output_directory
 from tencirlab.rydberg import (
+    basis_occupations,
+    blockaded_basis,
     evolve_rydberg,
+    facilitated_flip_weights,
+    mean_rydberg_populations,
+    projected_scar_eigensystem,
     single_site_observables,
+    sinusoidal_detuning,
+    sinusoidal_detuning_integral,
     site_populations,
     spin_flip_indices,
     split_rydberg,
+    van_der_waals,
 )
 
 SCALES = {
@@ -63,8 +71,9 @@ SCALES = {
         },
     },
 }
-RABI = 1.48
-OMEGA_F = 0.43 * RABI
+FIG4_RABI_MHZ = 1.48
+SCAR_RABI_MHZ = 1.45
+THEORY_FFT_RABI_MHZ = 1.48
 MODULATION_DEPTH = 2.4
 GROUND_READOUT = 0.99
 RYDBERG_READOUT = 0.97
@@ -86,14 +95,6 @@ class Connectivity(NamedTuple):
     thermal_labels: np.ndarray
 
 
-def basis(sites, blockade=0):
-    """Sorted bitstrings with no excited pairs within the projected blockade."""
-    states = np.arange(1 << sites, dtype=np.int32)
-    for separation in range(1, blockade + 1):
-        states = states[(states & (states >> separation)) == 0]
-    return states
-
-
 def seed_index(sites, excited):
     return sum(1 << (sites - 1 - site) for site in excited)
 
@@ -102,25 +103,13 @@ def times(duration):
     return np.linspace(0, duration, round(duration * 100) + 1)
 
 
-def detuning_at(time, parameters):
-    offset, depth, frequency = parameters
-    return offset + depth * jnp.sin(frequency * time)
-
-
-def detuning_integral(time, parameters):
-    offset, depth, frequency = parameters
-    return offset * time - depth * jnp.cos(frequency * time)
-
-
 def rydberg_quench(
     sites, seed, clock, rabi, nearest, detuning, modulation=0, substeps=40
 ):
     """Eq. (1) and Eq. (A1) in angular units with time measured in μs."""
-    states = basis(sites)
-    occupation, flips = spin_flip_indices(jnp.asarray(states), sites)
-    distance = np.abs(np.arange(sites)[:, None] - np.arange(sites))
-    couplings = nearest / np.maximum(distance, 1) ** 6
-    np.fill_diagonal(couplings, 0)
+    states = blockaded_basis(sites)
+    occupation = basis_occupations(states, sites)
+    couplings = van_der_waals(jnp.arange(sites), 1, 2 * np.pi * nearest)
     parameters = np.array(
         [2 * np.pi * detuning, MODULATION_DEPTH, 2 * np.pi * modulation]
     )
@@ -129,24 +118,20 @@ def rydberg_quench(
         state,
         clock,
         occupation,
-        2 * np.pi * couplings,
+        couplings,
         np.zeros(sites),
         2 * np.pi * rabi,
-        detuning_integral,
+        sinusoidal_detuning_integral,
         parameters,
         substeps=substeps,
     )
-    return trajectory, occupation, flips
+    return trajectory, occupation
 
 
-def density_trace(trajectory, occupation, _):
-    density, error = site_populations(trajectory, occupation)
-    return np.asarray(density), float(error)
-
-
-def fragment_trace(trajectory, occupation, flips, labels, seed):
+def fragment_trace(trajectory, occupation, labels, seed):
     sites = occupation.shape[1]
     order = hamming_order(fragment_states(labels, seed, sites), sites, seed)
+    _, flips = spin_flip_indices(blockaded_basis(sites), sites)
     _, entropy = single_site_observables(trajectory, occupation, flips)
     microstates = jnp.abs(trajectory[:, order]) ** 2
     norm_error = jnp.max(jnp.abs((jnp.abs(trajectory) ** 2).sum(axis=1) - 1))
@@ -159,15 +144,9 @@ def fragment_trace(trajectory, occupation, flips, labels, seed):
 
 def constrained_matrix(occupation, flips, one_neighbor=0.0):
     """Eqs. (B11) and (B12), measured in the two-neighbor drive frequency."""
-    sites = occupation.shape[1]
-    padded = np.pad(occupation, ((0, 0), (2, 2))).astype(int)
-    blocked = padded[:, 1 : 1 + sites] + padded[:, 3 : 3 + sites]
-    facilitators = padded[:, :sites] + padded[:, 4 : 4 + sites]
-    phase = np.where(occupation, -1j, 1j)
-    two_neighbor = -0.5 if one_neighbor else 0.5
-    amplitude = np.where(facilitators == 2, two_neighbor, 0)
-    amplitude = amplitude + 0.5 * one_neighbor * phase * (facilitators == 1)
-    rows, sites = np.nonzero((blocked == 0) & (amplitude != 0))
+    excitation = jnp.array([0, 0.5j * one_neighbor, -0.5 if one_neighbor else 0.5])
+    amplitude = np.asarray(facilitated_flip_weights(occupation, excitation))
+    rows, sites = np.nonzero(amplitude)
     return csr_matrix(
         (amplitude[rows, sites], (flips[rows, sites], rows)),
         shape=(len(occupation), len(occupation)),
@@ -175,10 +154,8 @@ def constrained_matrix(occupation, flips, one_neighbor=0.0):
 
 
 def connectivity(sites):
-    states = basis(sites)
-    occupation, flips = (
-        np.asarray(a) for a in spin_flip_indices(jnp.asarray(states), sites)
-    )
+    states = blockaded_basis(sites)
+    occupation, flips = (np.asarray(a) for a in spin_flip_indices(states, sites))
     qp = constrained_matrix(occupation, flips)
     krt = constrained_matrix(occupation, flips, one_neighbor=1.2)
     e0 = np.sum(occupation[:, 1:] & occupation[:, :-1], axis=1)
@@ -228,88 +205,64 @@ def microcanonical(matrix, labels, occupation, seed, active, weight):
     return float(density @ weight), inside.shape[1]
 
 
-@jax.jit
-def mean_disordered_trajectory(
-    initial, clock, occupation, flips, pair_coupling, doppler, drive, rabi
-):
-    """Average Rydberg probabilities over the fixed disorder ensemble."""
-
-    def propagate(total, realization):
-        interactions, shifts = realization
-        psi = evolve_rydberg(
-            initial,
-            clock,
-            occupation,
-            flips,
-            interactions,
-            shifts,
-            rabi,
-            detuning_at,
-            drive,
-        )
-        return total + (jnp.abs(psi) ** 2 @ occupation), None
-
-    empty = jnp.zeros((clock.size, occupation.shape[1]), dtype=clock.dtype)
-    total, _ = jax.lax.scan(propagate, empty, (pair_coupling, doppler))
-    return total / pair_coupling.shape[0]
-
-
-def disordered_quench(sites, period, sample_count, seed, clock, modulated=False):
+def disordered_quench(sites, period, sample_count, seed, clock, rabi, modulated=False):
     """Use the reported bond-length RMS error and the thermal Doppler width."""
     separation = period // 2
     spacing, resonance = (3.73, 5.0) if period == 4 else (3.89, 4.3)
     rng = np.random.default_rng(seed)
     offsets = rng.normal(0, BOND_RMS_UM / np.sqrt(2), (sample_count, sites))
     coordinate = spacing * np.arange(sites)[None, :] + offsets
-    distance = np.abs(coordinate[:, :, None] - coordinate[:, None, :])
-    off_diag = ~np.eye(sites, dtype=bool)
-    pair_coupling = (
-        2
-        * np.pi
-        * resonance
-        * np.where(
-            off_diag,
-            (separation * spacing / np.where(off_diag, distance, 1)) ** 6,
-            0,
-        )
-    )
+    angular_resonance = 2 * np.pi * resonance
+    pair_coupling = van_der_waals(coordinate, separation * spacing, angular_resonance)
     velocity = np.sqrt(Boltzmann * TEMPERATURE_K / (86.909 * atomic_mass))
     doppler = rng.normal(
         0, 2 * np.pi * (1 / 0.420 - 1 / 1.013) * velocity, (sample_count, sites)
     )
-    states = basis(sites, blockade=separation - 1)
-    occupation, flips = spin_flip_indices(jnp.asarray(states), sites)
-    index = np.searchsorted(states, seed_index(sites, np.arange(0, sites, period)))
+    states = blockaded_basis(sites, blockade=separation - 1)
+    occupation, flips = spin_flip_indices(states, sites)
+    index = jnp.searchsorted(states, seed_index(sites, np.arange(0, sites, period)))
     initial = jax.nn.one_hot(index, states.size, dtype=jnp.complex128)
-    angular_resonance = 2 * np.pi * resonance
     drive = (
-        np.array([0, MODULATION_DEPTH * angular_resonance, angular_resonance])
+        np.array([0, MODULATION_DEPTH, angular_resonance])
         if modulated
         else np.array([2 * angular_resonance, 0, 0])
     )
-    rabi = 2 * np.pi * (RABI if modulated else 1.45)
     return np.asarray(
-        mean_disordered_trajectory(
-            initial, clock, occupation, flips, pair_coupling, doppler, drive, rabi
+        mean_rydberg_populations(
+            initial,
+            clock,
+            occupation,
+            pair_coupling,
+            doppler,
+            2 * np.pi * rabi,
+            sinusoidal_detuning,
+            drive,
+            flips=flips,
         )
     )
 
 
-def thermal_and_scar(chain, duration, entropy_duration, qp_block, krt_block):
+def thermal_and_scar(chain, duration, entropy_duration, graph):
     scar = np.arange(0, chain, 4)
     even_seed = np.array([1, chain - 6, chain - 2])
     odd_seed = even_seed + 1
     clock, entropy_clock = times(duration), times(entropy_duration)
     qp = fragment_trace(
-        *rydberg_quench(chain, scar, clock, 1.45, 320, 10), qp_block, scar
+        *rydberg_quench(chain, scar, clock, FIG4_RABI_MHZ, 320, 10),
+        graph.scar_labels,
+        scar,
     )
     krt = fragment_trace(
-        *rydberg_quench(chain, scar, entropy_clock, RABI, 320, 0, modulation=5),
-        krt_block,
+        *rydberg_quench(
+            chain, scar, entropy_clock, FIG4_RABI_MHZ, 320, 0, modulation=5
+        ),
+        graph.thermal_labels,
         scar,
     )
     opposite = [
-        density_trace(*rydberg_quench(chain, seed, clock, RABI, 320, 0, modulation=5))
+        site_populations(
+            *rydberg_quench(chain, seed, clock, FIG4_RABI_MHZ, 320, 0, modulation=5)
+        )
         for seed in (even_seed, odd_seed)
     ]
     return {
@@ -333,11 +286,11 @@ def staggered(density, step, include_ends=False):
     return (2 * active - 1) @ sign / len(sign)
 
 
-def scar_spectrum(clock, magnetization, rabi):
+def scar_spectrum(clock, magnetization):
     """One-sided power on the theory grid used in the published Figure 2(e)."""
     dt = clock[1] - clock[0]
     transform = np.fft.rfft(magnetization - magnetization.mean())
-    frequency = np.fft.rfftfreq(len(clock), dt) / rabi
+    frequency = np.fft.rfftfreq(len(clock), dt) / THEORY_FFT_RABI_MHZ
     power = abs(transform) ** 2
     return frequency, power / power.sum()
 
@@ -367,14 +320,16 @@ def compute_observables(chain, result, geometry):
     )
     primary = order[e0[order] == 0]
     ordered0, ordered1 = e0[order], e1[order]
-    z4_f, z4_power = scar_spectrum(
-        result["t"], staggered(detection(result["scar_disorder"]), 2), RABI
-    )
-    z6_f, z6_power = scar_spectrum(
-        result["t_z6"], staggered(detection(result["z6"]), 3), RABI
-    )
+    z4_read = detection(result["scar_disorder"])
+    z6_read = detection(result["z6"])
+    # Figure 2(e) uses boundary-inclusive signals with the archive's sign conventions.
+    z4_signal = z4_read[:, ::4].mean(axis=1) - z4_read[:, 2::4].mean(axis=1)
+    z6_signal = staggered(z6_read, 3, include_ends=True)
+    z4_f, z4_power = scar_spectrum(result["t"], z4_signal)
+    z6_f, z6_power = scar_spectrum(result["t_z6"], z6_signal)
+    scar_read = detection(result["qp_disorder"])
+    krt_read = detection(result["krt_disorder"])
     return {
-        "graph_sites": chain,
         "v0": np.cumsum(np.bincount(e0[order])),
         "krt_sorted": ordered_edges(krt, order),
         "sectors": np.cumsum(np.bincount(sector[primary])),
@@ -390,10 +345,14 @@ def compute_observables(chain, result, geometry):
         "z4_power": z4_power,
         "z6_frequency": z6_f,
         "z6_power": z6_power,
-        "scar_m": staggered(detection(result["scar_disorder"]), 2),
-        "krt_m": staggered(detection(result["krt_disorder"]), 2, include_ends=True),
-        "scar_p": 1 - detection(result["scar_disorder"][:, 1::2].mean(axis=1)),
-        "krt_p": 1 - detection(result["krt_disorder"][:, 1::2].mean(axis=1)),
+        "z4_imbalance": z4_signal,
+        "z6_imbalance": z6_signal,
+        "z6_pb": 1 - z6_read[:, 1::3].mean(axis=1),
+        "z6_pc": 1 - z6_read[:, 2::3].mean(axis=1),
+        "scar_m": staggered(scar_read, 2),
+        "krt_m": staggered(krt_read, 2, include_ends=True),
+        "scar_p": 1 - scar_read[:, 1::2].mean(axis=1),
+        "krt_p": 1 - krt_read[:, 1::2].mean(axis=1),
         "opposite_ground": 1 - detection(result["opposite_density"]),
         **result,
     }
@@ -402,10 +361,10 @@ def compute_observables(chain, result, geometry):
 def scar_basis(sites, first_hole):
     """PXP on holes in the active interior of a QPXPQ segment."""
     interior = (sites - 3) // 2
-    states = basis(interior, blockade=1)
-    occupation, flips = spin_flip_indices(jnp.asarray(states), interior)
+    states = blockaded_basis(interior, blockade=1)
+    occupation, flips = spin_flip_indices(states, interior)
     initial = seed_index(interior, range(first_hole, interior, 2))
-    return states, occupation, flips, np.searchsorted(states, initial)
+    return states, occupation, flips, jnp.searchsorted(states, initial)
 
 
 def scar_chain(sites, clock):
@@ -415,12 +374,12 @@ def scar_chain(sites, clock):
         jax.nn.one_hot(seed, states.size, dtype=jnp.complex128),
         clock,
         occupation,
-        flips,
         jnp.zeros((interior, interior)),
         jnp.zeros(interior),
         2 * np.pi,
-        detuning_at,
+        sinusoidal_detuning,
         jnp.zeros(3),
+        flips=flips,
     )
     holes, error = site_populations(trajectory, occupation)
     density = np.zeros((clock.size, sites))
@@ -429,46 +388,16 @@ def scar_chain(sites, clock):
     return density, float(error)
 
 
-def scar_tower(hamiltonian, states, seed, energy, weight, interior):
-    """Select the largest overlap in each forward-scattering energy window."""
-    distance = [(int(state) ^ int(states[seed])).bit_count() for state in states]
-    order = jnp.asarray(distance)
-    forward = hamiltonian * (order[:, None] == order[None, :] + 1)
-
-    def step(vector, _):
-        advanced = forward @ vector
-        norm = jnp.linalg.norm(advanced)
-        return advanced / norm, norm
-
-    initial = jax.nn.one_hot(seed, states.size, dtype=hamiltonian.dtype)
-    _, hopping = jax.lax.scan(step, initial, None, length=interior)
-    levels = jnp.linalg.eigvalsh(jnp.diag(hopping, 1) + jnp.diag(hopping, -1))
-    group = jnp.searchsorted((levels[1:] + levels[:-1]) / 2, energy)
-    choices = group[:, None] == jnp.arange(levels.size)
-    return jnp.argmax(jnp.where(choices, weight[:, None], -1), axis=0)
-
-
 def scar_eigensystem(sites):
     states, occupation, flips, seed = scar_basis(sites, first_hole=1)
-    row = jnp.arange(states.size)[:, None]
-    hamiltonian = jnp.zeros((states.size, states.size)).at[row, flips].set(1)
-    energy, vectors = jnp.linalg.eigh(hamiltonian)
-    weight = jnp.abs(vectors[seed]) ** 2
-    tower = scar_tower(hamiltonian, states, seed, energy, weight, occupation.shape[1])
-    bits = np.asarray(occupation)
-    left, right = bits[:, ::2], bits[:, 1::2]
-    unique_left, rows = np.unique(left, axis=0, return_inverse=True)
-    unique_right, cols = np.unique(right, axis=0, return_inverse=True)
-
-    def entropy(vector):
-        shape = (len(unique_left), len(unique_right))
-        embedding = jnp.zeros(shape).at[rows, cols].set(vector)
-        return tc.quantum.entropy(embedding @ embedding.T)
-
+    partition = tuple(range(0, occupation.shape[1], 2))
+    energy, weight, entropy, tower = projected_scar_eigensystem(
+        states, occupation, flips, seed, partition
+    )
     return {
         "scar_energy": np.asarray(energy),
         "scar_weight": np.asarray(weight),
-        "scar_alternating_entropy": np.asarray(jax.lax.map(entropy, vectors.T)),
+        "scar_alternating_entropy": np.asarray(entropy),
         "scar_tower": np.asarray(tower),
     }
 
@@ -493,22 +422,27 @@ def simulate(
     start = perf_counter()
     geometry = connectivity(chain)
     print(f"Integrating the {chain}-site scar and modulated quenches", flush=True)
-    result = thermal_and_scar(
-        chain, duration, entropy_duration, geometry.scar_labels, geometry.thermal_labels
-    )
+    result = thermal_and_scar(chain, duration, entropy_duration, geometry)
     print("Averaging the Z4 and Z6 spectra over disorder", flush=True)
     result["t_z6"] = times(z6_duration)
     result["scar_disorder"] = disordered_quench(
-        chain, 4, disorder_samples, 240309517, result["t"]
+        chain, 4, disorder_samples, 240309517, result["t"], SCAR_RABI_MHZ
     )
     result["z6"] = disordered_quench(
-        z6_chain, 6, disorder_samples, 240309518, result["t_z6"]
+        z6_chain, 6, disorder_samples, 240309518, result["t_z6"], SCAR_RABI_MHZ
     )
-    print(
-        "Averaging the modulated quench over position and Doppler disorder", flush=True
+    print("Averaging the single-drive and modulated quenches for Figure 4", flush=True)
+    result["qp_disorder"] = disordered_quench(
+        chain, 4, disorder_samples, 240309517, result["t"], FIG4_RABI_MHZ
     )
     result["krt_disorder"] = disordered_quench(
-        chain, 4, disorder_samples, 240309519, result["t_entropy"], modulated=True
+        chain,
+        4,
+        disorder_samples,
+        240309519,
+        result["t_entropy"],
+        FIG4_RABI_MHZ,
+        modulated=True,
     )
     values = compute_observables(chain, result, geometry)
     print("Computing the large-chain, mixed-sector and spectral scars", flush=True)
@@ -523,13 +457,13 @@ def main():
     add_output_argument(parser)
     args = parser.parse_args()
     out = output_directory(parser, __file__, args.out, scale=args.scale)
-    jax.config.update("jax_enable_x64", True)
     tc.set_backend("jax")
     tc.set_dtype("complex128")
     out.mkdir(parents=True, exist_ok=True)
     values = simulate(**SCALES[args.scale])
-    np.savez_compressed(out / "observables.npz", **values)
-    draw(out, values)
+    paper_scale = args.scale == "default"
+    np.savez_compressed(out / "observables.npz", paper_scale=paper_scale, **values)
+    draw(out, values, compare=paper_scale)
 
 
 if __name__ == "__main__":

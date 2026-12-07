@@ -9,6 +9,28 @@ import tensorcircuit as tc
 from jax.scipy.special import xlogy
 
 
+@partial(jax.jit, static_argnames=("sites", "blockade"))
+def blockaded_basis(sites: int, blockade: int = 0) -> jax.Array:
+    """Return sorted int32 bitstrings satisfying the minimum excitation separation."""
+    if blockade == 0:
+        return jnp.arange(1 << sites, dtype=jnp.int32)
+    prefixes = [jnp.zeros(1, dtype=jnp.int32)]
+    for width in range(1, sites + 1):
+        tails = prefixes[max(width - 1 - blockade, 0)]
+        prefixes.append(jnp.concatenate((prefixes[-1], (1 << (width - 1)) | tails)))
+    return prefixes[-1]
+
+
+def _site_masks(states, sites):
+    return 1 << jnp.arange(sites - 1, -1, -1, dtype=states.dtype)
+
+
+@partial(jax.jit, static_argnames=("sites",))
+def basis_occupations(states: jax.Array, sites: int) -> jax.Array:
+    """Return the boolean occupation of each site in each basis state."""
+    return (states[:, None] & _site_masks(states, sites)) != 0
+
+
 @partial(jax.jit, static_argnames=("sites",))
 def spin_flip_indices(states: jax.Array, sites: int) -> tuple[jax.Array, jax.Array]:
     """
@@ -16,13 +38,57 @@ def spin_flip_indices(states: jax.Array, sites: int) -> tuple[jax.Array, jax.Arr
     Site zero is the most significant bit. A destination outside the basis is
     represented by the basis dimension.
     """
-    masks = 1 << jnp.arange(sites - 1, -1, -1, dtype=states.dtype)
-    occupation = (states[:, None] & masks) != 0
-    flipped = states[:, None] ^ masks
+    occupation = basis_occupations(states, sites)
+    flipped = states[:, None] ^ _site_masks(states, sites)
+    if states.size == 1 << sites:
+        return occupation, flipped
     destination = jnp.searchsorted(states, flipped)
-    return occupation, jnp.where(
-        states[destination] == flipped, destination, states.size
+    bounded = jnp.minimum(destination, states.size - 1)
+    found = (destination < states.size) & (states[bounded] == flipped)
+    return occupation, jnp.where(found, destination, states.size)
+
+
+@jax.jit
+def van_der_waals(
+    positions: jax.Array, reference_distance: float, reference_coupling: float
+) -> jax.Array:
+    """Return pair couplings for a chain or batch of chains with final site axis."""
+    distance = jnp.abs(positions[..., :, None] - positions[..., None, :])
+    diagonal = jnp.eye(positions.shape[-1], dtype=bool)
+    ratio = reference_distance / jnp.where(diagonal, 1, distance)
+    return jnp.where(diagonal, 0, reference_coupling * ratio**6)
+
+
+def sinusoidal_detuning(time: jax.Array, parameters: jax.Array) -> jax.Array:
+    """Evaluate detuning from angular offset, modulation index and angular frequency."""
+    offset, depth, frequency = parameters
+    return offset + depth * frequency * jnp.sin(frequency * time)
+
+
+def sinusoidal_detuning_integral(time: jax.Array, parameters: jax.Array) -> jax.Array:
+    """Return an antiderivative of sinusoidal_detuning with the same parameters."""
+    offset, depth, frequency = parameters
+    return offset * time - depth * jnp.cos(frequency * time)
+
+
+@partial(jax.jit, static_argnames=("distance",))
+def facilitated_flip_weights(
+    occupation: jax.Array, excitation: jax.Array, distance: int = 2
+) -> jax.Array:
+    """
+    Return flip weights under nearest-neighbour blockade and distance-d facilitation.
+    Excitation amplitudes are indexed by the number of occupied facilitators.
+    A de-excitation uses the conjugate amplitude.
+    """
+    sites = occupation.shape[1]
+    padded = jnp.pad(occupation, ((0, 0), (distance, distance))).astype(jnp.int32)
+    blocked = (
+        padded[:, distance - 1 : distance - 1 + sites]
+        + padded[:, distance + 1 : distance + 1 + sites]
     )
+    facilitators = padded[:, :sites] + padded[:, 2 * distance :]
+    weights = excitation[facilitators]
+    return jnp.where(blocked, 0, jnp.where(occupation, weights.conj(), weights))
 
 
 def _diagonal(occupation, interactions, site_detuning):
@@ -36,13 +102,13 @@ def evolve_rydberg(
     initial: jax.Array,
     times: jax.Array,
     occupation: jax.Array,
-    flips: jax.Array,
     interactions: jax.Array,
     site_detuning: jax.Array,
     rabi: float,
     detuning: Callable[[jax.Array, jax.Array], jax.Array],
     parameters: jax.Array,
     *,
+    flips: jax.Array | None = None,
     rtol: float = 1e-9,
 ) -> jax.Array:
     """
@@ -50,8 +116,9 @@ def evolve_rydberg(
     Frequencies are angular and times start at the initial state. Interactions
     is a symmetric pair-coupling matrix with zero diagonal. The static local
     detunings add to the global detuning with the same sign. The state at each
-    requested time remains in the specified computational basis. The mean
-    initial diagonal energy is removed as a time-dependent global phase.
+    requested time remains in the specified computational basis. Supply the
+    flip table for a projected basis. The mean initial diagonal energy is
+    removed as a time-dependent global phase.
     """
     energy, population = _diagonal(occupation, interactions, site_detuning)
     initial_probability = jnp.abs(initial) ** 2
@@ -85,6 +152,46 @@ def evolve_rydberg(
     )
 
 
+@partial(jax.jit, static_argnames=("detuning", "rtol"))
+def mean_rydberg_populations(
+    initial: jax.Array,
+    times: jax.Array,
+    occupation: jax.Array,
+    interactions: jax.Array,
+    site_detuning: jax.Array,
+    rabi: float,
+    detuning: Callable[[jax.Array, jax.Array], jax.Array],
+    parameters: jax.Array,
+    *,
+    flips: jax.Array | None = None,
+    rtol: float = 1e-9,
+) -> jax.Array:
+    """
+    Average site populations over a batch of pair couplings and local detunings.
+    Stream over realizations with a shared initial state and drive.
+    """
+
+    def propagate(total, realization):
+        pair, shift = realization
+        psi = evolve_rydberg(
+            initial,
+            times,
+            occupation,
+            pair,
+            shift,
+            rabi,
+            detuning,
+            parameters,
+            flips=flips,
+            rtol=rtol,
+        )
+        return total + jnp.abs(psi) ** 2 @ occupation, None
+
+    empty = jnp.zeros((times.size, occupation.shape[1]), dtype=initial.real.dtype)
+    total, _ = jax.lax.scan(propagate, empty, (interactions, site_detuning))
+    return total / interactions.shape[0]
+
+
 @partial(jax.jit, static_argnames=("detuning_primitive", "substeps"))
 def split_rydberg(
     initial: jax.Array,
@@ -109,18 +216,21 @@ def split_rydberg(
     outer = 1 / (2 - 2 ** (1 / 3))
     inner = 1 - 2 * outer
     intervals = (outer / 2, (outer + inner) / 2, (outer + inner) / 2, outer / 2)
-    diagonal = tuple(jnp.exp(-1j * dt * width * energy) for width in intervals)
-    # TensorCircuit registers the gate factories dynamically.
+    diagonal = tuple(
+        jnp.exp(-1j * dt * width * energy).astype(initial.dtype) for width in intervals
+    )
     rotations = tuple(
-        tc.gates.rx(theta=dt * weight * rabi).tensor  # pylint: disable=no-member
+        tc.gates.rx_gate(theta=dt * weight * rabi).tensor.astype(initial.dtype)
         for weight in (outer, inner, outer)
     )
-    indices = jnp.arange(initial.size)
 
     def rotate(state, gate):
-        def apply(site, amplitudes):
-            flipped = amplitudes[indices ^ (1 << site)]
-            return gate[0, 0] * amplitudes + gate[0, 1] * flipped
+        def apply(_, amplitudes):
+            first, second = amplitudes.reshape(2, -1)
+            low = gate[0, 0] * first + gate[0, 1] * second
+            high = gate[1, 0] * first + gate[1, 1] * second
+            # Move the processed bit to the end. One pass restores the bit order.
+            return jnp.stack((low, high), axis=1).reshape(state.shape)
 
         return jax.lax.fori_loop(0, occupation.shape[1], apply, state)
 
@@ -129,7 +239,8 @@ def split_rydberg(
             end = time + dt * width
             integrated = detuning_primitive(end, parameters)
             integrated -= detuning_primitive(time, parameters)
-            state = state * phase * jnp.exp(1j * integrated * population)
+            field = jnp.exp(1j * integrated * population).astype(initial.dtype)
+            state = state * phase * field
             if gate is not None:
                 state = rotate(state, gate)
             time = end
@@ -175,3 +286,71 @@ def single_site_observables(
         return density, entropy
 
     return jax.lax.map(measure, trajectory)
+
+
+@partial(jax.jit, static_argnames=("steps",))
+def forward_scattering_levels(
+    hamiltonian: jax.Array, states: jax.Array, seed: int | jax.Array, steps: int
+) -> jax.Array:
+    """Compute scar-ladder energies from successive forward Hamming shells."""
+    distance = jax.lax.population_count(states ^ states[seed])
+    forward = hamiltonian * (distance[:, None] == distance[None, :] + 1)
+
+    def step(vector, _):
+        advanced = forward @ vector
+        norm = jnp.linalg.norm(advanced)
+        return advanced / norm, norm
+
+    initial = jax.nn.one_hot(seed, states.size, dtype=hamiltonian.dtype)
+    _, hopping = jax.lax.scan(step, initial, None, length=steps)
+    return jnp.linalg.eigvalsh(jnp.diag(hopping, 1) + jnp.diag(hopping, -1))
+
+
+@partial(jax.jit, static_argnames=("subsystem",))
+def projected_eigenstate_entropies(
+    vectors: jax.Array, occupation: jax.Array, subsystem: tuple[int, ...]
+) -> jax.Array:
+    """
+    Return bipartite entropies for columns of eigenvectors in a bitstring subspace.
+    Embed each vector separately. The occupation rows specify the support.
+    """
+    complement = tuple(i for i in range(occupation.shape[1]) if i not in subsystem)
+
+    def basis_rows(indices):
+        mask = 1 << jnp.arange(len(indices) - 1, -1, -1)
+        return occupation[:, jnp.asarray(indices, dtype=jnp.int32)] @ mask
+
+    rows, cols = basis_rows(subsystem), basis_rows(complement)
+    shape = (1 << len(subsystem), 1 << len(complement))
+
+    def entropy(vector):
+        amplitudes = jnp.zeros(shape, dtype=vector.dtype).at[rows, cols].set(vector)
+        return tc.quantum.entropy(amplitudes @ amplitudes.conj().T)
+
+    return jax.lax.map(entropy, vectors.T)
+
+
+@partial(jax.jit, static_argnames=("subsystem",))
+def projected_scar_eigensystem(
+    states: jax.Array,
+    occupation: jax.Array,
+    flips: jax.Array,
+    seed: int | jax.Array,
+    subsystem: tuple[int, ...],
+) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
+    """
+    Diagonalize unit-amplitude projected flips and locate the forward-scattering tower.
+    Return eigenenergies, seed overlaps squared, cut entropies and tower indices.
+    """
+    row = jnp.arange(states.size)[:, None]
+    hamiltonian = (
+        jnp.zeros((states.size, states.size)).at[row, flips].set(1, mode="drop")
+    )
+    energy, vectors = jnp.linalg.eigh(hamiltonian)
+    weight = jnp.abs(vectors[seed]) ** 2
+    levels = forward_scattering_levels(hamiltonian, states, seed, occupation.shape[1])
+    group = jnp.searchsorted((levels[1:] + levels[:-1]) / 2, energy)
+    matching = group[:, None] == jnp.arange(levels.size)
+    tower = jnp.argmax(jnp.where(matching, weight[:, None], -1), axis=0)
+    entropy = projected_eigenstate_entropies(vectors, occupation, subsystem)
+    return energy, weight, entropy, tower

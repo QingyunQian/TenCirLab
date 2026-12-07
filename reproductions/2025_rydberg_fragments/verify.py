@@ -4,14 +4,15 @@ import argparse
 from pathlib import Path
 
 import jax
+import matplotlib.pyplot as plt
 import numpy as np
 import tensorcircuit as tc
 
+from figures import figure2
 from main import (  # pylint: disable=no-name-in-module
     connectivity,
     detection,
     fragment_states,
-    staggered,
 )
 from tencirlab.reproduction_io import add_output_argument, output_directory
 
@@ -75,11 +76,13 @@ def check_fragments():
     assert graph.occupation.shape == (8192, 13)
 
 
-def trace_stats(name, clock, result, paper_t, paper):
+def trace_stats(name, clock, result, paper_t, paper, *, rms_limit=None):
     pred = np.interp(paper_t, clock, result)
     err = np.abs(pred - paper)
-    print(f"{name}: RMS {np.sqrt(np.mean(err**2)):.5f}, max {err.max():.5f}")
-    return err
+    rms = np.sqrt(np.mean(err**2))
+    print(f"{name}: RMS {rms:.5f}, max {err.max():.5f}")
+    if rms_limit is not None:
+        assert rms < rms_limit, f"{name}: {rms:.5f} >= {rms_limit}"
 
 
 def compare_site_traces(name, clock, density, paper_t, paper):
@@ -176,9 +179,12 @@ def compare_appendix(data, reference):
 
 
 def compare_spectra(data, reference):
-    for key, clock, sites, step in (
-        ("z4", "t", "scar_disorder", 2),
-        ("z6", "t_z6", "z6", 3),
+    np.testing.assert_allclose(
+        data["z4_imbalance"][0], reference["z4_author_signal"][0], atol=1e-12, rtol=0
+    )
+    for key, clock, rms_limit, power_limit in (
+        ("z4", "t", 0.09, 0.14),
+        ("z6", "t_z6", 0.20, 0.06),
     ):
         frequency, power = data[f"{key}_frequency"], data[f"{key}_power"]
         author_f = reference[f"{key}_author_frequency"]
@@ -189,6 +195,7 @@ def compare_spectra(data, reference):
         np.testing.assert_allclose(power.sum(), 1.0, atol=1e-12, rtol=0)
         model_peak, author_peak = np.argmax(power), np.argmax(author_p)
         assert model_peak == author_peak
+        assert abs(power[model_peak] - author_p[author_peak]) < power_limit
         experiment_peak = np.argmax(experiment_p)
         print(
             f"{key} peak (omega/Omega, power): "
@@ -197,17 +204,32 @@ def compare_spectra(data, reference):
             f"experiment ({experiment_f[experiment_peak]:.5f}, "
             f"{experiment_p[experiment_peak]:.5f})"
         )
-        signal = staggered(detection(data[sites]), step)
+        signal = data[f"{key}_imbalance"]
         time = reference[f"{key}_author_time"]
         source = reference[f"{key}_author_signal"]
-        sign = np.sign(source[0] * signal[0])
+        assert signal[0] * source[0] > 0
         trace_stats(
             f"2(e) {key} imbalance vs authors' simulation",
             data[clock],
-            sign * signal,
+            signal,
             time,
             source,
+            rms_limit=rms_limit,
         )
+
+
+def check_spectrum_inset(data, reference):
+    fig = figure2(data, reference)
+    inset = fig.axes[0].child_axes[0]
+    lines = {line.get_label(): line for line in inset.get_lines()}
+    ground = 1 - detection(data["z6"])
+    for label, key, offset in (("$P_B$", "z6_pb", 1), ("$P_C$", "z6_pc", 2)):
+        expected = ground[:, offset::3].mean(axis=1)
+        np.testing.assert_allclose(data[key], expected, atol=1e-12, rtol=0)
+        np.testing.assert_array_equal(lines[label].get_xdata(), data["t_z6"])
+        np.testing.assert_array_equal(lines[label].get_ydata(), data[key])
+    assert len(inset.containers) == (0 if reference is None else 2)
+    plt.close(fig)
 
 
 def compare(data, reference):
@@ -215,11 +237,14 @@ def compare(data, reference):
     np.testing.assert_allclose(data["thermal"], [-0.019, 0.52, 0.53], atol=0.01, rtol=0)
     print("Microcanonical M, even Pg, odd Pg", data["thermal"])
     compare_spectra(data, reference)
-    for key, clock_key, active in (
-        ("scar", "t", slice(2, -2, 2)),
-        ("krt", "t_entropy", slice(None, None, 2)),
+    for key, clock_key, active, m_limit, entropy_limits in (
+        ("scar", "t", slice(2, -2, 2), 0.22, (0.0005, 0.0005)),
+        ("krt", "t_entropy", slice(None, None, 2), 0.06, (0.002, 0.010)),
     ):
         clock = data[clock_key]
+        np.testing.assert_allclose(
+            data[f"{key}_m"][0], reference[f"{key}_theory_m"][0], atol=1e-8, rtol=0
+        )
         trace_stats(
             f"4(b) {key} M vs experiment",
             clock,
@@ -233,6 +258,7 @@ def compare(data, reference):
             data[f"{key}_m"],
             reference[f"{key}_theory_t"],
             reference[f"{key}_theory_m"],
+            rms_limit=m_limit,
         )
         trace_stats(
             f"4(b) {key} P_B vs experiment",
@@ -249,6 +275,7 @@ def compare(data, reference):
                 entropy[:, subarray].mean(axis=1),
                 reference[f"{key}_entropy_t"],
                 reference[f"{key}_entropy_model"][i],
+                rms_limit=entropy_limits[i],
             )
         paper_clock = reference[f"{key}_t"]
         readings = paper_clock >= 0.8 * paper_clock[-1]
@@ -267,21 +294,24 @@ def compare(data, reference):
             )
     tail = data["t"] >= 2.7
     ground = data["opposite_ground"][:, tail].mean(axis=1)
-    for name, active, value, source in zip(
+    for name, active, value, source, rms_limit in zip(
         ("even", "odd"),
         (slice(1, None, 2), slice(None, None, 2)),
         ground,
         reference["opposite_mean"],
+        (0.07, 0.08),
     ):
         inactive = value[
             np.setdiff1d(np.arange(value.size), np.arange(value.size)[active])
         ]
         contrast = inactive.mean() - value[active].mean()
         assert contrast > 0.2
+        rms = np.sqrt(np.mean((value - source) ** 2))
+        assert rms < rms_limit
         print(
             f"5 {name}: active Pg {value[active].mean():.4f}, "
             f"frozen Pg {inactive.mean():.4f}",
-            f"and RMSE versus experiment {np.sqrt(np.mean((value - source)**2)):.4f}",
+            f"and RMSE versus experiment {rms:.4f}",
         )
     for i, panel in enumerate("ab"):
         compare_site_traces(
@@ -313,9 +343,12 @@ def main():
     for key in ("scar_micro", "krt_micro"):
         total = np.sum(data[key], axis=-1)
         assert np.all((total > 0.6) & (total < 1.00005))
-    if int(data["graph_sites"]) == 13:
+    if data["paper_scale"]:
         with np.load(REFERENCE, allow_pickle=False) as source:
             compare(data, source)
+            check_spectrum_inset(data, source)
+    else:
+        check_spectrum_inset(data, None)
     print("Effective Hamiltonians, fragment topology and dynamics verified.")
 
 
