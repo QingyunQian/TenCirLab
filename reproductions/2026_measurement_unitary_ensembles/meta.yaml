@@ -10,6 +10,7 @@ status: partial
 scales:
   test: {device: cpu, runtime: "3 s"}
   default: {device: cpu, runtime: "13 min 56 s with eight Clifford workers"}
+  paper: {device: gpu, runtime: "7 min 28 s on four A800s for the Haar stages"}
 card_title: "Figure 3 · Clifford ensembles across purification"
 summary: "Clifford trajectories approach a 3-design, while increasing the measurement rate drives the two Haar ensembles in opposite directions."
 setup: >-
@@ -23,28 +24,27 @@ description: >-
   Figure 3 covers all five published sizes through N=512 with 8,277 circuits,
   giving a crossing of rc=0.15931 (95% CI 0.15863–0.16000) and exponent nu=1.394
   (1.21–1.60), with MAEs of 0.00876 (h3) and 0.00910 (h4) against 75 markers.
-  Figure 2(a) uses N=8–14 with grouped conditional fourth-moment bounds (16
-  circuits per point; 128–256 Born histories), yielding MAEs of 0.01765 (te_h)
-  and 0.01613 (te_i) over 18 shared markers. Figure 2(b) in the CPU default
-  fits the N=8–14 size decay at r=0.02, 0.10, 0.20, 0.30, finding decay slopes
-  0.219 (95% CI 0.102–0.375), 0.094 (0.038–0.148), 0.035 (-0.010–0.078), and
-  0.122 (0.080–0.166) with a 0.01420 MAE against the shared N=12, 14 paper
-  markers, while --scale paper extends Figure 2(b) to all 36 coordinates
-  (N=12–20). At N=12, r=0.02 the default gives 0.00571 (0.00299–0.00892), and
-  an earlier 512-circuit confirmation test at scrambling depth N found a 95%
-  lower bound of 0.00494 versus the paper's 0.00392 (doubling warm-up changes
-  the weak-rate slope to 0.402). Figure 4 samples N=12–18 (128 trajectories at
-  N=12, 14; 32 at N=16; 24 at N=18), giving a 0.00891 MAE across 43 markers. The
-  full N=15–20 Figure 2(b) grid, N=24 projected ensemble, and rare Clifford tails
-  exceed the CPU default scale.
+  Figure 2(a) uses N=8–14 with grouped conditional fourth-moment bounds, giving
+  MAEs of 0.01430 (te_h) and 0.01282 (te_i) across 18 markers. The archived
+  paper run covers all 36 Figure 2(b) coordinates at N=12–20 with a 0.00447 MAE.
+  The slopes at r=0.02, 0.10, 0.20, and 0.30 are 0.283 (95% CI 0.252–0.315),
+  0.083 (0.067–0.098), 0.026 (0.013–0.041), and 0.117 (0.079–0.150). At N=12,
+  r=0.02 the paper-scale estimate is 0.00552 (0.00431–0.00678) against the
+  paper's 0.00392. An earlier 512-circuit confirmation at scrambling depth N
+  gave a 95% lower bound of 0.00494, and doubling the warm-up changed the
+  weak-rate slope to 0.402. Figure 4 samples N=12–18 with a 0.00891 MAE across
+  43 markers. Figure 2(a), Figure 4 through N=24, and the rare Clifford tails
+  remain partially sampled.
 paper_scale: >-
   The paper states sizes and rates but omits circuit and history sample counts
   and the single-qubit measurement basis. The --scale paper Figure 2(b) grid
   across N=12–20 uses 64 circuits x 32 histories at r=0.02, 0.10, 0.20 and 12
-  circuits x 1,024 histories at r=0.30 in the computational basis, matching the
-  earlier multi-precision A800 scan (348, 78, and 10 histories/s at r=0.30,
-  N=12, 16, 20 with 35, 278, and 926 MB peak allocator usage; ~1.29 h projected
-  for --scale paper, 2.430 A800-hours for the 4,096-history scan). On eight CPU
+  circuits x 1,024 histories at r=0.30 in the computational basis. The archived
+  Haar stages used four A800s with JAX 0.7.0, complex128, and 16 histories per
+  batch. They took 7 min 28 s including compilation (0.498 A800-hours).
+  The overlapping Clifford stage took 16 min 44 s with eight CPU workers.
+  The earlier multi-precision A800 scan reached 348, 78, and 10 histories/s at
+  r=0.30 and N=12, 16, 20, with 35, 278, and 926 MB peak allocator usage. On eight CPU
   cores, the pure-JAX estimator gave 0.0023, 0.0087, 0.0435, and 0.3114 s/hist
   at N=12, 14, 16, 18 and 1.276–1.719 s/hist at N=20 (0.841 GiB peak RSS),
   projecting 14.82 CPU hours for --scale paper (8.33 h at N=20 alone) or 3.71 h

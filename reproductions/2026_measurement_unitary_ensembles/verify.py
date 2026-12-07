@@ -12,6 +12,7 @@ import tensorcircuit as tc
 
 from main import (  # pylint: disable=no-name-in-module
     SEED,
+    SIZE_RATES,
     clifford_circuit,
     clifford_distances,
     haar_inputs,
@@ -272,7 +273,13 @@ def grouped(n):
 
 
 def verify_outputs(out):
-    """Compare archived default estimates and fits against published markers."""
+    """Compare saved estimates and fits against published markers."""
+    summary = json.loads((out / "summary.json").read_text())
+    scale = summary["scale"]
+    assert scale in ("default", "paper"), f"Unsupported output scale {scale!r}"
+    if out.resolve() == (HERE / "outputs").resolve():
+        assert scale == "paper", "Published outputs/ require --scale paper"
+
     with (out / "estimates.csv").open() as f:
         saved = {
             (int(r["n"]), float(r["r"]), r["observable"]): float(r["value"])
@@ -280,9 +287,6 @@ def verify_outputs(out):
         }
     with (HERE / "reference" / "paper_points.csv").open() as f:
         paper = list(csv.DictReader(f))
-    with (HERE / "reference" / "figure2b_reference.csv").open() as f:
-        fig2b = list(csv.DictReader(f))
-    summary = json.loads((out / "summary.json").read_text())
 
     diffs = defaultdict(list)
     for row in paper:
@@ -325,22 +329,32 @@ def verify_outputs(out):
         emp[k] = trace_distance(moment / sum(pole_counts), h_ref)
     assert emp[3] < 0.02 and abs(emp[4] - 0.1) < 1e-3
 
-    is_paper = (20, 0.3, "te_h") in saved
-    fig2b_sizes = set(range(12, 21)) if is_paper else {12, 14}
-    expected_fig2b = [row for row in fig2b if int(row["n"]) in fig2b_sizes]
-    assert len(expected_fig2b) == (36 if is_paper else 8)
+    fig2b_sizes = tuple(range(12, 21)) if scale == "paper" else (12, 14)
+    expected_fig2b = set(product(fig2b_sizes, SIZE_RATES))
+    with (HERE / "reference" / "figure2b_reference.csv").open() as f:
+        fig2b_markers = {
+            (int(row["n"]), float(row["r"])): float(row["figure2b"])
+            for row in csv.DictReader(f)
+            if int(row["n"]) in fig2b_sizes
+        }
+    assert set(fig2b_markers) == expected_fig2b, "Incomplete Fig. 2(b) reference grid"
     size_diffs = []
-    for row in expected_fig2b:
-        n, r = int(row["n"]), float(row["r"])
+    for (n, r), marker in fig2b_markers.items():
         obs = "te_i" if r < 0.168 else "te_h"
         assert (n, r, obs) in saved, f"Missing Fig. 2(b) coordinate {(n, r, obs)}"
-        size_diffs.append(abs(saved[n, r, obs] - float(row["figure2b"])))
-    assert float(np.mean(size_diffs)) < 0.03
+        size_diffs.append(abs(saved[n, r, obs] - marker))
+    size_mae = float(np.mean(size_diffs))
+    assert size_mae < 0.03, f"Fig. 2(b) MAE {size_mae:.4f} >= 0.03"
+
     slopes = summary["te_size_slopes"]
-    slope_sizes = list(range(12, 21)) if is_paper else [8, 10, 12, 14]
-    assert len(slopes) == 4 and all(
+    slope_sizes = list(fig2b_sizes) if scale == "paper" else [8, 10, 12, 14]
+    assert sorted(s["r"] for s in slopes) == list(
+        SIZE_RATES
+    ), "Expected one Fig. 2(b) slope per rate"
+    assert all(
         s["slope"] > 0
         and s["sizes"] == slope_sizes
+        and s["observable"] == ("te_i" if s["r"] < 0.168 else "te_h")
         and s["slope_se"] >= 0
         and s["slope_low95"] <= s["slope"] <= s["slope_high95"]
         for s in slopes
@@ -349,7 +363,8 @@ def verify_outputs(out):
         f"Outputs verified: rc={fit['rc']:.5f}, nu={fit['nu']:.3f}, "
         f"MAEs(te_h={maes['te_h']:.4f}, te_i={maes['te_i']:.4f}, "
         f"pe_h={maes['pe_h']:.4f}, h3={maes['h3']:.4f}), "
-        f"fig2b slopes={[round(s['slope'], 3) for s in slopes]}."
+        f"Fig. 2(b) {scale} grid has {len(expected_fig2b)} coordinates "
+        f"(MAE {size_mae:.5f}, slopes={[round(s['slope'], 3) for s in slopes]})."
     )
 
 
