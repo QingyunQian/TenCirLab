@@ -74,6 +74,8 @@ HAAR_RATES = (
     0.50,
 )
 SIZE_RATES = (0.02, 0.10, 0.20, 0.30)
+OTHER_HAAR_RATES = tuple(r for r in HAAR_RATES if r not in SIZE_RATES)
+LOW_SIZE_RATES = (0.02, 0.10, 0.20)
 FIELDS = (
     "n",
     "r",
@@ -95,7 +97,9 @@ SCALES = {
         "clifford_rates": (0.0, 0.14, 0.15, 0.16, 0.17, 0.18, 0.4),
         "clifford_boost": {},
         "fit_windows": (),
-        "te": {n: (4, 8, (0.0, 0.02, 0.1, 0.16, 0.2, 0.3, 1.0)) for n in (4, 6)},
+        "te_2a_sizes": (4, 6),
+        "te_2b_sizes": (4, 6),
+        "te": {n: ((4, 8, (0.0, 0.02, 0.1, 0.16, 0.2, 0.3, 1.0)),) for n in (4, 6)},
         "pe": {n: (4, (0.02, 0.1, 0.16, 0.2, 0.3)) for n in (4, 6)},
         "bootstrap_repeats": 128,
         "workers": 1,
@@ -105,11 +109,13 @@ SCALES = {
         "clifford_rates": CLIFFORD_RATES,
         "clifford_boost": {256: 128, 512: 96},
         "fit_windows": ((32, (0.15, 0.17)), (64, (0.15, 0.17)), (32, (0.14, 0.18))),
+        "te_2a_sizes": (8, 10, 12, 14),
+        "te_2b_sizes": (8, 10, 12, 14),
         "te": {
-            8: (16, 128, (0.0, *HAAR_RATES)),
-            10: (16, 128, (0.0, *HAAR_RATES)),
-            12: (16, 256, (0.0, *HAAR_RATES)),
-            14: (16, 128, SIZE_RATES),
+            8: ((16, 128, (0.0, *HAAR_RATES)),),
+            10: ((16, 128, (0.0, *HAAR_RATES)),),
+            12: ((16, 256, (0.0, *HAAR_RATES)),),
+            14: ((16, 128, SIZE_RATES),),
         },
         "pe": {
             12: (128, HAAR_RATES),
@@ -119,6 +125,20 @@ SCALES = {
         },
         "bootstrap_repeats": 4000,
         "workers": 8,
+    },
+}
+SCALES["paper"] = {
+    **SCALES["default"],
+    "te_2b_sizes": tuple(range(12, 21)),
+    "te": {
+        8: ((16, 128, (0.0, *HAAR_RATES)),),
+        10: ((16, 128, (0.0, *HAAR_RATES)),),
+        12: (
+            (16, 256, (0.0, *OTHER_HAAR_RATES)),
+            (64, 32, LOW_SIZE_RATES),
+            (12, 1024, (0.30,)),
+        ),
+        **{n: ((64, 32, LOW_SIZE_RATES), (12, 1024, (0.30,))) for n in range(13, 21)},
     },
 }
 
@@ -344,8 +364,9 @@ def kernels(n):
 def te_circuit(n, rate, index, histories, batch_size):
     gates, masks, rng = haar_inputs(n, rate, index, 2)
     if not np.any(masks):
-        zero = np.zeros((1, 31))
-        return 0, 1, fourth_moment_bounds(zero, zero, exact=True)
+        zero = jnp.zeros((1, 31), dtype=jnp.float64)
+        bounds = jax.device_get(fourth_moment_bounds(zero, zero, exact=True))
+        return 0, 1, bounds
     state = kernels(n)[0](gates[:n])
     routes = measurement_routes(n, masks)
     batch = min(batch_size, max(1, histories // 2))
@@ -357,11 +378,14 @@ def te_circuit(n, rate, index, histories, batch_size):
         direct.append(d)
         conditional.append(c)
         weights.append(count)
-    return (
-        histories,
-        0,
-        fourth_moment_bounds(direct, conditional, weights=np.array(weights)),
+    bounds = jax.device_get(
+        fourth_moment_bounds(
+            jnp.stack(direct),
+            jnp.stack(conditional),
+            weights=jnp.asarray(weights, dtype=jnp.float64),
+        )
     )
+    return histories, 0, bounds
 
 
 def pe_circuit(n, rate, index):
@@ -386,40 +410,47 @@ def bootstrap_bounds(triples, rng, repeats):
 
 
 def run_haar_te(grid, batch_size, repeats):
-    rows = []
-    for n, (circuits, histories, rates) in grid.items():
+    rows, triples_by_key = [], {}
+    for n, specs in grid.items():
         t0 = perf_counter()
-        for rate in rates:
-            count = 1 if rate == 0 else circuits
-            per_circuit = 1 if rate == 0 else histories
-            results = [
-                te_circuit(n, rate, i, per_circuit, batch_size) for i in range(count)
-            ]
-            sampled = sum(u for u, _, _ in results)
-            exact = sum(e for _, e, _ in results)
-            for key, obs in (("haar", "te_h"), ("identity", "te_i")):
-                triples = np.array([bounds[key] for _, _, bounds in results])
-                rng = np.random.default_rng([SEED, 76, n, round(1000 * rate)])
-                val, dual, radial, se, lo, hi = bootstrap_bounds(triples, rng, repeats)
-                rows.append(
-                    make_row(
-                        n,
-                        rate,
-                        obs,
-                        count,
-                        per_circuit,
-                        val,
-                        lo,
-                        hi,
-                        sem=se,
-                        sampled_histories=sampled,
-                        exact_circuits=exact,
-                        dual=dual,
-                        radial=radial,
+        rate_count = 0
+        for circuits, histories, rates in specs:
+            rate_count += len(rates)
+            for rate in rates:
+                count = 1 if rate == 0 else circuits
+                per_circuit = 1 if rate == 0 else histories
+                results = [
+                    te_circuit(n, rate, i, per_circuit, batch_size)
+                    for i in range(count)
+                ]
+                sampled = sum(u for u, _, _ in results)
+                exact = sum(e for _, e, _ in results)
+                for key, obs in (("haar", "te_h"), ("identity", "te_i")):
+                    triples = np.array([bounds[key] for _, _, bounds in results])
+                    triples_by_key[(n, rate, obs)] = triples
+                    rng = np.random.default_rng([SEED, 76, n, round(1000 * rate)])
+                    val, dual, radial, se, lo, hi = bootstrap_bounds(
+                        triples, rng, repeats
                     )
-                )
-        print(f"te N={n} ({len(rates)} rates): {perf_counter() - t0:.1f} s", flush=True)
-    return rows
+                    rows.append(
+                        make_row(
+                            n,
+                            rate,
+                            obs,
+                            count,
+                            per_circuit,
+                            val,
+                            lo,
+                            hi,
+                            sem=se,
+                            sampled_histories=sampled,
+                            exact_circuits=exact,
+                            dual=dual,
+                            radial=radial,
+                        )
+                    )
+        print(f"te N={n} ({rate_count} rates): {perf_counter() - t0:.1f} s", flush=True)
+    return rows, triples_by_key
 
 
 def run_haar_pe(grid):
@@ -447,27 +478,54 @@ def run_haar_pe(grid):
     return rows
 
 
-def fit_size_slopes(rows, rates=SIZE_RATES):
+def fit_size_slopes(rows, triples_by_key, sizes, repeats, rates=SIZE_RATES):
     slopes = []
+    size_set = set(sizes)
     for rate in rates:
         obs = "te_i" if rate < 0.168 else "te_h"
-        pts = [
+        pts = sorted(
             (r["n"], r["value"])
             for r in rows
-            if r["observable"] == obs and r["r"] == rate and r["value"] > 0
-        ]
-        if len(pts) >= 2:
-            slope, intercept = np.polyfit(
-                [p[0] for p in pts], np.log([p[1] for p in pts]), 1
-            )
-            slopes.append(
-                {
-                    "r": float(rate),
-                    "observable": obs,
-                    "log_intercept": float(intercept),
-                    "slope": float(-slope),
-                }
-            )
+            if r["observable"] == obs
+            and r["r"] == rate
+            and r["n"] in size_set
+            and r["value"] > 0
+        )
+        if len(pts) < 2:
+            continue
+        ns = np.array([p[0] for p in pts], dtype=float)
+        vals = np.array([p[1] for p in pts], dtype=float)
+        slope, intercept = np.polyfit(ns, np.log(vals), 1)
+        rng = np.random.default_rng([SEED, 88, round(1000 * rate)])
+        boot_vals = np.empty((repeats, len(pts)))
+        for col, n in enumerate(ns.astype(int)):
+            samples = triples_by_key[(n, rate, obs)][:, 0]
+            draws = rng.integers(len(samples), size=(repeats, len(samples)))
+            boot_vals[:, col] = samples[draws].mean(axis=1)
+        centered_n = ns - ns.mean()
+        valid = boot_vals[np.all(boot_vals > 0, axis=1)]
+        boot_slopes = -np.mean(np.log(valid) * centered_n, axis=1) / np.mean(
+            centered_n**2
+        )
+        lo, hi = (
+            np.quantile(boot_slopes, [0.025, 0.975])
+            if len(boot_slopes) >= 2
+            else (-slope, -slope)
+        )
+        slopes.append(
+            {
+                "r": float(rate),
+                "observable": obs,
+                "sizes": [int(n) for n in ns],
+                "log_intercept": float(intercept),
+                "slope": float(-slope),
+                "slope_se": (
+                    float(boot_slopes.std(ddof=1)) if len(boot_slopes) >= 2 else 0.0
+                ),
+                "slope_low95": float(lo),
+                "slope_high95": float(hi),
+            }
+        )
     return slopes
 
 
@@ -496,7 +554,7 @@ def main():
 
     clifford_rows, summary = summarize_clifford(counts, cfg["fit_windows"])
     t0 = perf_counter()
-    te_rows = run_haar_te(cfg["te"], args.batch, cfg["bootstrap_repeats"])
+    te_rows, te_triples = run_haar_te(cfg["te"], args.batch, cfg["bootstrap_repeats"])
     elapsed["haar_te"] = perf_counter() - t0
     t0 = perf_counter()
     pe_rows = run_haar_pe(cfg["pe"])
@@ -504,7 +562,9 @@ def main():
     elapsed["total"] = perf_counter() - t_total
 
     rows = [*te_rows, *pe_rows, *clifford_rows]
-    slopes = fit_size_slopes(te_rows)
+    slopes = fit_size_slopes(
+        te_rows, te_triples, cfg["te_2b_sizes"], cfg["bootstrap_repeats"]
+    )
     summary.update(
         {
             "scale": args.scale,
@@ -524,7 +584,8 @@ def main():
         out,
         rows,
         slopes,
-        sorted(cfg["te"]),
+        sorted(cfg["te_2a_sizes"]),
+        sorted(cfg["te_2b_sizes"]),
         sorted(cfg["clifford_sizes"]),
         sorted(cfg["pe"]),
     )

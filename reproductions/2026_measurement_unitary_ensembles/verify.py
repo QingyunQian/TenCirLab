@@ -325,15 +325,26 @@ def verify_outputs(out):
         emp[k] = trace_distance(moment / sum(pole_counts), h_ref)
     assert emp[3] < 0.02 and abs(emp[4] - 0.1) < 1e-3
 
+    is_paper = (20, 0.3, "te_h") in saved
+    fig2b_sizes = set(range(12, 21)) if is_paper else {12, 14}
+    expected_fig2b = [row for row in fig2b if int(row["n"]) in fig2b_sizes]
+    assert len(expected_fig2b) == (36 if is_paper else 8)
     size_diffs = []
-    for row in fig2b:
+    for row in expected_fig2b:
         n, r = int(row["n"]), float(row["r"])
         obs = "te_i" if r < 0.168 else "te_h"
-        if (n, r, obs) in saved:
-            size_diffs.append(abs(saved[n, r, obs] - float(row["figure2b"])))
-    assert size_diffs and float(np.mean(size_diffs)) < 0.03
+        assert (n, r, obs) in saved, f"Missing Fig. 2(b) coordinate {(n, r, obs)}"
+        size_diffs.append(abs(saved[n, r, obs] - float(row["figure2b"])))
+    assert float(np.mean(size_diffs)) < 0.03
     slopes = summary["te_size_slopes"]
-    assert len(slopes) == 4 and all(s["slope"] > 0 for s in slopes)
+    slope_sizes = list(range(12, 21)) if is_paper else [8, 10, 12, 14]
+    assert len(slopes) == 4 and all(
+        s["slope"] > 0
+        and s["sizes"] == slope_sizes
+        and s["slope_se"] >= 0
+        and s["slope_low95"] <= s["slope"] <= s["slope_high95"]
+        for s in slopes
+    )
     print(
         f"Outputs verified: rc={fit['rc']:.5f}, nu={fit['nu']:.3f}, "
         f"MAEs(te_h={maes['te_h']:.4f}, te_i={maes['te_i']:.4f}, "

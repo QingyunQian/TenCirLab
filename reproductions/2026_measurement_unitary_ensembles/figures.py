@@ -220,7 +220,7 @@ def te_size_panel(ax, rows, sizes, slopes):
     ax.set_yscale("log")
     ax.set(
         xlim=(sizes[0] - 0.6, sizes[-1] + 0.6),
-        xticks=sizes,
+        xticks=sizes if len(sizes) <= 6 else [n for n in sizes if n % 2 == 0],
         ylim=(min(4.8e-4, bottom * 0.75), max(0.255, 1.08 * top)),
         xlabel=r"$N$",
     )
@@ -233,17 +233,19 @@ def te_size_panel(ax, rows, sizes, slopes):
             handle.set_linewidth(1.1)
 
 
-def figure2(rows, sizes, slopes):
+def figure2(rows, sizes_2a, sizes_2b, slopes):
     fig, (a, b) = plt.subplots(
         1, 2, figsize=(7.15, 2.95), gridspec_kw={"width_ratios": (2.25, 1)}
     )
     fig.subplots_adjust(left=0.13, right=0.98, bottom=0.19, top=0.93, wspace=0.37)
     small = inset_axes(a, (0.565, 0.33, 0.395, 0.38), (-1.25, 2.6), [0, 2])
     small.set_ylim(-0.035, 0.74)
-    for n, shade in zip(sizes, np.linspace(0.37, 0.88, len(sizes))):
+    for n, shade in zip(sizes_2a, np.linspace(0.37, 0.88, len(sizes_2a))):
         for s, palette in (("te_h", "Blues"), ("te_i", "Oranges")):
             x, y, group = series(rows, s, n=n)
-            sparse = len(sizes) > 2 and n == sizes[-1] and len(x) <= len(SIZE_RATES)
+            sparse = (
+                len(sizes_2a) > 2 and n == sizes_2a[-1] and len(x) <= len(SIZE_RATES)
+            )
             color = mpl.colormaps[palette](shade)
             a.vlines(
                 x,
@@ -273,7 +275,7 @@ def figure2(rows, sizes, slopes):
         xlabel=r"$r$",
     )
     label_pair(a, True)
-    te_size_panel(b, rows, sizes, slopes)
+    te_size_panel(b, rows, sizes_2b, slopes)
     panel(a, "a", -0.19, 1.065)
     panel(b, "b", -0.32, 1.065)
     return fig
@@ -404,11 +406,11 @@ def figure4(rows, sizes):
     return fig
 
 
-def plot(out, rows, slopes, te_sizes, clifford_sizes, pe_sizes):
+def plot(out, rows, slopes, te_2a_sizes, te_2b_sizes, clifford_sizes, pe_sizes):
     out = Path(out)
     with mpl.rc_context(STYLE):
         for fig, name in (
-            (figure2(rows, te_sizes, slopes), "figure2.png"),
+            (figure2(rows, te_2a_sizes, te_2b_sizes, slopes), "figure2.png"),
             (figure3(rows, clifford_sizes), "result.png"),
             (figure4(rows, pe_sizes), "figure4.png"),
         ):
