@@ -292,6 +292,14 @@ def compare(data, reference):
             np.testing.assert_allclose(
                 entropy[native, ::2].mean(), np.log(2), atol=0.09, rtol=0
             )
+    late_measured = reference["opposite_t"] >= 2.7
+    measured_density = reference["opposite_density"]
+    np.testing.assert_allclose(
+        reference["opposite_mean"],
+        1 - measured_density[:, late_measured].mean(axis=1),
+        atol=1e-12,
+        rtol=0,
+    )
     tail = data["t"] >= 2.7
     ground = data["opposite_ground"][:, tail].mean(axis=1)
     for name, active, value, source, rms_limit in zip(
@@ -313,14 +321,20 @@ def compare(data, reference):
             f"frozen Pg {inactive.mean():.4f}",
             f"and RMSE versus experiment {rms:.4f}",
         )
-    for i, panel in enumerate("ab"):
-        compare_site_traces(
+    for i, (panel, rms_limit) in enumerate(zip("ab", (0.10, 0.12))):
+        density = data["opposite_density"][i]
+        measured = measured_density[i]
+        np.testing.assert_array_equal(
+            np.flatnonzero(measured[0] > 0.5), np.flatnonzero(density[0] > 0.5)
+        )
+        rms = compare_site_traces(
             f"5({panel})",
             data["t"],
-            data["opposite_density"][i],
+            density,
             reference["opposite_t"],
-            reference["opposite_density"][i],
+            measured,
         )
+        assert rms < rms_limit, f"5({panel}): {rms:.5f} >= {rms_limit}"
     compare_appendix(data, reference)
 
 

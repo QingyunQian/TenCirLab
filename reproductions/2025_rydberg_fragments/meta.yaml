@@ -27,19 +27,26 @@ setup: >-
 description: >-
   Published Figure 8 reproduces the 45- and 24-atom scar traces to 0.00063
   and 0.00043 RMS in site-resolved Z and the 14 scar eigenstate entropies
-  to 2.5e-9 nats RMS against the authors' archived arrays. Under both drives
-  the original scar connects 127 states, compared with 13 under one drive.
+  to 2.5e-9 nats RMS against the authors' archived arrays. Individual
+  entropies in the eight-state zero-energy subspace depend on the
+  eigenbasis. Under both drives the original scar connects 127 states,
+  compared with 13 under one drive.
+  Figure 4(c) shows measured microstate projections on the native grids.
   In Figure 4(d), the active and frozen KRT entropy residuals are 0.00066
   and 0.00577. With the published 1.48 MHz drive, the corresponding QPXPQ
   residuals are 4.3e-5 and 1.1e-5. The QPXPQ magnetization in Figure 4(b)
   differs from the authors' simulation by 0.172 RMS.
-  The even and odd late site populations in Figure 5 agree with the
-  corresponding measurements to 0.0480 and 0.0588 RMS. Under the authors'
-  Fourier procedure, both Figure 2(e) theory peaks occur at the published
-  frequencies. The signed Z4 and Z6 imbalances differ from the archived
-  theory by 0.0627 and 0.1543 RMS. The Z4 peak remains too high and the
-  single-drive magnetization is underdamped. The disorder model assumes
-  ideal preparation. These differences account for the partial overall status.
+  Figure 5 uses the caption's site numbering for both measured panels.
+  The even and odd density traces differ from the measurements by
+  0.08300 and 0.09970 RMS, with late site-mean residuals of 0.04138
+  and 0.06194 RMS. Under the authors' Fourier procedure, both Figure 2(e)
+  theory peaks occur at the published frequencies. The signed Z4 and Z6
+  imbalances differ from the archived theory by 0.0627 and 0.1543 RMS.
+  The Z4 peak remains too high and the single-drive magnetization is
+  underdamped. The inset ends near 0.95 in the simulation and at 0.88
+  and 0.87 in the measurements. The disorder model uses ideal preparation
+  and a hard blockade for Figures 2(e) and 4(b), whose Appendix F theory
+  uses the complete Hilbert space. The overall status is partial.
   Figure 3 connectivity is verified numerically. Figures 1 and 2(a–d)
   and the other appendix figures are outside the selected plot scope.
 paper_scale: >-
@@ -62,6 +69,8 @@ outputs:
   - {target: "Figure 4 · Coupling graph, fragment memory and single-site entropy", path: outputs/figure4.png}
   - {target: "Figure 5 · Equal-energy inputs thermalize in distinct fragments", path: outputs/figure5.png}
   - {target: "Figure 2(e) · Z4 and Z6 scar spectra", path: outputs/figure2.png}
+  - {target: "Figure 4(c) comparison · TCNG microstate projections", path: outputs/figure4_comparison.png}
+  - {target: "Figure 5 comparison · TCNG site dynamics with readout correction", path: outputs/figure5_comparison.png}
   - {target: "Computed observables and scar spectra", path: outputs/observables.npz}
 references:
   - path: reference/zhao_data.npz
@@ -69,5 +78,7 @@ references:
       Selected experimental and simulated arrays from Zhao et al.,
       Zenodo 10.5281/zenodo.14509452 (https://doi.org/10.5281/zenodo.14509452),
       converted from ExptData.zip, Code.zip and Figures.zip. Figure 2(e)
-      follows the Fourier convention of figure2e.m. Figure 8 references
-      use the authors' numerical arrays in Figures/Appendix/AppendixFig8.
+      follows the Fourier convention of figure2e.m. Figure 5 trajectories,
+      late means and SEM use the site numbering shown in figure5_a.m and
+      figure5_c.m. Figure 8 references use the authors' numerical arrays
+      in Figures/Appendix/AppendixFig8.

@@ -212,30 +212,22 @@ def micro_panel(
     colorbar.minorticks_off()
 
 
-def figure4(data, exp):
-    fig = plt.figure(figsize=(8.8, 7.4), layout="constrained")
-    gs = fig.add_gridspec(3, 2, height_ratios=(0.67, 1, 1.32))
-    matrix = fig.add_subplot(gs[:2, 0])
-    matrix_panel(matrix, data)
-    label(matrix, "a")
-    scar, krt = fig.add_subplot(gs[0, 1]), fig.add_subplot(gs[1, 1])
+def microstate_panels(fig, scar, krt, scar_clock, krt_clock, values):
     micro_panel(
         fig,
         scar,
-        data["t"],
-        data["scar_micro"],
+        scar_clock,
+        values["scar_micro"],
         "QPXPQ",
         RABI_SCAR,
         (0.02, 0.25),
         (0.02, 0.08, 0.25),
     )
-    label(scar, "c")
-    visible = data["t_entropy"] * OMEGA_F <= 3.6
     micro_panel(
         fig,
         krt,
-        data["t_entropy"][visible],
-        data["krt_micro"][visible],
+        krt_clock,
+        values["krt_micro"],
         "KRT",
         OMEGA_F,
         (0.001, 1),
@@ -243,7 +235,24 @@ def figure4(data, exp):
         color_label="Probability",
     )
     krt.set_ylabel("Microstate projections")
+    krt.set_xlim(0, min(3.6, krt_clock[-1] * OMEGA_F))
     krt.xaxis.set_major_locator(MaxNLocator(4, integer=True))
+
+
+def figure4(data, exp):
+    fig = plt.figure(figsize=(8.8, 7.4), layout="constrained")
+    gs = fig.add_gridspec(3, 2, height_ratios=(0.67, 1, 1.32))
+    matrix = fig.add_subplot(gs[:2, 0])
+    matrix_panel(matrix, data)
+    label(matrix, "a")
+    scar, krt = fig.add_subplot(gs[0, 1]), fig.add_subplot(gs[1, 1])
+    if exp is None:
+        microstate_panels(fig, scar, krt, data["t"], data["t_entropy"], data)
+    else:
+        # The published panels label the measured rows in reverse storage order.
+        measured = {key: exp[key][:, ::-1] for key in ("scar_micro", "krt_micro")}
+        microstate_panels(fig, scar, krt, exp["scar_t"], exp["krt_t"], measured)
+    label(scar, "c")
     b, entropy = fig.add_subplot(gs[2, 0]), fig.add_subplot(gs[2, 1])
     label(b, "b")
     label(entropy, "d")
@@ -303,26 +312,41 @@ def figure4(data, exp):
     return fig
 
 
+def figure4_comparison(data):
+    fig, (scar, krt) = plt.subplots(2, 1, figsize=(4.8, 4.8), layout="constrained")
+    microstate_panels(fig, scar, krt, data["t"], data["t_entropy"], data)
+    fig.suptitle("TCNG microstate projections")
+    return fig
+
+
+def site_dynamics_panel(fig, axis, clock, density, every=1):
+    view = density_image(axis, clock, density, every=every)
+    axis.set(
+        xlabel=r"Excitation time ($\mu$s)",
+        ylabel="Sites",
+        yticks=np.arange(1, density.shape[1] + 1),
+        xlim=(0, clock[-1]),
+    )
+    density_colorbar(
+        fig,
+        axis,
+        view,
+        ticks=np.linspace(-1, 1, 5),
+        label_text=r"$\langle\hat Z\rangle$",
+    )
+
+
 def figure5(data, exp):
     fig, axes = plt.subplots(2, 2, figsize=(8.8, 5.2), layout="constrained")
     end = data["t"] >= 0.9 * data["t"][-1]
+    sites = np.arange(1, data["opposite_ground"].shape[-1] + 1)
     for i, (left, right) in enumerate(axes):
-        density = data["opposite_density"][i]
-        sites = np.arange(1, density.shape[1] + 1)
-        view = density_image(left, data["t"], density, every=10)
-        left.set(
-            xlabel=r"Excitation time ($\mu$s)",
-            ylabel="Sites",
-            yticks=sites,
-            xlim=(0, data["t"][-1]),
-        )
-        density_colorbar(
-            fig,
-            left,
-            view,
-            ticks=np.linspace(-1, 1, 5),
-            label_text=r"$\langle\hat Z\rangle$",
-        )
+        if exp is None:
+            site_dynamics_panel(fig, left, data["t"], data["opposite_density"][i], 10)
+        else:
+            site_dynamics_panel(
+                fig, left, exp["opposite_t"], exp["opposite_density"][i]
+            )
         name = ("Even", "Odd")[i]
         left.text(
             -0.27,
@@ -379,6 +403,15 @@ def figure5(data, exp):
     return fig
 
 
+def figure5_comparison(data):
+    fig, axes = plt.subplots(1, 2, figsize=(8.8, 2.8), layout="constrained")
+    for axis, name, ground in zip(axes, ("Even", "Odd"), data["opposite_ground"]):
+        site_dynamics_panel(fig, axis, data["t"], 1 - ground, every=10)
+        axis.set_title(name + " subspace")
+    fig.suptitle("TCNG site dynamics with readout correction")
+    return fig
+
+
 def figure8(data):
     fig, axes = plt.subplots(2, 2, figsize=(9.2, 5.2), layout="constrained")
     time = data["appendix_t"]
@@ -423,7 +456,7 @@ def figure8(data):
 
 
 def draw(out, values, *, compare):
-    """Render simulated panels and overlay the relevant published measurements."""
+    """Render the paper panels and, at full scale, the simulation comparisons."""
     if compare:
         with np.load(REFERENCE, allow_pickle=False) as source:
             experiment = dict(source.items())
@@ -439,14 +472,19 @@ def draw(out, values, *, compare):
         }
     ):
         plots = (
-            (2, figure2(values, experiment)),
-            (4, figure4(values, experiment)),
-            (5, figure5(values, experiment)),
-            (8, figure8(values)),
+            ("figure2", figure2(values, experiment)),
+            ("figure4", figure4(values, experiment)),
+            ("figure5", figure5(values, experiment)),
+            ("figure8", figure8(values)),
         )
-        for number, fig in plots:
+        if compare:
+            plots += (
+                ("figure4_comparison", figure4_comparison(values)),
+                ("figure5_comparison", figure5_comparison(values)),
+            )
+        for name, fig in plots:
             fig.savefig(
-                out / f"figure{number}.png",
+                out / f"{name}.png",
                 dpi=180,
                 bbox_inches="tight",
                 pad_inches=0.06,
