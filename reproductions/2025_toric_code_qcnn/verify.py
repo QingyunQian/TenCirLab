@@ -3,9 +3,12 @@
 import argparse
 from pathlib import Path
 
+import jax.numpy as jnp
 import numpy as np
 
+from main import toric_qcnn_readouts  # pylint: disable=no-name-in-module
 from tencirlab.reproduction_io import add_output_argument, output_directory
+from tencirlab.toric_code import toric_syndromes
 
 REFERENCE = Path(__file__).resolve().parent / "reference" / "paper_readings.npz"
 
@@ -21,7 +24,41 @@ def noise_check(data, label):
     return mean.shape[1]
 
 
+def check_pooling():
+    size = 6
+    errors = jnp.eye(2 * size**2, dtype=bool).reshape(-1, size, size, 2)
+    syndromes = toric_syndromes(errors)
+    expected = np.tile([1 - 4 / size**2, 1], (errors.shape[0], 1))
+    for correlated in (False, True):
+        readouts = toric_qcnn_readouts(syndromes, 1, correlated=correlated)
+        np.testing.assert_allclose(readouts, expected, atol=2e-7, rtol=0)
+    for length, width, correlated in ((27, 9, False), (18, 6, True)):
+        ends = jnp.zeros((1, length, width, 2), dtype=bool)
+        ends = ends.at[:, jnp.array([0, length - 1])].set(True)
+        readouts = toric_qcnn_readouts(
+            ends,
+            2,
+            correlated=correlated,
+            open_cylinder=True,
+            x_offset=length // 2,
+            edge_margin=1,
+        )
+        np.testing.assert_array_equal(readouts, np.ones((1, 3)))
+
+
+def critical_rows(data, label):
+    field = data[f"{label}_field"]
+    indices = np.flatnonzero(field == 1)
+    assert indices.size == 2 and indices[1] == indices[0] + 1
+    assert np.count_nonzero(np.diff(field) == 0) == 1 and np.all(np.diff(field) >= 0)
+    e = data[f"{label}_energy"][indices]
+    np.testing.assert_allclose(e[0], e[1], atol=1e-12, rtol=0)
+    return indices
+
+
 def readout_checks(data):
+    for label in ("y_unpaired", "y_paired"):
+        critical_rows(data, label)
     paper_scale = noise_check(data, "pauli_z") == noise_check(data, "pauli_y") == 7
     for prefix in ("z", "y_unpaired", "y_paired"):
         values = data[f"{prefix}_mean"]
@@ -79,17 +116,30 @@ def compare(data, source):
     curvature = np.gradient(np.gradient(data["z_energy"], field), field)
     peak = field[near][np.argmin(curvature[near])]
     print(f"Z-field curvature peak at {peak:.3f}. Steepest slopes {slopes.round(2)}.")
-    contrast = []
-    for label in ("y_unpaired", "y_paired"):
-        field = data[f"{label}_field"]
-        report_residual(data, source, label, "field", mask=abs(field - 1) > 0.01)
-        low = np.argmin(abs(field - 0.9))
-        high = field >= 1.2
-        mean = data[f"{label}_mean"]
-        print(f"{label} depth two at h_Y={field[low]:g}: {mean[low,-1]:.4f}")
-        contrast.append(mean[low, -1] - mean[low, 0])
-        assert np.max(np.abs(mean[high, 1:])) < 0.20
-    assert contrast[0] < 0 and contrast[1] > 0.10
+    unpaired = compare_y(data, source, "y_unpaired")
+    paired = compare_y(data, source, "y_paired")
+    assert unpaired[-1] < unpaired[0] and paired[-1] > paired[0] + 0.10
+
+
+def compare_y(data, source, label):
+    fields = data[f"{label}_field"]
+    mean = data[f"{label}_mean"]
+    critical = critical_rows(data, label)
+    # Compare corresponding curve vertices to keep both h_Y=1 limits.
+    refs = np.stack([source[f"{label}_{i}"] for i in range(mean.shape[1])], axis=1)
+    np.testing.assert_allclose(
+        refs[:, :, 0], np.broadcast_to(fields[:, None], mean.shape), atol=5e-5, rtol=0
+    )
+    diff = mean - refs[:, :, 1]
+    rms = np.sqrt(np.mean(diff**2, axis=0))
+    print(f"{label} RMS by depth: {rms.round(5)}")
+    print(f"{label} h_Y=1 topological and polarized: {mean[critical].round(5)}")
+    print(f"{label} h_Y=1 paper: {refs[critical, :, 1].round(5)}")
+    assert np.max(rms) < 0.05
+    assert np.max(np.abs(diff[critical])) < 0.09
+    assert mean[critical[0], -1] - mean[critical[1], -1] > 0.45
+    assert np.max(np.abs(mean[critical[1] :, 1:])) < 0.15
+    return mean[fields == 0.9][0]
 
 
 def main():
@@ -97,6 +147,7 @@ def main():
     add_output_argument(parser)
     args = parser.parse_args()
     out = output_directory(parser, __file__, args.out)
+    check_pooling()
     with np.load(out / "observables.npz", allow_pickle=False) as data:
         if readout_checks(data):
             with np.load(REFERENCE, allow_pickle=False) as source:

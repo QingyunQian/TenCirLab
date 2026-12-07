@@ -1,4 +1,4 @@
-"""Checks on the toric-code syndrome map, field MPO and pooling gates."""
+"""Checks on toric-code syndrome maps, field MPOs and independent edge noise."""
 
 import jax
 import jax.numpy as jnp
@@ -7,11 +7,11 @@ import tensorcircuit as tc
 from tensorcircuit import tnalg
 
 from tencirlab.toric_code import (
-    toric_cylinder_syndromes,
+    sample_toric_edge_errors,
     toric_syndrome_mpo,
     toric_syndromes,
+    toric_window_syndromes,
 )
-from tencirlab.toric_qcnn import toric_noise_snapshots, toric_qcnn_readouts
 
 
 def test_syndromes_agree_with_circuit_pauli_measurements():
@@ -75,32 +75,56 @@ def test_mpo_coefficients_on_product_states():
             )
 
 
-def test_both_pooling_schemes_correct_all_single_errors():
-    size = 6
-    errors = jnp.eye(2 * size**2, dtype=bool).reshape(-1, size, size, 2)
-    syndromes = toric_syndromes(errors)
-    expected = np.tile([1 - 4 / size**2, 1], (errors.shape[0], 1))
-    for correlated in (False, True):
-        readouts = toric_qcnn_readouts(syndromes, 1, correlated=correlated)
-        np.testing.assert_allclose(readouts, expected, atol=2e-7, rtol=0)
+def test_window_syndrome_transpose_is_column_reflection():
+    length = width = 3
+    sites = 2 * length * width
+    errors = jnp.eye(sites, dtype=bool).reshape(sites, length, width, 2)
+    incidence = np.asarray(toric_window_syndromes(errors)[..., ::-1])
+    incidence = incidence.reshape(sites, sites).T
+    reverse = np.arange(sites).reshape(length, width, 2)[::-1].ravel()
+    np.testing.assert_array_equal(incidence.T, incidence[np.ix_(reverse, reverse)])
 
 
-def test_infinite_y_field_readout_in_bulk_cylinder():
-    for length, width, correlated in ((18, 9, False), (12, 6, True)):
-        errors = jax.random.bernoulli(
-            jax.random.key(74), 0.5, (512, length - 1, width, 2)
-        )
-        bits = toric_cylinder_syndromes(errors)
-        values = toric_qcnn_readouts(bits, 2, correlated=correlated, open_cylinder=True)
-        np.testing.assert_allclose(
-            np.asarray(values).mean(axis=0), 0, atol=0.15, rtol=0
-        )
+def dense_mpo(mpo):
+    cores = tnalg.to_tn_mpo(mpo).tensors
+    rows = np.asarray(cores[0][0])
+    for core in cores[1:]:
+        rows = np.moveaxis(np.tensordot(rows, core, axes=([0], [0])), -3, 0)
+    axes = tuple(range(0, rows.ndim - 1, 2)) + tuple(range(1, rows.ndim - 1, 2))
+    size = 1 << len(cores)
+    return rows[0].transpose(axes).reshape(size, size)
+
+
+def test_window_mpo_has_exact_y_field_duality():
+    length = width = 2
+    sites = 2 * length * width
+    size = 1 << sites
+    place = 1 << np.arange(sites - 1, -1, -1)
+    keys = (np.arange(size)[:, None] & place) != 0
+    checks = toric_window_syndromes(keys.reshape(size, length, width, 2))
+    # The Hadamards act after mapping to (vertex, plaquette) and reflecting x.
+    perm = np.asarray(checks[:, ::-1, :, ::-1]).reshape(size, sites) @ place
+    np.testing.assert_array_equal(np.sort(perm), np.arange(size))
+    hadamard = np.array([[1.0, 1.0], [1.0, -1.0]]) / np.sqrt(2.0)
+    transform = np.ones((1, 1))
+    for _ in range(sites):
+        transform = np.kron(transform, hadamard)
+    transform = transform[:, perm]
+    h = 0.73
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        _, build = toric_syndrome_mpo(length, width, y_field=True, self_dual=True)
+        lhs = transform @ dense_mpo(build(jnp.array([-1.0, -h]))) @ transform.T
+        rhs = h * dense_mpo(build(jnp.array([-1.0, -1.0 / h])))
+    np.testing.assert_allclose(lhs, rhs, atol=2e-12, rtol=0)
 
 
 def test_sparse_noise_sampler_preserves_the_unpooled_bernoulli_mean():
     # This seed includes a zero float32 uniform draw in the first block.
-    rate = 0.0665
-    values = toric_noise_snapshots(
-        jax.random.key(189), jnp.float32(rate), 243, 0, 1, correlated=False
+    rate = jnp.float32(0.0665)
+    draw = jax.jit(
+        lambda key: toric_syndromes(sample_toric_edge_errors(key, rate, 243))
     )
-    np.testing.assert_allclose(values[0, 0], (1 - 2 * rate) ** 4, atol=0.012)
+    bits = draw(jax.random.key(189))
+    np.testing.assert_allclose(
+        1 - 2 * bits[..., 0].mean(), (1 - 2 * rate) ** 4, atol=0.012
+    )

@@ -23,11 +23,11 @@ from figures import draw
 from tencirlab.mps_sampling import sample_mps
 from tencirlab.reproduction_io import add_output_argument, output_directory
 from tencirlab.toric_code import (
-    toric_cylinder_syndromes,
+    sample_toric_edge_errors,
     toric_syndrome_mpo,
     toric_syndromes,
+    toric_window_syndromes,
 )
-from tencirlab.toric_qcnn import toric_noise_snapshots, toric_qcnn_readouts
 
 Z_THRESHOLD = 0.0228
 Y_THRESHOLD = 0.0348
@@ -44,10 +44,10 @@ class Lattice(NamedTuple):
 SCALES = {
     "test": {
         "z_cylinder": Lattice(6, 3, 2),
-        "y_unpaired": Lattice(6, 3, 2),
-        "y_paired": Lattice(4, 2, 2),
+        "y_unpaired": Lattice(9, 3, 2),
+        "y_paired": Lattice(6, 2, 2),
         "z_fields": (0.20, 0.45),
-        "y_fields": (0.6, 1.4),
+        "y_fields": (0.6, 1.0, 1.4),
         "field_depth": 1,
         "sweeps": 2,
         "krylov_dim": 4,
@@ -57,8 +57,8 @@ SCALES = {
     },
     "default": {
         "z_cylinder": Lattice(18, 9, 48),
-        "y_unpaired": Lattice(18, 9, 32),
-        "y_paired": Lattice(12, 6, 32),
+        "y_unpaired": Lattice(27, 9, 32),
+        "y_paired": Lattice(18, 6, 32),
         "z_fields": (
             0.10,
             0.15,
@@ -82,22 +82,7 @@ SCALES = {
             0.90,
             1.00,
         ),
-        "y_fields": (
-            0.10,
-            0.20,
-            0.40,
-            0.60,
-            0.80,
-            0.90,
-            0.95,
-            1.00,
-            1.05,
-            1.10,
-            1.15,
-            1.20,
-            1.30,
-            1.50,
-        ),
+        "y_fields": tuple(np.arange(1, 16) / 10),
         "field_depth": 2,
         "sweeps": 5,
         "krylov_dim": 10,
@@ -106,6 +91,116 @@ SCALES = {
         "noise_samples": 96,
     },
 }
+
+
+NEIGHBORS = tuple((x, y) for x in (-1, 0, 1) for y in (-1, 0, 1) if (x, y) != (0, 0))
+RING_PAIRS = tuple(
+    pair
+    for side in (-1, 1)
+    for start in (-1, 0)
+    for pair in (
+        ((side, start), (side, start + 1)),
+        ((start, side), (start + 1, side)),
+    )
+)
+
+
+def _sample_grid(values, stride, dx, dy):
+    length, width = values.shape[-2:]
+    x = (jnp.arange(0, length, stride, dtype=jnp.int32) + dx) % length
+    y = (jnp.arange(0, width, stride, dtype=jnp.int32) + dy) % width
+    return values[..., x[:, None], y[None, :]]
+
+
+def pool_toric_syndrome(syndrome: jax.Array) -> jax.Array:
+    """
+    Apply one uncorrelated pooling layer to either stabilizer sublattice.
+
+    The two spatial axes are periodic. A retained target at each third row
+    and column is flipped by the eight CNOT controls in Supplemental
+    Fig. 10(a). The Toffoli pairs between two CNOT controls
+    appear twice and cancel. The remaining pairs cross the 3 by 3 cell.
+    """
+    target = _sample_grid(syndrome, 3, 0, 0)
+    for dx, dy in NEIGHBORS:
+        control = _sample_grid(syndrome, 3, dx, dy)
+        other = jnp.zeros_like(control)
+        for ex, ey in NEIGHBORS:
+            if max(abs(dx + ex), abs(dy + ey)) == 2:
+                other ^= _sample_grid(syndrome, 3, dx + ex, dy + ey)
+        target ^= control & ~other
+    return target
+
+
+def pool_correlated_toric_syndromes(syndromes: jax.Array) -> jax.Array:
+    """
+    Apply the first, correlated pooling layer to plaquette and vertex bits.
+
+    The two spatial axes are periodic. The offset between the sublattices
+    arranges a single Y error into a diamond. Each target takes the parity of
+    its 2 by 2 cell and the eight nearest pairs around the opposite color.
+    """
+    plaquettes = jnp.roll(syndromes[..., 0], 1, axis=-2)
+    vertices = syndromes[..., 1]
+    targets = []
+    for own, other, dx, dy in (
+        (plaquettes, vertices, 1, -1),
+        (vertices, plaquettes, -1, 1),
+    ):
+        target = _sample_grid(own, 2, 0, 0)
+        for x, y in ((dx, 0), (0, dy), (dx, dy)):
+            target ^= _sample_grid(own, 2, x, y)
+        for left, right in RING_PAIRS:
+            target ^= _sample_grid(other, 2, *left) & _sample_grid(other, 2, *right)
+        targets.append(target)
+    return jnp.stack(targets, axis=-1)
+
+
+def toric_qcnn_readouts(
+    syndromes: jax.Array,
+    depth: int,
+    *,
+    correlated: bool = False,
+    open_cylinder: bool = False,
+    x_offset: int = 0,
+    edge_margin: int = 0,
+) -> jax.Array:
+    """
+    Return the mean sign per snapshot and layer, including layer zero.
+
+    The final axes of the input are the cylinder length, circumference, and
+    stabilizer type. For a cylinder, retain only targets whose light cones
+    stay at least edge_margin columns from the open ends. x_offset fixes the
+    first pooling target in the original grid. A torus uses all outputs.
+    """
+    length = syndromes.shape[-3]
+    if x_offset:
+        syndromes = jnp.roll(syndromes, -x_offset, axis=-3)
+    values = jnp.moveaxis(syndromes, -1, -3)
+    left, right, stride = 0, 0, 1
+    readouts = []
+    for layer in range(depth + 1):
+        if layer == 1 and correlated:
+            values = jnp.moveaxis(pool_correlated_toric_syndromes(syndromes), -1, -3)
+            left, right, stride = 2, 1, 2
+        elif layer:
+            values = pool_toric_syndrome(values)
+            left += 2 * stride
+            right += 2 * stride
+            stride *= 3
+        if open_cylinder:
+            columns = [
+                i
+                for i in range(values.shape[-2])
+                if left + edge_margin
+                <= (x_offset + i * stride) % length
+                < length - edge_margin - right
+            ]
+            bulk = jnp.take(values, jnp.asarray(columns, dtype=jnp.int32), axis=-2)
+        else:
+            bulk = values
+        readouts.append(1 - 2 * jnp.mean(bulk, axis=(-3, -2, -1)))
+    return jnp.stack(readouts, axis=-1)
 
 
 def summarize(samples):
@@ -119,9 +214,13 @@ def summarize(samples):
     static_argnames=("length", "depth", "shots", "correlated"),
 )
 def noise_readouts(key, rate, length, depth, shots, correlated):
-    return summarize(
-        toric_noise_snapshots(key, rate, length, depth, shots, correlated=correlated)
-    )
+    def shot(seed):
+        syndromes = toric_syndromes(sample_toric_edge_errors(seed, rate, length))
+        if not correlated:
+            syndromes = syndromes[..., :1]
+        return toric_qcnn_readouts(syndromes, depth, correlated=correlated)
+
+    return summarize(jax.lax.map(shot, jax.random.split(key, shots)))
 
 
 def noise_grid(published_threshold, depth):
@@ -161,27 +260,41 @@ def noise_sweep(depth, shots, *, correlated):
 
 
 @partial(jax.jit, static_argnames=("lattice", "depth", "y_field", "correlated"))
-def phase_readouts(bits, key, lattice, depth, y_field, correlated):
+def phase_readouts(bits, key, lattice, depth, y_field, correlated, polarized):
     length, width, _ = lattice
     shots = bits.shape[0]
     if y_field:
-        edges = bits.reshape(shots, length - 1, width, 2)
-        noise = jax.random.bernoulli(key, 0.03, (shots, length, width, 2))
-        syndromes = toric_cylinder_syndromes(edges) ^ toric_syndromes(noise)
+        edges = bits.reshape(shots, length, width, 2)
+        # The dual branch's X readout gives the checks under reflection.
+        syndromes = jax.lax.cond(
+            polarized, lambda b: b[:, ::-1, :, ::-1], toric_window_syndromes, edges
+        )
+        noise = jax.random.bernoulli(key, 0.03, edges.shape)
+        syndromes ^= toric_window_syndromes(noise)
     else:
         syndromes = bits.reshape(shots, length, width, 1)
     return summarize(
-        toric_qcnn_readouts(syndromes, depth, correlated=correlated, open_cylinder=True)
+        toric_qcnn_readouts(
+            syndromes,
+            depth,
+            correlated=correlated,
+            open_cylinder=True,
+            x_offset=length // 2 if y_field else 0,
+            edge_margin=int(y_field),
+        )
     )
 
 
-def phase_schedules(fields, y_field):
-    if y_field:
-        return (
-            (np.flatnonzero(fields <= 1.15), False),
-            (np.flatnonzero(fields >= 0.90)[::-1], True),
-        )
-    return ((np.arange(fields.size), False),)
+def boundary_bias(z_bits, x_bits, lattice):
+    """Estimate the critical-field bias from deleting the two end field rows."""
+    length, width, _ = lattice
+    z_bits = z_bits.reshape(-1, length, width, 2)
+    x_bits = x_bits.reshape(-1, length, width, 2)
+    dual = toric_window_syndromes(z_bits)[:, ::-1, :, ::-1]
+    delta_x = 2 * (x_bits.mean(axis=0) - dual.mean(axis=0))
+    cut = delta_x[-1, :, 0].sum() + delta_x[0, :, 1].sum()
+    remaining = delta_x.sum() - cut
+    return jnp.stack((cut / (2 * length * width), cut / remaining))
 
 
 def phase_sweep(
@@ -196,7 +309,9 @@ def phase_sweep(
     correlated=False,
 ):
     length, width, chi = lattice
-    mpo_spec, builder = toric_syndrome_mpo(length, width, y_field=y_field)
+    mpo_spec, builder = toric_syndrome_mpo(
+        length, width, y_field=y_field, self_dual=y_field
+    )
     spec = tnalg.MPSSpec.dense(mpo_spec.physical_dims, chi=chi)
     mps_size = sum(
         left * physical * right
@@ -208,47 +323,69 @@ def phase_sweep(
     sweep = jax.jit(
         tnalg.make_dmrg_sweep(spec, mpo_spec, tnalg.DMRGOptions(krylov_dim=krylov_dim))
     )
-    fields = np.array(fields)
-    n_checks = (2 if y_field else 1) * length * width
-    energies = np.full(fields.size, np.inf)
+    key = jax.random.key(240704115)
+    fields = np.asarray(fields)
+    if y_field:
+        critical = np.searchsorted(fields, 1.0)
+        fields = np.insert(fields, critical, 1.0)
+        polarized = np.arange(fields.size) > critical
+        tensor = jnp.array([1.0, 0.0]).reshape(1, 2, 1)
+        state, _ = tnalg.as_mps((tensor,) * spec.nsites, spec=spec)
+    else:
+        polarized = np.zeros(fields.size, dtype=bool)
+        state, _ = tnalg.random_mps(key, spec=spec, dtype=jnp.float64)
+    couplings = np.where(polarized, 1 / fields, fields)
+    energies = np.empty(fields.size)
     histories = np.full((2, fields.size, sweeps), np.nan)
     values = np.empty((2, fields.size, depth + 1))
-    key = jax.random.key(240704115)
-    for branch, (indices, polarized) in enumerate(phase_schedules(fields, y_field)):
-        if y_field:
-            vector = jnp.ones(2) / jnp.sqrt(2) if polarized else jnp.array([1.0, 0.0])
-            tensor = vector.reshape(1, 2, 1)
-            state, _ = tnalg.as_mps((tensor,) * spec.nsites, spec=spec)
-        else:
-            state, _ = tnalg.random_mps(key, spec=spec, dtype=jnp.float64)
-        for i in indices:
-            start = perf_counter()
-            h = fields[i]
-            mpo = build(jnp.array([-1.0, -h]))
-            for step in range(sweeps):
-                state, energy = sweep(state, mpo)
-                density = float(energy) / n_checks
-                histories[branch, i, step] = density
-                if step and abs(density - histories[branch, i, step - 1]) < 2e-7:
-                    break
-            if density < energies[i]:
-                energies[i] = density
-                shot_key, noise_key = jax.random.split(jax.random.fold_in(key, int(i)))
-                circuit = tnalg.to_mpscircuit(state, max_elements=mps_size)
-                tensors = tuple(circuit.get_tensors())
-                bits = sample_mps(tensors, shot_key, shots, block_size=64).astype(bool)
-                values[:, i] = np.asarray(
-                    phase_readouts(bits, noise_key, lattice, depth, y_field, correlated)
+    hadamard = jnp.array([[1.0, 1.0], [1.0, -1.0]]) / jnp.sqrt(2.0)
+    critical_bits = []
+    label = "y-correlated" if correlated else ("y-uncorrelated" if y_field else "z")
+    for h in np.unique(couplings):
+        start = perf_counter()
+        mpo = build(jnp.array([-1.0, -h]))
+        history = np.full(sweeps, np.nan)
+        for step in range(sweeps):
+            state, energy = sweep(state, mpo)
+            density = float(energy) / spec.nsites
+            history[step] = density
+            if step and abs(history[step] - history[step - 1]) < 2e-7:
+                break
+        circuit = tnalg.to_mpscircuit(state, max_elements=mps_size)
+        tensors = tuple(circuit.get_tensors())
+        for i in np.flatnonzero(couplings == h):
+            multiplier = fields[i] if polarized[i] else 1
+            energies[i] = multiplier * density
+            histories[int(polarized[i]), i] = multiplier * history
+            basis = tensors
+            if polarized[i]:
+                basis = tuple(jnp.einsum("qp,lpr->lqr", hadamard, t) for t in tensors)
+            shot_key, noise_key = jax.random.split(jax.random.fold_in(key, int(i)))
+            bits = sample_mps(basis, shot_key, shots, block_size=64).astype(bool)
+            values[:, i] = np.asarray(
+                phase_readouts(
+                    bits, noise_key, lattice, depth, y_field, correlated, polarized[i]
                 )
-            label = (
-                "y-correlated" if correlated else ("y-uncorrelated" if y_field else "z")
             )
+            if y_field and h == 1:
+                critical_bits.append(bits)
             print(
-                f"{label} h={h:.3f} seed={branch} e={density:.9f} "
+                f"{label} h={fields[i]:.3f} e={energies[i]:.9f} "
                 f"sweeps={step+1} time={perf_counter()-start:.2f} s",
                 flush=True,
             )
-    return fields, values[0], values[1], energies, histories
+    data = {
+        "field": fields,
+        "mean": values[0],
+        "error": values[1],
+        "energy": energies,
+        "sweeps": histories,
+    }
+    if y_field:
+        data["boundary_bias"] = np.asarray(
+            boundary_bias(critical_bits[0], critical_bits[1], lattice)
+        )
+    return data
 
 
 def phase_data(config, prefix):
@@ -264,8 +401,7 @@ def phase_data(config, prefix):
         y_field=prefix != "z",
         correlated=prefix == "y_paired",
     )
-    names = ("field", "mean", "error", "energy", "sweeps")
-    return {f"{prefix}_{name}": value for name, value in zip(names, result)}
+    return {f"{prefix}_{name}": value for name, value in result.items()}
 
 
 def noise_data(config, prefix):

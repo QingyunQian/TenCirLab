@@ -3,21 +3,22 @@ arxiv_id: "2407.04114"
 url: "https://doi.org/10.1103/vpyw-nszk"
 year: 2025
 authors: ["Leon C. Sander", "Nathan A. McMahon", "Petr Zapletal", "Michael J. Hartmann"]
-tags: [quantum-machine-learning, quantum-error-correction, many-body-physics, matrix-product-state]
+tags: [quantum-machine-learning, quantum-error-correction, classification, matrix-product-state]
 features: [mps-circuit, sampling, jit]
-components: [tencirlab.mps_sampling, tencirlab.reproduction_io, tencirlab.toric_code, tencirlab.toric_qcnn]
+components: [tencirlab.mps_sampling, tencirlab.reproduction_io, tencirlab.toric_code]
 contributors: ["QingyunQian"]
 status: partial
 scales:
-  test: {device: cpu, runtime: "1 min 34 s on four CPU cores", memory: "871 MiB peak RSS"}
-  default: {device: cpu, runtime: "49 min 55 s across four-core stages", memory: "2.00 GiB maximum stage RSS"}
+  test: {device: cpu, runtime: "3 min 03 s on four CPU cores", memory: "1,012 MiB peak RSS"}
+  default: {device: cpu, runtime: "89 min 24 s across four-core stages", memory: "2.67 GiB maximum stage RSS"}
 card_title: "Toric-code QCNN phase recognition and noise thresholds"
 summary: "Pooling sharpens phase recognition in a magnetic field and raises the Pauli-Y threshold when it uses both stabilizer sublattices."
 setup: >-
   Use native TensorCircuit-NG DMRG on a syndrome cylinder for the Z field
-  and in the Pauli-Y error basis on cylinders for the Y field. Sample each
-  ground-state MPS in the computational basis. Apply the published Boolean
-  pooling gates to the stabilizer syndromes. Simulate the noise-only plots by
+  and in the Pauli-Y error basis on finite cylinders with self-dual ends.
+  Use the Z readout of the native MPS on the topological branch and the
+  dual X readout for the polarized branch. Apply the published Boolean
+  pooling gates to stabilizer syndromes whose causal cones stay in the bulk. Simulate the noise-only plots by
   drawing independent edge errors and applying the same pooling layers.
 description: >-
   The finite-depth crossing estimates are about 2.26% for Pauli-Z noise
@@ -27,31 +28,32 @@ description: >-
   The finite Z-field cylinder has a ground-state energy-curvature maximum
   at h_Z = 0.345, compared with the paper's 0.34. Pooling steepens the
   crossover, with a residual difference in the near-critical inset.
-  At h_Y = 0.90 the depth-two readout rises from 0.6335 with uncorrelated
-  pooling to 0.8810 with correlated pooling. These finite windows
-  include boundary-adjacent checks. Both finite-cylinder curves jump
-  between h_Y = 1.10 and 1.15. The paper plots both degenerate
-  branches at h_Y = 1.0. Each finite-cylinder field point shows the
-  branch with the lowest variational energy.
-  The reduced field scales and deviations account for the partial status.
+  The self-dual Y-field cylinders reproduce the two phase readouts at
+  h_Y = 1. The depth-two values on the topological and polarized branches
+  are 0.4965 and -0.0085 for uncorrelated pooling and 0.7920 and -0.0020
+  for correlated pooling. Depth-two RMS errors including both branches
+  are 0.0289 and 0.0147. The topological depth-two point in Figure 5(a)
+  differs by 0.0615. The reduced field-state scale and the Figure 3
+  inset residual account for the partial status.
 paper_scale: >-
   Figure 4 uses the paper's 2,187 × 2,187 torus with 9,565,938 physical
   edges and six pooling layers. Supplemental Figure 9 uses a 1,458 × 1,458
   torus and six layers. Each noise point averages 96 independent snapshots.
   Magnetic-field points use 2,000 shots. The Z-field cylinder is 18 × 9
-  at chi = 48. The Y-field cylinders are 18 × 9 and 12 × 6 at chi = 32.
+  at chi = 48. The Y-field cylinders are 27 × 9 and 18 × 6 at chi = 32.
   The paper samples windows up to 27 × 9 from infinite-cylinder iDMRG
   at chi = 1,000–1,500. On four CPU cores, warm Z-field sweeps at
   h_Z = 0.34 took about 3–4 s at chi = 32 and 10–13 s at chi = 64.
   Cubic scaling in chi and linear scaling in cylinder length gives a crude
   estimate of 32–39 CPU wall-clock hours per sweep at 27 × 9 and chi = 1,250.
   The observed 75-sweep Z-field schedule would take roughly 2,400–3,000
-  four-core CPU hours at that size. The dense MPS and two environments
-  padded to the maximum bond sizes at the paper's sample windows would
-  occupy about 68 GiB for the Z field and 153 GiB and 70 GiB for the two
-  Y-field runs, before local eigensolver workspace. These projections
+  four-core CPU hours at that size. The real float64 MPS and two
+  padded environments at the paper's sample windows would occupy about
+  63 GiB for the Z field and 156 GiB and 69 GiB for the two Y-field runs,
+  before local eigensolver workspace. These projections
   describe the finite solver. The paper's magnetic-field calculation uses
-  infinite-cylinder iDMRG.
+  infinite-cylinder iDMRG. The reusable iDMRG gap is tracked in
+  https://github.com/tensorcircuit/TenCirLab/issues/79.
 outputs:
   - {target: "Figure 3 · Z-field phase recognition by pooling depth", path: outputs/figure3.png}
   - {target: "Figure 4 · Threshold under incoherent Pauli-Z errors", path: outputs/figure4.png}
