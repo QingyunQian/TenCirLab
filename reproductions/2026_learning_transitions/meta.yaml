@@ -53,4 +53,4 @@ references:
       sweep_pd_horizontal.jld2 (beta=0) in LearningTransitions.zip,
       Pütz et al., Zenodo v1,
       https://doi.org/10.5281/zenodo.15227834 (CC BY 4.0).
-contributors: ["tensorcircuit-bot"]
+contributors: ["QingyunQian"]
