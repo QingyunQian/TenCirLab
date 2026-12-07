@@ -1,4 +1,4 @@
-"""Compare sector-batched Rényi entropies with dense Schmidt singular values."""
+"""Check sector-batched entropies against dense and analytic bipartitions."""
 
 import numpy as np
 import tensorcircuit as tc
@@ -26,3 +26,15 @@ def test_sector_columns_and_cuts():
     with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
         values = sector_renyi_entropies(vectors, basis, 4, cuts, order=3, batch_size=2)
     np.testing.assert_allclose(values, expected, atol=2e-12, rtol=0)
+
+
+def test_von_neumann_entropy_with_alternating_cut():
+    basis = np.array([0b101, 0b010, 0b000])
+    probabilities = np.array([0.25, 0.75])
+    vectors = np.array([[1j * np.sqrt(probabilities[1]), 0], [0, 1], [0.5, 0]])
+    entropy = -np.dot(probabilities, np.log(probabilities))
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        values = sector_renyi_entropies(
+            vectors, basis, 3, [(0, 2), (0, 1)], order=1, batch_size=None
+        )
+    np.testing.assert_allclose(values, [[0, 0], [entropy, 0]], atol=2e-10, rtol=0)

@@ -9,6 +9,7 @@ in published Figures 2(e), 4, 5 and 8 using TensorCircuit-NG and TenCirLab.
 """
 
 import argparse
+from functools import partial
 from time import perf_counter
 from typing import NamedTuple
 
@@ -22,14 +23,15 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
 from figures import draw
+from tencirlab.entanglement import sector_renyi_entropies
 from tencirlab.reproduction_io import add_output_argument, output_directory
 from tencirlab.rydberg import (
     basis_occupations,
     blockaded_basis,
     evolve_rydberg,
     facilitated_flip_weights,
+    forward_scattering_levels,
     mean_rydberg_populations,
-    projected_scar_eigensystem,
     single_site_observables,
     sinusoidal_detuning,
     sinusoidal_detuning_integral,
@@ -388,17 +390,30 @@ def scar_chain(sites, clock):
     return density, float(error)
 
 
+@partial(jax.jit, static_argnames=("sites",))
 def scar_eigensystem(sites):
+    """Select the largest overlap per forward-scattering energy window in Fig. 8(c)."""
     states, occupation, flips, seed = scar_basis(sites, first_hole=1)
-    partition = tuple(range(0, occupation.shape[1], 2))
-    energy, weight, entropy, tower = projected_scar_eigensystem(
-        states, occupation, flips, seed, partition
+    interior = occupation.shape[1]
+    rows = jnp.arange(states.size)[:, None]
+    hamiltonian = (
+        jnp.zeros((states.size, states.size)).at[rows, flips].set(1, mode="drop")
+    )
+    energy, vectors = jnp.linalg.eigh(hamiltonian)
+    weight = jnp.abs(vectors[seed]) ** 2
+    levels = forward_scattering_levels(hamiltonian, states, seed, interior)
+    window = jnp.searchsorted((levels[1:] + levels[:-1]) / 2, energy)
+    matching = window[:, None] == jnp.arange(levels.size)
+    tower = jnp.argmax(jnp.where(matching, weight[:, None], -1), axis=0)
+    partition = tuple(range(0, interior, 2))
+    entropy = sector_renyi_entropies(
+        vectors, states, interior, (partition,), order=1, batch_size=None
     )
     return {
-        "scar_energy": np.asarray(energy),
-        "scar_weight": np.asarray(weight),
-        "scar_alternating_entropy": np.asarray(entropy),
-        "scar_tower": np.asarray(tower),
+        "scar_energy": energy,
+        "scar_weight": weight,
+        "scar_alternating_entropy": entropy[0],
+        "scar_tower": tower,
     }
 
 
@@ -412,7 +427,7 @@ def appendix_scars(large_chain, mixed_left, mixed_right, spectral_chain, periods
         "appendix_large": large,
         "appendix_mixed": np.hstack((left, np.zeros((clock.size, 2)), right)),
         "appendix_norm_error": np.array([large_error, left_error, right_error]),
-        **scar_eigensystem(spectral_chain),
+        **jax.device_get(scar_eigensystem(spectral_chain)),
     }
 
 
@@ -457,6 +472,7 @@ def main():
     add_output_argument(parser)
     args = parser.parse_args()
     out = output_directory(parser, __file__, args.out, scale=args.scale)
+    jax.config.update("jax_enable_x64", True)
     tc.set_backend("jax")
     tc.set_dtype("complex128")
     out.mkdir(parents=True, exist_ok=True)

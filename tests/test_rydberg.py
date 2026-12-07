@@ -1,4 +1,4 @@
-"""Checks against an independent dense driven model and exact entropies."""
+"""Check geometry, dynamics and observables against known Rydberg results."""
 
 import jax.numpy as jnp
 import numpy as np
@@ -9,14 +9,43 @@ from tencirlab.rydberg import (
     basis_occupations,
     blockaded_basis,
     evolve_rydberg,
-    projected_eigenstate_entropies,
+    facilitated_flip_weights,
+    forward_scattering_levels,
+    mean_rydberg_populations,
     single_site_observables,
     sinusoidal_detuning,
     sinusoidal_detuning_integral,
     site_populations,
     spin_flip_indices,
     split_rydberg,
+    van_der_waals,
 )
+
+
+def test_van_der_waals_for_batched_chains():
+    positions = np.array([[0, 2, 6], [0, 4, 12]], dtype=np.float32)
+    expected = 3 * np.array(
+        [[0, 1, 1 / 3**6], [1, 0, 1 / 2**6], [1 / 3**6, 1 / 2**6, 0]]
+    )
+    actual = van_der_waals(positions, reference_distance=2, reference_coupling=3)
+    np.testing.assert_allclose(actual, [expected, expected / 64], atol=0, rtol=1e-6)
+
+
+def test_facilitation_and_blockade():
+    occupation = np.array(
+        [
+            [0, 0, 0, 0, 0],
+            [1, 0, 0, 0, 0],
+            [1, 0, 0, 0, 1],
+            [1, 0, 1, 0, 1],
+            [0, 1, 0, 0, 0],
+        ],
+        dtype=bool,
+    )
+    amplitudes = np.array([0.5, 2 + 1j, 3 - 2j])
+    weights = facilitated_flip_weights(occupation, amplitudes)
+    np.testing.assert_allclose(weights[:, 2], [0.5, 2 + 1j, 3 - 2j, 3 + 2j, 0])
+    np.testing.assert_allclose(weights[3, 0], 2 - 1j)
 
 
 def test_projected_driven_evolution():
@@ -61,6 +90,29 @@ def test_projected_driven_evolution():
     np.testing.assert_allclose(actual, expected, atol=7e-6, rtol=7e-6)
 
 
+def test_mean_rydberg_populations_for_two_detunings():
+    clock = np.linspace(0, 2, 9)
+    rabi, detuning = 1.3, 0.4
+    shift = np.array([[0.1], [-1.2]])
+    frequency = np.sqrt(rabi**2 + (detuning + shift[:, 0]) ** 2)
+    probability = (rabi / frequency[:, None]) ** 2 * np.sin(
+        frequency[:, None] * clock / 2
+    ) ** 2
+
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        actual = mean_rydberg_populations(
+            jnp.array([1, 0], dtype=jnp.complex128),
+            clock,
+            basis_occupations(blockaded_basis(1), 1),
+            jnp.zeros((2, 1, 1)),
+            shift,
+            rabi,
+            sinusoidal_detuning,
+            jnp.array([detuning, 0, 0]),
+        )
+    np.testing.assert_allclose(actual, probability.mean(axis=0)[:, None], atol=2e-8)
+
+
 def test_single_site_entropy_of_bell_and_product_states():
     trajectory = jnp.array([[1, 0, 0, 1], [1, 1j, 0, 0]]) / jnp.sqrt(2)
     occupation, flips = spin_flip_indices(jnp.arange(4, dtype=jnp.int32), 2)
@@ -70,9 +122,6 @@ def test_single_site_entropy_of_bell_and_product_states():
     np.testing.assert_allclose(population, density, atol=1e-6)
     np.testing.assert_allclose(error, 0, atol=1e-6)
     np.testing.assert_allclose(entropy, [[np.log(2)] * 2, [0, 0]], atol=2e-6)
-    with tc.runtime_backend("jax"):
-        cut = projected_eigenstate_entropies(trajectory.T, occupation, (0,))
-    np.testing.assert_allclose(cut, [np.log(2), 0], atol=2e-6)
 
 
 def test_split_evolution_includes_clock_and_interaction_phases():
@@ -127,3 +176,10 @@ def test_split_evolution_includes_clock_and_interaction_phases():
     np.testing.assert_allclose(
         np.abs(np.asarray(adaptive)) ** 2, np.abs(expected) ** 2, atol=2e-8, rtol=0
     )
+
+
+def test_forward_scattering_levels_in_a_blockaded_pair():
+    states = jnp.array([0b00, 0b01, 0b10], dtype=jnp.int32)
+    hamiltonian = jnp.array([[0.0, 1.0, 2.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
+    levels = forward_scattering_levels(hamiltonian, states, seed=1, steps=2)
+    np.testing.assert_allclose(levels, [-np.sqrt(5), 0, np.sqrt(5)], atol=5e-7, rtol=0)

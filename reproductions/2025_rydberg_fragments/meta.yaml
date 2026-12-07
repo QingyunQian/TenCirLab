@@ -5,9 +5,13 @@ year: 2025
 authors: ["Luheng Zhao", "Prithvi Raj Datla", "Weikun Tian", "Mohammad Mujahid Aliyu", "Huanqian Loh"]
 tags: [many-body-physics, classical-simulation, entanglement]
 features: [analog, jit, scan]
-components: [tencirlab.reproduction_io, tencirlab.rydberg]
+components: [tencirlab.entanglement, tencirlab.reproduction_io, tencirlab.rydberg]
 contributors: ["QingyunQian"]
 status: partial
+budget_note: >-
+  The fragment labels, preparation and readout reductions, and scar-tower
+  selection are specific to the paper. Rydberg evolution, forward scattering
+  and sector entropies use shared components.
 scales:
   test: {device: cpu, runtime: "27.8 s on four CPU cores", memory: "592 MiB peak RSS"}
   default: {device: cpu, runtime: "5 min 45 s on four CPU cores", memory: "775 MiB peak RSS"}
