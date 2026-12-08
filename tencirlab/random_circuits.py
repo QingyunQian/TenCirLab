@@ -6,12 +6,19 @@ import jax
 import jax.numpy as jnp
 
 
+def haar_gates(
+    key: jax.Array, shape: tuple[int, ...], dtype: jnp.dtype, dim: int = 4
+) -> jax.Array:
+    """Draw independent Haar-random unitary gates of dimension dim x dim."""
+    return jax.random.orthogonal(key, dim, shape=shape, dtype=dtype)
+
+
 def charge_haar_gates(
     key: jax.Array, shape: tuple[int, ...], dtype: jnp.dtype
 ) -> jax.Array:
     """Draw independent Haar blocks in the 00, (01, 10), and 11 charge sectors."""
     block_key, phase_key = jax.random.split(key)
-    block = jax.random.orthogonal(block_key, 2, shape=shape, dtype=dtype)
+    block = haar_gates(block_key, shape, dtype, dim=2)
     real = jnp.empty((), dtype=dtype).real.dtype
     phases = jnp.exp(
         2j * jnp.pi * jax.random.uniform(phase_key, (*shape, 2), dtype=real)

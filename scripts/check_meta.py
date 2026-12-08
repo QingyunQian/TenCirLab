@@ -45,25 +45,7 @@ FILES = MODULES | {"meta.yaml", "README.md"}
 HOME_PATH = re.compile(rb"(?<![\w.-])/(?:Users|home)/")
 # Files that predate the folder rules in docs/architecture.md. These paths
 # also remain available in cold runs. Entries are only ever removed.
-TEMPORARY_EXEMPTIONS = {
-    "2026_measurement_unitary_ensembles": {
-        "clifford_scan.py",
-        "cpu_reference.py",
-        "ensemble_results.py",
-        "haar_scan.py",
-        "reference/base_records.zip",
-        "reference/figure2b_circuits.csv",
-        "reference/figure2b_reference.csv",
-        "reference/figure2b_timings.json",
-        "reference/paper_points.csv",
-        "reference/sampling_design.csv",
-        "reference/te_timings.json",
-        "reference/timings.json",
-        "replay_size.py",
-        "size_report.py",
-        "size_statistics.py",
-    },
-}
+TEMPORARY_EXEMPTIONS = {}
 
 
 def reproduction_dirs():

@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import tensorcircuit as tc
 
-from tencirlab.random_circuits import brickwork_layer, charge_haar_gates
+from tencirlab.random_circuits import brickwork_layer, charge_haar_gates, haar_gates
 
 
 def test_charge_conserving_brickwork():
@@ -30,3 +30,12 @@ def test_brickwork_spectators_and_odd_bonds():
     expected = np.kron(np.eye(2), np.kron(*np.asarray(gates))) @ rows.reshape(-1, 32).T
     actual = brickwork_layer(jnp.asarray(rows), gates, 1, batched=True)
     np.testing.assert_allclose(actual, expected.T.reshape(rows.shape), atol=2e-6)
+
+
+def test_haar_gates():
+    for dim, shape in ((4, (4, 3)), (2, (5,))):
+        gates = np.asarray(haar_gates(jax.random.key(3), shape, jnp.complex64, dim=dim))
+        assert gates.shape == (*shape, dim, dim)
+        assert np.max(np.abs(gates.imag)) > 0.1
+        for gate in gates.reshape(-1, dim, dim):
+            np.testing.assert_allclose(gate.conj().T @ gate, np.eye(dim), atol=1e-6)
