@@ -2,7 +2,6 @@
 
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch
-from matplotlib.lines import Line2D
 import numpy as np
 
 BLUES = ["#a0cde6", "#84a9d9", "#607fc3", "#414eac", "#24328f", "#101071"]
@@ -224,22 +223,11 @@ def figure_three(out, data):
         3, 1, figsize=(6.55, 7.9), layout="constrained"
     )
     for i, n in enumerate(data["ad_n"]):
-        distance, squared = data[f"hs_ad_{n}"]
+        squared = data[f"hs_ad_{n}"][1]
         color = BLUES[i + 1]
         ad.plot(data["p"][:-1], squared, "o-", ms=3, lw=1.2, color=color, label=str(n))
-        ad.plot(data["p"][:-1], distance, "--", lw=1, color=color)
-    handles, labels = ad.get_legend_handles_labels()
-    size_legend = ad.legend(
-        handles, labels, title=r"$N=$", loc="upper left", fontsize=7.8, ncol=2
-    )
-    ad.add_artist(size_legend)
-    ad.legend(
-        [Line2D([], [], color=".2", lw=1.1), Line2D([], [], color=".2", lw=1, ls="--")],
-        [r"$\mathbb{E}D^2$", r"$\mathbb{E}D$"],
-        loc="upper center",
-        fontsize=8,
-    )
-    ad.set(xlabel=r"$p$", ylabel=r"$D=\|\tilde\rho_U-\bar\rho\|_2$")
+    ad.legend(title=r"$N=$", loc="upper left", fontsize=7.8, ncol=2)
+    ad.set(xlabel=r"$p$", ylabel=r"$\mathbb{E}_U[\|\tilde\rho_U-\bar\rho\|_2^2]$")
     entropy_sizes = (
         data["coherent_n"][1:] if 16 in data["coherent_n"] else data["coherent_n"]
     )

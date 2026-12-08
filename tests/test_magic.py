@@ -22,7 +22,7 @@ def test_two_magic_qubits():
 def test_mixed_stabilizer_extension():
     # Tensoring |H> with a maximally mixed stabilizer register preserves ROM.
     with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
-        solver = RobustnessSolver(4)
+        solver = RobustnessSolver(4, block_states=4096)
         points = np.zeros(256)
         points[0] = 1.0
         for strength in (1.0, 0.9):

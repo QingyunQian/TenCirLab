@@ -9,6 +9,8 @@ import numpy as np
 from scipy import sparse
 from scipy.optimize import linprog, OptimizeWarning
 
+from tencirlab.iqp import walsh
+
 
 def _binary_subspaces(k, rank):
     """Reduced row-echelon bases for the X projections of Lagrangian spaces."""
@@ -61,8 +63,8 @@ def _commuting_bases(k):
 
 
 @jax.jit
-def _overlaps(dual, support, signs, characters):
-    return (dual[support] * signs) @ characters.T
+def _overlaps(dual, support, signs):
+    return jnp.abs(jax.vmap(walsh)(dual[support] * signs)).ravel()
 
 
 class RobustnessSolver:
@@ -73,20 +75,20 @@ class RobustnessSolver:
     bits and identity expectation one. Each maximal commuting group represents
     all its eigenstates by binary characters. A restricted dual LP adds the
     stabilizers violating its current witness and certifies the final gap against
-    every stabilizer. The warm set can be reused along a noise-strength sweep.
+    every stabilizer. A fast Walsh–Hadamard transform prices bounded blocks of
+    at most block_states columns (a complete group is the minimum). The warm
+    set can be reused along a noise-strength sweep.
     For stabilizer column generation see Hamaguchi et al., Quantum 8, 1461 (2024).
     """
 
-    def __init__(self, qubits: int):
+    def __init__(self, qubits: int, block_states: int = 1 << 18):
         self.dimension = 1 << qubits
         self.support, self.signs = _commuting_bases(qubits)
         ids = np.arange(self.dimension, dtype=np.uint32)
         self.characters = 1 - 2 * (np.bitwise_count(ids[:, None] & ids) & 1).astype(
             np.int8
         )
-        self.pricing = tuple(
-            jnp.asarray(v) for v in (self.support, self.signs, self.characters)
-        )
+        self.block_groups = max(1, block_states // self.dimension)
         self.active = np.array([], dtype=np.int64)
         self.witness = np.zeros(self.dimension**2)
         self.small_polytope = None
@@ -106,6 +108,28 @@ class RobustnessSolver:
             shape=(len(ids), self.dimension**2),
         )
 
+    def _price(self, dual):
+        """Keep the strongest dual constraints while scanning the stabilizer groups."""
+        count = 2 * dual.size
+        ids = np.empty(0, dtype=np.int64)
+        best = np.empty(0)
+        cutoff = -np.inf
+        for start in range(0, len(self.support), self.block_groups):
+            tile = slice(start, start + self.block_groups)
+            scores = np.asarray(_overlaps(dual, self.support[tile], self.signs[tile]))
+            candidates = np.flatnonzero(scores > cutoff)
+            if candidates.size > count:
+                candidates = candidates[
+                    np.argpartition(scores[candidates], -count)[-count:]
+                ]
+            ids = np.concatenate((ids, start * self.dimension + candidates))
+            best = np.concatenate((best, scores[candidates]))
+            if best.size >= count:
+                keep = np.argpartition(best, -count)[-count:]
+                ids, best = ids[keep], best[keep]
+                cutoff = best.min()
+        return ids, best
+
     def __call__(self, paulis: np.ndarray) -> float:
         """Minimize the signed stabilizer decomposition norm for one density matrix."""
         if self.dimension == 2:
@@ -123,9 +147,7 @@ class RobustnessSolver:
             if not result.success:
                 raise RuntimeError(result.message)
             return max(1.0, -result.fun)
-        overlaps = np.asarray(_overlaps(paulis, *self.pricing)).ravel()
-        count = min(2 * len(paulis), len(overlaps))
-        seeds = np.argpartition(np.abs(overlaps), -count)[-count:]
+        seeds, _ = self._price(paulis)
         active = np.union1d(self.active, seeds)
         while True:
             constraints = self._constraints(active)
@@ -152,7 +174,7 @@ class RobustnessSolver:
                 )
             if not result.success:
                 raise RuntimeError(result.message)
-            scores = np.abs(np.asarray(_overlaps(result.x, *self.pricing))).ravel()
+            ids, scores = self._price(result.x)
             largest = scores.max()
             upper = -result.fun
             witness = result.x / max(1.0, largest)
@@ -162,7 +184,4 @@ class RobustnessSolver:
                 used = np.abs(result.ineqlin.marginals).reshape(2, -1).sum(axis=0)
                 self.active = active[used > 1e-10]
                 return max(1.0, upper)
-            violated = np.flatnonzero(scores > 1 + 1e-8)
-            count = min(len(violated), 2 * self.dimension**2)
-            new = violated[np.argpartition(scores[violated], -count)[-count:]]
-            active = np.union1d(active, new)
+            active = np.union1d(active, ids[scores > 1 + 1e-8])
