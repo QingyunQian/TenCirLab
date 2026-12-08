@@ -14,6 +14,7 @@ import tokenize
 from pathlib import Path
 
 import yaml
+from component_reuse import import_bindings, reuse_report
 
 ROOT = Path(__file__).resolve().parent.parent
 REPRO = ROOT / "reproductions"
@@ -84,17 +85,11 @@ def tencirlab_imports(path):
     are resolved against the file's package.
     """
     modules = package_modules()
-    package = path.relative_to(ROOT).parent.parts
-    found = set()
-    for node in ast.walk(ast.parse(path.read_text())):
-        if isinstance(node, ast.Import):
-            found.update(a.name for a in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            base = list(package[: len(package) + 1 - node.level]) if node.level else []
-            module = ".".join(base + ([node.module] if node.module else []))
-            for a in node.names:
-                name = f"{module}.{a.name}"
-                found.add(name if name in modules else module)
+    package = ".".join(path.relative_to(ROOT).parent.parts)
+    found = {
+        name if name in modules else module
+        for _, _, name, module in import_bindings(ast.parse(path.read_text()), package)
+    }
     return {m for m in found if m.startswith("tencirlab.")}
 
 
@@ -144,7 +139,7 @@ def home_path_errors():
     return errors
 
 
-def counted_lines(path):
+def counted_code_lines(path):
     """Lines holding code, excluding blank lines, comments, and docstrings."""
     source = path.read_text()
     docstring_lines = set()
@@ -172,7 +167,11 @@ def counted_lines(path):
     for tok in tokenize.generate_tokens(io.StringIO(source).readline):
         if tok.type not in skip:
             code_lines.update(range(tok.start[0], tok.end[0] + 1))
-    return len(code_lines - docstring_lines)
+    return code_lines - docstring_lines
+
+
+def counted_lines(path):
+    return len(counted_code_lines(path))
 
 
 def tracked_files(folder):
@@ -306,6 +305,16 @@ def main():
         for error in check(folder, taxonomy):
             print(f"{folder.name}: {error}")
             failed = True
+    complete = [folder for folder in folders if (folder / "main.py").is_file()]
+    for folder, (direct, via, exclusive) in reuse_report(
+        complete, package_modules(), counted_code_lines
+    ).items():
+        total = counted_lines(folder / "main.py") + exclusive
+        print(
+            f"{folder.name}: shared_direct={','.join(direct) or '-'}, "
+            f"shared_transitive={','.join(via) or '-'}, "
+            f"single_paper_component_loc={exclusive}, effective_total_loc={total}"
+        )
     for error in import_errors(ROOT / "tencirlab", folders) + home_path_errors():
         print(error)
         failed = True

@@ -80,6 +80,10 @@ interface for its concept, designed as if later reproductions will use it. Movin
 utilities, and one-off wrappers out of `main.py` to shorten the reproduction is not the goal, and a
 reproduction that stays short only because its code was renamed into the package has gained nothing.
 
+- Extract an operation when two reproductions need it. A small, general primitive with a clear
+  independent test can qualify on its first use. Keep a solver specific to one paper in its
+  reproduction and explain its size in `budget_note` when necessary. Reviewers apply this rule
+  to the proposed interface. [Decision 0015](records/decisions/0015-component-extraction.md)
 - Before adding anything, look for the concept already there: extend or merge an existing component
   rather than placing a near-duplicate beside it.
 - Shape the interface after the concept, not after the paper in hand, and keep it consistent with
@@ -161,6 +165,14 @@ The design targets the paper's scale whatever scale is run; see [Paper Scale](..
 - Target around 200 counted lines. A reproduction that needs 300 lines can use them. Above 400, `meta.yaml` must give a `budget_note` explaining why the rest cannot be a component. The note applies only to length. Reviewers use the counted length to guide how closely they look for code that could be reused.
 - Shorten code by moving reusable units into components. Never shorten it by merging unrelated steps, packing logic into dense expressions, or other contortions that make it harder to read.
 - These numbers are provisional and will be recalibrated from the observed distribution.
+
+`scripts/check_meta.py` also reports reuse from each paper's computation code. It lists public
+physics symbols directly referenced by at least two papers and symbols that become shared when
+following component calls. A module reached by just one paper contributes all its counted lines
+to that paper. In shared modules, only definitions reached from that paper alone contribute.
+The effective total adds those lines to the counted lines in `main.py`. This informational report
+uses statically resolvable names, including import aliases. It excludes plotting, verification
+and output-path utilities. The existing 400-line check still uses the reproduction's own code.
 
 ## Dependencies
 
