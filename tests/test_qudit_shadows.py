@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import tensorcircuit as tc
 
-from tencirlab import brickwork_mps, mps_sampling, qudit_shadows as qs
+from tencirlab import mps_sampling, qudit_shadows as qs
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -133,16 +133,15 @@ def test_local_mub_mps_sampler_matches_exact_and_sample_mps() -> None:
         jnp.asarray(bulk),
         jnp.asarray(np.einsum("ldr,rb->ldb", bulk, right)),
     ]
-    rc = tc.MPSCircuit(3, dim=3, tensors=raw, center_position=None).get_tensors()
-    padded = brickwork_mps.pad_mps(rc, 2)
+    rc = tuple(tc.MPSCircuit(3, dim=3, tensors=raw, center_position=None).get_tensors())
 
     # Check fixed Z-basis probabilities match tencirlab.mps_sampling.sample_mps
     eye_mub = jnp.eye(d, dtype=jnp.complex128)[None, :, :]
-    _, x_ours = qs.sample_local_mub_mps(
-        padded, eye_mub, jax.random.PRNGKey(0), shots=40000, block_size=4000
+    _, x_ours = mps_sampling.sample_mps_local_bases(
+        rc, eye_mub, jax.random.PRNGKey(0), shots=40000, block_size=4000
     )
     x_ref = mps_sampling.sample_mps(
-        tuple(rc), jax.random.PRNGKey(1), shots=40000, block_size=4000
+        rc, jax.random.PRNGKey(1), shots=40000, block_size=4000
     )
     idx_ours = np.asarray(x_ours) @ np.array([9, 3, 1])
     idx_ref = np.asarray(x_ref) @ np.array([9, 3, 1])
@@ -152,7 +151,7 @@ def test_local_mub_mps_sampler_matches_exact_and_sample_mps() -> None:
 
     # Check exact AKLT two-point correlation <S^z_0 S^z_i> = (4/3) (-3)^{-i}
     sz_gate = tc.gates.Gate(jnp.diag(jnp.array([1.0, 0.0, -1.0], dtype=jnp.complex128)))
-    mps_c = tc.MPSCircuit(3, dim=3, tensors=tuple(rc), center_position=0)
+    mps_c = tc.MPSCircuit(3, dim=3, tensors=rc, center_position=0)
     for i in (1, 2):
         val = float(np.real(mps_c.expectation((sz_gate, [0]), (sz_gate, [i]))))
         np.testing.assert_allclose(val, (4.0 / 3.0) * ((-3.0) ** (-i)), atol=1e-13)

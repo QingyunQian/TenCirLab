@@ -1,7 +1,7 @@
 """
 Qudit classical shadow estimation, third-moment commutants, and magic-boosted samplers.
 
-Magic gates, complete stabilizer MUB local shadows with right-canonical MPS sampling,
+Magic gates, complete stabilizer MUB local-shadow estimator tables,
 ``symplectic_intersection_probs``, rank-1 shadow norms, depolarized fidelity variances,
 and ``sample_global_fidelity_shots`` support all prime local dimensions ``d >= 2``.
 The stochastic Lagrangian commutant APIs (``stochastic_lagrangian_basis``,
@@ -72,53 +72,6 @@ def local_shadow_lookup_2site(
     return jnp.einsum(
         "ikjl,abji,cdlk->abcd", operator.reshape(d, d, d, d), snaps, snaps
     )
-
-
-def _sample_mub_mps_block(
-    rotated_mps: jax.Array, bases: jax.Array, uniforms: jax.Array
-) -> jax.Array:
-    """Sequentially sample outcomes for a batch of independent per-site MUB choices."""
-    n_sites, _, _, chi, _ = rotated_mps.shape
-    batch = bases.shape[0]
-    v0 = jnp.zeros((batch, chi), dtype=rotated_mps.dtype).at[:, 0].set(1.0)
-    b_arange = jnp.arange(batch)
-
-    def step(v, inputs):
-        j, b_j, u_j = inputs
-        w = jnp.einsum("bl,bdlr->bdr", v, rotated_mps[j, b_j])
-        probs = jnp.sum(w.real * w.real + w.imag * w.imag, axis=-1)
-        x_j = jnp.sum(u_j[:, None] >= jnp.cumsum(probs, axis=-1)[:, :-1], axis=-1)
-        v_next = w[b_arange, x_j] / jnp.sqrt(probs[b_arange, x_j])[:, None]
-        return v_next, x_j.astype(jnp.int32)
-
-    _, outcomes = jax.lax.scan(step, v0, (jnp.arange(n_sites), bases.T, uniforms.T))
-    return outcomes.T
-
-
-@partial(jax.jit, static_argnames=("shots", "block_size"))
-def sample_local_mub_mps(
-    padded_rc_mps: jax.Array,
-    mub_unitaries: jax.Array,
-    key: jax.Array,
-    shots: int,
-    block_size: int = 8192,
-) -> tuple[jax.Array, jax.Array]:
-    """Sample ``shots`` random local MUB measurements from a right-canonical MPS."""
-    n_sites = padded_rc_mps.shape[0]
-    n_bases = mub_unitaries.shape[0]
-    rotated = jnp.einsum("bxs,nlsr->nbxlr", mub_unitaries, padded_rc_mps)
-    n_blocks = (shots + block_size - 1) // block_size
-    rdtype = padded_rc_mps.real.dtype
-
-    def do_block(subkey):
-        kb, ku = jax.random.split(subkey)
-        bases = jax.random.randint(kb, (block_size, n_sites), 0, n_bases)
-        unif = jax.random.uniform(ku, (block_size, n_sites), dtype=rdtype)
-        out = _sample_mub_mps_block(rotated, bases, unif)
-        return bases.astype(jnp.uint8), out.astype(jnp.uint8)
-
-    all_b, all_x = jax.lax.map(do_block, jax.random.split(key, n_blocks))
-    return all_b.reshape(-1, n_sites)[:shots], all_x.reshape(-1, n_sites)[:shots]
 
 
 def _rref_mod(mat: np.ndarray, d: int) -> np.ndarray:

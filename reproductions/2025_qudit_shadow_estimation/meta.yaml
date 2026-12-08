@@ -6,7 +6,7 @@ authors: ["Chengsi Mao", "Changhao Yi", "Huangjun Zhu"]
 tags: ["qudit", "classical-simulation", "entanglement", "matrix-product-state"]
 features: ["qudit-circuit", "mps-circuit", "expectation"]
 components:
-  - tencirlab.brickwork_mps
+  - tencirlab.mps_sampling
   - tencirlab.qudit_shadows
 status: "partial"
 scales:
@@ -21,8 +21,8 @@ setup: >-
   Factor the Hermitian shadow map into (d - 1)/2 B<->C-paired GEMMs and (d + 1)/2 conjugate-paired
   prime-dimension DFT convolutions in double-precision JAX for arbitrary two-qudit traceless observables.
   Represent open-boundary spin-1 AKLT ground states as exact chi = 2 MPS canonicalized at site 0 via
-  tc.MPSCircuit(..., center_position=None).get_tensors() and padded with tencirlab.brickwork_mps.pad_mps
-  for local stabilizer-MUB sampling, and simulate global n = 100 fidelity shots via exact
+  tc.MPSCircuit(..., center_position=None).get_tensors() and pass those site tensors to
+  tencirlab.mps_sampling.sample_mps_local_bases for local stabilizer-MUB readout. Simulate global n = 100 fidelity shots via exact
   Clifford-invariant finite-field intersection DPs.
 description: >-
   All five numerical figures of Phys. Rev. Lett. 134, 160801 (2025) are run at full paper scale using
