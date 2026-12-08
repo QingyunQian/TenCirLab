@@ -4,14 +4,34 @@ import argparse
 from pathlib import Path
 
 import numpy as np
+import tensorcircuit as tc
 
+from main import heisenberg_sector
 from tencirlab._reproduction_io import add_output_argument
+
+
+def check_sector():
+    size = 6
+    expected = np.array([i for i in range(1 << size) if i.bit_count() == size // 2])
+    bits = (expected[:, None] >> np.arange(size - 1, -1, -1)) & 1
+    sz = 0.5 - bits
+    matrix = np.diag(np.sum(sz[:, :-1] * sz[:, 1:], axis=1))
+    for site in range(size - 1):
+        rows = np.flatnonzero(bits[:, site] != bits[:, site + 1])
+        partners = expected[rows] ^ (3 << (size - 2 - site))
+        matrix[rows, np.searchsorted(expected, partners)] = 0.5
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        basis, spins, diagonal, hopping, _, _ = heisenberg_sector(size)
+        np.testing.assert_array_equal(basis, expected)
+        np.testing.assert_array_equal(spins, sz)
+        np.testing.assert_allclose(np.diag(diagonal) + hopping.todense(), matrix)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_output_argument(parser)
     args = parser.parse_args()
+    check_sector()
     data_dir = args.out or Path(__file__).resolve().parent / "outputs"
     with np.load(data_dir / "figure2.npz", allow_pickle=False) as archive:
         data = dict(archive)

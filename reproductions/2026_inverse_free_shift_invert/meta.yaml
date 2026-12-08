@@ -11,13 +11,13 @@ components:
   - tencirlab.spectral
 status: "reproduced"
 scales:
-  test: {device: cpu, runtime: "3.5 s", memory: "520 MiB peak RSS"}
-  default: {device: cpu, runtime: "52 s", memory: "1315 MiB peak RSS"}
+  test: {device: cpu, runtime: "30.5 s", memory: "504 MiB peak RSS"}
+  default: {device: cpu, runtime: "6 min 23 s", memory: "995 MiB peak RSS"}
 card_title: "Figure 2 · Inverse-free shift-invert checks"
 summary: "Circuit checks recover the predicted descent and step-size dependence. The exact folded flow needs far more Euler steps."
 setup: >-
   Build real, magnetization-preserving commutator circuits with TenCirPauli for open random-field Heisenberg chains.
-  Assemble the exchange Hamiltonian with TensorCircuit-NG. Simulate and differentiate sector statevectors with JAX
+  Assemble the exchange Hamiltonian directly in the half-filled sector with TenCirPauli. Simulate and differentiate sector statevectors with JAX
   to fit the inverse-free update in the shifted-Hamiltonian metric.
   Diagonalize the zero-magnetization sector to count explicit Euler steps in the exact shift-invert and folded flows.
 description: >-
@@ -36,9 +36,10 @@ paper_scale: >-
   The variational panels compile each layer as paired rotations in the magnetization sector and use
   batched JAX forward differentiation. The largest batch holds six state tangents with 252 rows and 40 columns.
   The sector solves use a dense real symmetric eigendecomposition, with cubic time and quadratic storage in the sector dimension.
-  Warm times at dimensions 70, 252, 924 and 3432 were 0.0004, 0.0038, 0.0733 and 3.2642 s per draw.
+  Warm times at dimensions 70, 252, 924 and 3432 were 0.0006, 0.0086, 0.277 and 24.5 s per draw.
   One array of the largest sector's matrix or eigenvector shape takes 89.9 MiB.
-  The full run measured 52 s and 1315 MiB peak process RSS including compilation.
+  The full run took 6 min 23 s and 995 MiB peak process RSS including compilation
+  on four CPU cores with a single BLAS thread.
   The paper reports neither hardware nor elapsed time for Figure 2.
 outputs:
   - {target: "Figure 2(a–c)", path: "outputs/figure2.png"}

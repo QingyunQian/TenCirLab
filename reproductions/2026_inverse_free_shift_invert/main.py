@@ -50,11 +50,12 @@ def exchange_words(size):
 
 
 def heisenberg_sector(size):
+    sector = tcp.U1Sector(size, size // 2)
     basis = tc.quantum.u1_inds(size, size // 2)
-    words = exchange_words(size)
-    exchange = tc.quantum.PauliStringSum2COO(
-        words, [0.25] * len(words), numpy=True
-    ).real.tocsr()[basis][:, basis]
+    operator = tcp.PauliOperator.from_terms(
+        size, [(word, 0.25) for word in exchange_words(size)]
+    )
+    exchange = operator.restrict_charge(sector, storage="eager").csr().to_scipy().real
     diagonal = jnp.asarray(exchange.diagonal())
     coords = exchange.tocoo()
     off = coords.row != coords.col

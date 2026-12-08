@@ -91,6 +91,15 @@ reproduction that stays short only because its code was renamed into the package
 When the layer seems to need a different structure, reorganize it and record the decision; see
 [records/](records/README.md).
 
+### Computational-basis sectors
+
+For a sector spanned by qubit bitstrings, use a one-dimensional integer basis in
+ascending order with site zero as the most significant bit. Sparse matrix
+coordinates index that ordering. For additive charges use TenCirPauli's public
+sector restriction when the Hamiltonian conserves the charge. A blockade basis
+has its own membership rule, and a translation-orbit basis also needs orbit
+coefficients.
+
 ## Reproductions
 
 ### Folder Contents
