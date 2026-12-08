@@ -1,0 +1,73 @@
+title: "Qudit Shadow Estimation Based on the Clifford Group and the Power of a Single Magic Gate"
+arxiv_id: "2410.13572"
+url: "https://arxiv.org/abs/2410.13572"
+year: 2025
+authors: ["Chengsi Mao", "Changhao Yi", "Huangjun Zhu"]
+tags: ["qudit", "classical-simulation", "entanglement", "matrix-product-state"]
+features: ["qudit-circuit", "mps-circuit", "expectation"]
+components:
+  - tencirlab.brickwork_mps
+  - tencirlab.qudit_shadows
+  - tencirlab.reproduction_io
+status: "reproduced"
+scales:
+  test: {device: cpu, runtime: "31 s", memory: "1045 MiB peak RSS"}
+  default: {device: cpu, runtime: "554 s", memory: "1689 MiB peak RSS"}
+card_title: "Figures 1, 3–6 · Qudit Clifford and T-gate shadows"
+summary: "Exact third moments, MPS local shadows, and 100-qudit Born shots recover O(d) Clifford scaling and single-T collapse."
+setup: >-
+  Build the exact 2(d + 1) stochastic Lagrangian basis Sigma_{3,3}(d) over prime fields F_d and solve
+  overflow-safe third-moment Gram systems for Cl(n, d) plus k canonical diagonal T gates.
+  Factor the Hermitian shadow map into (d - 1)/2 B<->C-paired GEMMs and (d + 1)/2 conjugate-paired
+  prime-dimension DFT convolutions in double-precision JAX for arbitrary two-qudit traceless observables.
+  Represent open-boundary spin-1 AKLT ground states as exact chi = 2 right-canonical MPS (checked with
+  tc.MPSCircuit and padded with tencirlab.brickwork_mps.pad_mps) for local stabilizer-MUB sampling, and simulate global
+  n = 100 fidelity shots via exact Clifford-invariant finite-field intersection DPs alongside a general
+  Sp(2n, F_d) symplectic sampler and reverse-gadgetized overlap evaluator checked against tc.QuditCircuit.
+description: >-
+  All five numerical figures of Phys. Rev. Lett. 134, 160801 (2025) are reproduced at full paper scale
+  (Figure 2 is a schematic circuit diagram and is excluded).
+  Figure 1 reproduces the exact rank-1 stabilizer-projector shadow norms up to n = 50 for primes
+  d = 2..19 (k = 0 asymptotes 2d - 1 = 3..37; k = 1 collapses below 7.34 with d = 7 highest at 7.3368).
+  For d = 2 at small n, exact ||O_0||_sh^2 gives 0.75, 1.5625, 2.1656 (n = 1, 2, 3), whereas the published
+  d = 2 markers omit the factor ||O_0||_2^2 = 1 - 2^{-n} while retaining it for all odd primes d >= 3.
+  Figure 3 uses the pure |+x, +y> boundary AKLT ground state (H|psi> = 0 to 2.4e-16, exact bulk
+  correlation (4/3)(-3)^{-i}); 10^5 shots at n = 10 match theory within max |z| = 1.07, and 100-run
+  energy MSEs follow exact Eq. (14) variances Var(H) = 31.69 (n = 10) and 175.29 (n = 50), yielding
+  2.44e-4 and 1.59e-3 at N = 10^5 (4x smaller than the published right panel, which corresponds to 2H
+  without the 1/2 prefactor of Eq. (14)).
+  Figure 4 reproduces 100-run inverse MSEs at n = 100 across N = 10^3..10^4 for |GHZ> and T|GHZ> with
+  k = 0, 1, 2 canonical T gates, confirming linear 1/d decay at k = 0 and the state/measurement magic duality.
+  Figure 5 evaluates 2000 random two-qudit traceless normalized observables per prime d = 3..17; because
+  Appendix C leaves the measure unspecified, panel (a) uses GUE traceless Hermitian matrices and panel (b)
+  uses uniform random nontrivial diagonal projectors (rank ~ Unif{1..D - 1}), with Gaussian diagonal
+  statistics also saved in observables.npz. All draws satisfy Theorems 2 and 4 and the 2-design lower
+  bound (D + 1)/D.
+  Figure 6 tracks fidelity F = 1 - p + p/D, the GME threshold F > 1/d, and 100-run SDs at n = 100,
+  N = 5000 for d = 3, 5, 7. Following the caption, upper-row markers show 100-run means (max error
+  under 0.006), whereas the published upper row exhibits single-run-scale scatter (~0.05). Genuine
+  Born sampling of the depolarized state converges to the universal 2-design SD = sqrt((1 - D^{-2})/N)
+  = 0.0141 at p = 1, whereas the published curve drops to 0 at p = 1.
+paper_scale: >-
+  The default run executes the full published sizes and sample counts in double precision on a single CPU
+  in 554 s (1689 MiB peak RSS): Figure 1 (2.3 s), Figure 3 (79.5 s for 2.01e7 local AKLT shots up to
+  n = 50), Figure 4 (75.1 s for 4.8e7 global n = 100 shots across 48 curves), Figure 5 (352.9 s for
+  12,000 exact dense complex128 two-qudit shadow norms up to D = 289 plus 24,000 diagonal norms), and
+  Figure 6 (38.0 s for 4.95e7 global n = 100 depolarized shots).
+  Dominant runtime is Figure 5 at d = 17 (D = 289, 8 B<->C-paired GEMMs + 9 conjugate-paired 2D prime-DFT
+  convolutions + 3 Hermitian eigendecompositions per draw, measured 0.0967 s/draw warm, chunked in blocks
+  of 200 draws occupying 255 MiB per complex128 chunk). Worst-case Figure 4 sampling (d = 19, k = 2,
+  t1 = 1) measured 25.2 s per 10^6 shots warm.
+  For arbitrary non-orbit stabilizer states without the exact Clifford-invariance reduction, the full
+  Sp(2n, F_3) sampler and reverse-gadgetized overlap evaluator measured 0.6341 s and 0.0283 s per shot
+  at n = 100 in Python/NumPy (extrapolating to ~15 cpu-days per 2e6 shots without C/JAX compilation).
+  The paper does not report hardware or wall-clock runtime.
+outputs:
+  - {target: "Figure 1", path: "outputs/figure1.png"}
+  - {target: "Figure 3", path: "outputs/figure3.png"}
+  - {target: "Figure 4", path: "outputs/figure4.png"}
+  - {target: "Figure 5", path: "outputs/figure5.png"}
+  - {target: "Figure 6", path: "outputs/figure6.png"}
+  - {target: "Numerical data for Figures 1, 3–6", path: "outputs/observables.npz"}
+  - {target: "Summary statistics and timings", path: "outputs/summary.json"}
+contributors: ["QingyunQian"]
