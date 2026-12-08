@@ -3,13 +3,14 @@ Reproduction of "Nonstabilizerness and Error Resilience in Noisy Quantum Circuit
 Link: https://arxiv.org/abs/2506.18976
 
 Description:
-This script reproduces Figures 1(B,C), 2(A–C) 3(A–C) and 4 using TenCirLab components.
+This script reproduces Figures 1(B,C), 2(A–C), 3(A–C) and 4 using TenCirLab components.
 """
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from multiprocessing import get_context
+import os
 from time import perf_counter
 
 import jax
@@ -124,6 +125,8 @@ def finite_fidelity(n, count, p):
 
 
 def configure():
+    os.environ["JAX_PLATFORMS"] = "cpu"
+    jax.config.update("jax_platforms", "cpu")
     tc.set_backend("jax")
     tc.set_dtype("complex128")
     jax.config.update("jax_enable_x64", True)

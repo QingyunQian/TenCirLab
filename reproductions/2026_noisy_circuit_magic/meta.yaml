@@ -44,17 +44,25 @@ paper_scale: >-
   At k=4,5,6 a full warm pricing pass took 0.0024, 0.087 and 14.1 s on four
   cores. At k=6 it covered 315,057,600 states with 456 MiB peak process RSS.
   Four simultaneous six-qubit pricing workers on four cores used 1.72 GiB
-  summed RSS. The limited single-worker N=12 LP trials peaked at 502 MiB each.
-  At N=12, assuming 300 encoders for each cut and one full pass per point,
-  19+20 strengths would take about 46 four-core wall hours before LP solves.
-  Some encoders admit a conserved-Pauli split. At N=10 seed index zero
-  certified R=1.063178 at (p,alpha)=(0.5,0) and R=3.163217 at (0,1.3).
-  At N=12 those trials reached 240 s and 180 s without a certificate.
-  If both limits represent 300 encoders per point and each remaining point
-  costs one pass, N=12 alone takes about 78 four-core wall hours. That CPU
-  scenario exceeds the 48-hour reference duration. GPU cost is unmeasured.
-  The remaining LP performance and sampling work is tracked at
-  https://github.com/tensorcircuit/TenCirLab/issues/91.
+  summed RSS. At N=10 seed 0 certified R=1.063178 at (p,alpha)=(0.5,0)
+  and R=3.163217 at (0,1.3). At N=12 seed 2 splits into four four-qubit
+  sectors. At p=0.5 its complete solves took 5.63 and 11.54 s at alpha=0
+  and 1.3, yielding R=1.061122 and 1.047808. Independent full primal LPs
+  reproduced both values with primal-dual gaps below 1.2e-9. Complete sweeps of 21 strengths
+  on both cuts took 43.94 s at N=10 for seed 0 and 87.16 s at N=12 for
+  seed 2 (467 and 497 MiB peak process RSS). If all 500 or 300 encoders
+  cost the same as those examples, their respective totals would be 6.1
+  and 7.3 four-core wall hours. At p=0.5 on both cuts, 52 of the 300 N=12
+  encoders reduced to blocks of at most four logical qubits, 103 reached
+  five and 145 had no conserved Pauli. The N=12 seed-0 trials at (0.5,0)
+  and (0,1.3) exceeded 240 and 180 s without certificates,
+  peaking at 502 MiB within those limits. These cutoffs bound their own
+  runtimes only. At N=12, 300 encoders times 39 strengths times 14.1 s
+  gives 46 four-core wall hours for exactly one unsplit pricing pass per
+  encoder and strength. Symmetry can avoid a pass and a solve can need many.
+  The total ensemble time and GPU cost are unmeasured. The missing
+  ensembles and solver work are tracked in
+  https://github.com/tensorcircuit/TenCirLab/issues/99.
 references:
   - path: reference/published.npz
     source: >-

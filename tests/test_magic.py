@@ -4,9 +4,55 @@ from functools import reduce
 import numpy as np
 from scipy import sparse
 from scipy.optimize import linprog
+from stim import PauliString, Tableau  # pylint: disable=no-name-in-module
 import tensorcircuit as tc
 
 from tencirlab.magic import RobustnessSolver
+
+
+def clifford_orbit_atoms(n):
+    """Enumerate signed Pauli expectations in the Clifford orbit of |0...0>."""
+    d = 1 << n
+    bits = 1 << np.arange(n - 1, -1, -1)
+    paulis = [
+        PauliString.from_numpy(xs=(x & bits) != 0, zs=(z & bits) != 0)
+        for x in range(d)
+        for z in range(d)
+    ]
+    gates = [(name, [i]) for name in ("H", "S") for i in range(n)]
+    gates += [("CX", [i, i + 1]) for i in range(n - 1)]
+    permutations = []
+    for name, sites in gates:
+        tableau = Tableau(n)
+        tableau.append(Tableau.from_named_gate(name), sites)
+        positive = []
+        for pauli in paulis:
+            image = tableau(pauli)
+            xs, zs = image.to_numpy()
+            label = int(xs @ bits) * d + int(zs @ bits)
+            positive.append(label + (d * d if image.sign.real < 0 else 0))
+        permutations.append(positive + [label ^ (d * d) for label in positive])
+
+    zero_state = tuple(range(d))
+    seen = {zero_state}
+    pending = [zero_state]
+    while pending:
+        state = pending.pop()
+        for permutation in permutations:
+            other = tuple(sorted(permutation[label] for label in state))
+            if other not in seen:
+                seen.add(other)
+                pending.append(other)
+
+    labels = np.asarray(sorted(seen), dtype=np.int32).ravel()
+    return sparse.csc_matrix(
+        (
+            np.where(labels < d * d, 1.0, -1.0),
+            labels % (d * d),
+            np.arange(len(seen) + 1) * d,
+        ),
+        shape=(d * d, len(seen)),
+    )
 
 
 def test_two_magic_qubits():
@@ -54,8 +100,8 @@ def test_four_qubit_mixed_state_against_full_primal():
         moments = np.einsum("ij,aji->a", rho, paulis).real
         # The full primal uses all 36,720 stabilizers and both coefficient signs.
         solver = RobustnessSolver(4, block_states=8192)
-        # pylint: disable-next=protected-access
-        atoms = solver._constraints(np.arange(36720)).T
+        atoms = clifford_orbit_atoms(4)
+        assert atoms.shape == (256, 36720)
         columns = sparse.hstack((atoms, -atoms), format="csc")
         reference = linprog(
             np.ones(columns.shape[1]),
@@ -94,9 +140,9 @@ def test_streamed_pricing_with_bell_witness():
         solver = RobustnessSolver(5, block_states=32768)
         # Check returned violations, then force a full scan from the new cursor.
         # pylint: disable=protected-access
-        ids, _ = solver._price(2 * dual)
+        ids, maximum = solver._price(2 * dual)
         assert ids.size
-        assert np.all(np.abs(solver._constraints(ids) @ (2 * dual)) > 1)
+        assert 1 < maximum <= 1.7 + 1e-12
         ids, maximum = solver._price(dual)
         assert not ids.size
         np.testing.assert_allclose(maximum, 0.85, rtol=0, atol=1e-12)
