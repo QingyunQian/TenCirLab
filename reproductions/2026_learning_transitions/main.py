@@ -99,9 +99,9 @@ NISHIMORI_FIELDS = (
     0.95,
 )
 TEST_FIELDS = {
-    "critical": (0.0, 0.3, 0.6, 0.9),
-    "thermal": (0.6, 0.94, 1.06, 1.4),
-    "nishimori": (0.65, 0.78, 0.9),
+    "critical": (0.0, 0.48, 0.53, 0.58, 0.62, 0.67, 0.72, 0.90),
+    "thermal": (0.86, 0.97, 1.03, 1.14),
+    "nishimori": (0.64, 0.68, 0.72, 0.76, 0.80, 0.84, 0.88, 0.92),
 }
 
 
@@ -365,18 +365,18 @@ def archive_results(rows, scale):
             data[f"{prefix}_sem"] = sample.std(axis=1, ddof=1) / np.sqrt(
                 sample.shape[1]
             )
-        if scale == "default":
-            point, stderr = collapse(sizes, target)
-            varied = np.array(
-                [
-                    collapse(sizes, target, repeats=0, window=window, degree=order)[0]
-                    for window, order in FIT_VARIATIONS
-                ]
-            )
-            data[f"{target}_fit"] = point
-            data[f"{target}_fit_error"] = stderr
-            data[f"{target}_fit_window"] = varied
-            print(f"{target} fit {point.round(6)}, bootstrap {stderr.round(6)}")
+        repeats = 80 if scale == "default" else 8
+        point, stderr = collapse(sizes, target, repeats=repeats)
+        varied = np.array(
+            [
+                collapse(sizes, target, repeats=0, window=window, degree=order)[0]
+                for window, order in FIT_VARIATIONS
+            ]
+        )
+        data[f"{target}_fit"] = point
+        data[f"{target}_fit_error"] = stderr
+        data[f"{target}_fit_window"] = varied
+        print(f"{target} fit {point.round(6)}, bootstrap {stderr.round(6)}")
     return data
 
 

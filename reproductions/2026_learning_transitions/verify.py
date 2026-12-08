@@ -113,6 +113,9 @@ def gaussian_check():
 def physics_checks(data):
     for target in ("critical", "thermal", "nishimori"):
         assert len(data[f"{target}_sizes"]) >= 2
+        assert np.all(np.isfinite(data[f"{target}_fit"]))
+        assert np.all(np.isfinite(data[f"{target}_fit_error"]))
+        assert np.all(np.isfinite(data[f"{target}_fit_window"]))
         for size in data[f"{target}_sizes"]:
             value = data[f"{target}_{size}_value"]
             assert np.all(np.isfinite(value))
@@ -172,7 +175,7 @@ def main():
         quantum_check()
     with np.load(out / "observables.npz", allow_pickle=False) as data:
         physics_checks(data)
-        if "critical_fit" in data:
+        if np.any(np.asarray(data["critical_sizes"]) == 128):
             with np.load(REFERENCE, allow_pickle=False) as paper:
                 paper_checks(data, paper)
     print("Learning-transition checks passed.")
