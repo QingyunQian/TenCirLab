@@ -15,11 +15,7 @@ from tencirlab.ising import (
 
 
 def test_signed_strip_against_enumeration():
-    with (
-        tc.runtime_backend("jax"),
-        tc.runtime_dtype("complex128"),
-        jax.experimental.enable_x64(),
-    ):
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
         size = 3
         atoms = size * (size - 1) + 2
         h, v = stripe_edges(size)
@@ -41,11 +37,7 @@ def test_signed_strip_against_enumeration():
 
 
 def test_critical_self_dual_stripe():
-    with (
-        tc.runtime_backend("jax"),
-        tc.runtime_dtype("complex128"),
-        jax.experimental.enable_x64(),
-    ):
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
         d = 8
         beta = jnp.arcsinh(1.0) / 2
         observed = ising_boundary_correlation(
@@ -86,11 +78,7 @@ def test_ising_sampler_matches_the_two_spin_gibbs_correlation():
 
 
 def test_zero_strength_recovers_prior_boundary_moments():
-    with (
-        tc.runtime_backend("jax"),
-        tc.runtime_dtype("complex128"),
-        jax.experimental.enable_x64(),
-    ):
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
         h, v = stripe_edges(2)
         teacher = jnp.array([[1, -1, 1, 1], [-1, 1, -1, -1]])
         beta = jnp.array(0.38)

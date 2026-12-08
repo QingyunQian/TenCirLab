@@ -30,8 +30,13 @@ def _pairing(weights):
     return weights[:, None] * weights * jnp.sign(indices - indices[:, None])
 
 
+def _split_frame(frame):
+    half = frame.shape[0] // 2
+    return frame[:half], frame[half:]
+
+
 def _vertical_frame(frame, coupling):
-    u, v = jnp.split(frame, 2)
+    u, v = _split_frame(frame)
     plus, minus = (u + v) / 2, (u - v) / 2
     diagonal = jnp.cosh(2 * coupling[:, None])
     off_diagonal = jnp.sinh(2 * coupling[:, None])
@@ -76,13 +81,13 @@ def ising_boundary_correlation(
         )
 
         def invertible(state):
-            u, v = jnp.split(state, 2)
+            u, v = _split_frame(state)
             return jnp.concatenate((u / factor[:, None], v * factor[:, None]))
 
         if allow_zero:
 
             def projected(state):
-                u, v = jnp.split(state, 2)
+                u, v = _split_frame(state)
                 pairing = jnp.linalg.solve(u.T, v.T).T
                 pairing = pairing * factor[:, None] * factor
                 return jnp.concatenate((identity, (pairing - pairing.T) / 2))
@@ -100,7 +105,7 @@ def ising_boundary_correlation(
         frame,
         (jnp.arange(len(vertical) - 1), vertical[:-1], horizontal[1:-1]),
     )
-    u, v = jnp.split(_vertical_frame(frame, vertical[-1]), 2)
+    u, v = _split_frame(_vertical_frame(frame, vertical[-1]))
     er = jnp.tanh(horizontal[-1])
     extended = jnp.concatenate((jnp.zeros(1, horizontal.dtype), er))
     # Obtain the parity amplitude ratio without dividing by the left vacuum overlap.
