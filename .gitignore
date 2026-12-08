@@ -10,6 +10,7 @@ dist/
 .DS_Store
 test_output/
 paper_output/
+cpu_output/
 # local working notes and agent files, not part of the repository
 notes/
 drafts/
