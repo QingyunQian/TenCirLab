@@ -42,7 +42,34 @@ def check_depolarizing():
             )
 
 
+def check_heralded(data, ref):
+    p = data["heralded_p"]
+    probability = data["heralded_probability"]
+    np.testing.assert_allclose(probability[:, 0], (1 - p / 2) / 2, atol=2e-12)
+    np.testing.assert_allclose(probability[:, 1], probability[:, 0], atol=2e-12)
+    expected = (
+        np.stack((np.ones_like(p), np.sqrt(1 - p)), axis=1) / np.sqrt(2 - p)[:, None]
+    )
+    for branch in data["heralded_state"].transpose(1, 0, 2):
+        np.testing.assert_allclose(branch, expected, atol=2e-12)
+    x, z = 2 * np.sqrt(1 - p) / (2 - p), p / (2 - p)
+    np.testing.assert_allclose(
+        data["heralded_sre"], -np.log((1 + x**4 + z**4) / 2), atol=2e-12
+    )
+    peak = np.argmax(data["heralded_sre"])
+    np.testing.assert_allclose(p[peak], 2 * (np.sqrt(2) - 1), atol=2e-12)
+    np.testing.assert_allclose(data["heralded_sre"][peak], np.log(4 / 3), atol=2e-12)
+    grid, entropy = ref["heralded"]
+    compare(
+        "Fig. 4 heralded pure-state entropy",
+        np.interp(grid, p, data["heralded_sre"]),
+        entropy,
+        4e-5,
+    )
+
+
 def verify(data, ref):
+    check_heralded(data, ref)
     p = data["local_p"]
     analytic = np.stack((p + np.sqrt(2 * (1 - p)), p + np.sqrt(1 - p), np.ones_like(p)))
     np.testing.assert_allclose(data["local"], analytic, atol=2e-12)

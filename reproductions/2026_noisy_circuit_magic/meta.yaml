@@ -9,7 +9,7 @@ components: [tencirlab.magic, tencirlab.reproduction_io, tencirlab.stabilizer_co
 contributors: ["QingyunQian"]
 status: partial
 scales:
-  test: {device: cpu, runtime: "27 s (4 CPU cores)", memory: "435 MiB peak process RSS"}
+  test: {device: cpu, runtime: "30 s (4 CPU cores)", memory: "440 MiB peak process RSS"}
   default: {device: cpu, runtime: "20 min 54 s (4 CPU cores)", memory: "2.13 GiB peak summed RSS, sampled across workers"}
 card_title: "Decoding fidelity and magic under amplitude damping"
 summary: "Amplitude damping generates single-qubit magic while the decoded logical state concentrates and its finite-size robustness declines."
@@ -19,13 +19,14 @@ setup: >-
   ancillas. Compute success-weighted and equal-encoder fidelities, conditional
   stabilizer robustness, Hilbert–Schmidt distances and pure-state stabilizer
   Rényi entropy using TCNG tableaus, Kraus operators and density matrices.
+  A two-qubit no-jump circuit implements the heralded pure-magic protocol.
 description: >-
-  Figures 1(B), 2(A,B) and 3(B,C) use the paper's sizes or closed forms.
+  Figures 1(B), 2(A,B), 3(B,C) and 4 use the paper's sizes or closed forms.
   Figure 1(C) and the competing-noise cut in 2(C) use exact logical robustness
   through N=8 with 320, 256 and 16 encoders at N=4,6,8. The N=10,12 robustness
   ensembles remain open. The source artwork for 2(C) scales its inset by the
   logical count k=N/2. Figure 3(A) plots both the literal mean distance and its
-  mean square, which agrees more closely with the printed curves. Fidelity RMS differences from Zenodo are 0.00255–0.00329. In 3(A), the four mean-square RMS differences span 0.00045–0.00316 and the literal mean-distance differences span 0.125–0.164.
+  mean square, which agrees more closely with the printed curves. Fidelity RMS differences from Zenodo are 0.00255–0.00329. In 3(A), the four mean-square RMS differences span 0.00045–0.00316 and the literal mean-distance differences span 0.125–0.164. Both measured branches in Fig. 4 yield the same ancilla state after Z feedback, and its entropy agrees with the 200 artwork vertices to RMS 0.00000651.
 paper_scale: >-
   The fidelity simulation covers all 21 strengths at N=8,10,12. Figure 3 covers
   the paper's sizes through N=12 for damping and N=16 for coherent errors.
@@ -42,11 +43,12 @@ references:
   - path: reference/published.npz
     source: >-
       Ballar Trigueros and Marín Guzmán, https://doi.org/10.5281/zenodo.15688890
-      (CC BY 4.0), Fidelity_ED.csv, Rom_AD.csv and AD_traces.csv. Figure 2(C)
-      and Figure 3 readings are calibrated vector vertices from Fig3_v3.pdf and
-      Concent_Bound.pdf in the source of https://arxiv.org/abs/2506.18976v3.
+      (CC BY 4.0), Fidelity_ED.csv, Rom_AD.csv and AD_traces.csv. Figure 2(C),
+      Figure 3 and Figure 4 readings are calibrated vector vertices from Fig3_v3.pdf,
+      Concent_Bound.pdf and Disitll_AD.pdf in the source of https://arxiv.org/abs/2506.18976v3.
 outputs:
   - {target: "Figure 1 · Postselected decoding fidelity and robustness", path: outputs/figure1.png}
   - {target: "Figure 2 · Local magic and competing noise", path: outputs/figure2.png}
   - {target: "Figure 3 · Concentration and coherent-noise contrast", path: outputs/figure3.png}
+  - {target: "Figure 4 · Heralded pure magic after a no-jump outcome", path: outputs/figure4.png}
   - {target: "Numerical observables, sampling errors and grids", path: outputs/observables.npz}

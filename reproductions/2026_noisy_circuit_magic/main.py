@@ -3,7 +3,7 @@ Reproduction of "Nonstabilizerness and Error Resilience in Noisy Quantum Circuit
 Link: https://arxiv.org/abs/2506.18976
 
 Description:
-This script reproduces Figures 1(B,C), 2(A–C) and 3(A–C) using TenCirLab components.
+This script reproduces Figures 1(B,C), 2(A–C) 3(A–C) and 4 using TenCirLab components.
 """
 
 import argparse
@@ -180,6 +180,25 @@ def single_qubit_curves(p):
     return jax.vmap(one)(p).T
 
 
+@jax.jit
+@jax.vmap
+def heralded_magic(p):
+    """Condition on no damping jump, measure the system in X and correct the ancilla."""
+    circuit = tc.Circuit(2)
+    # TensorCircuit installs its gate methods dynamically.
+    # pylint: disable=no-member
+    circuit.h(0)
+    circuit.cnot(0, 1)
+    circuit.any(0, unitary=tc.channels.amplitudedampingchannel(p, 1.0)[0].tensor)
+    circuit.h(0)
+    branches = circuit.state().reshape(2, 2)
+    corrected = jnp.stack((branches[0], tc.gates.pauli_gates[3].tensor @ branches[1]))
+    probability = jnp.sum(jnp.abs(corrected) ** 2, axis=1)
+    states = corrected / jnp.sqrt(probability[:, None])
+    entropy = tc.quantum.stabilizer_renyi_entropy(states[0]) * jnp.log(2.0)
+    return probability, states, entropy
+
+
 def damped_distances(n, count, p):
     d = 1 << (n // 2)
     target = np.zeros((len(p), d**2))
@@ -244,6 +263,14 @@ def simulate(scale):
         "fidelity_n": np.array(list(cfg["fidelity"])),
         "magic_n": np.array(list(cfg["magic"])),
     }
+    values["heralded_p"] = np.sort(
+        np.append(np.linspace(0, 1, 200), 2 * (np.sqrt(2) - 1))
+    )
+    for key, result in zip(
+        ("heralded_probability", "heralded_state", "heralded_sre"),
+        heralded_magic(values["heralded_p"]),
+    ):
+        values[key] = np.asarray(result)
     values["local"] = np.asarray(single_qubit_curves(values["local_p"]))
     for n, count in cfg["fidelity"].items():
         start = perf_counter()

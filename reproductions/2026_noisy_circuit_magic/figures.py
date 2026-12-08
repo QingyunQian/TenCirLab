@@ -184,10 +184,8 @@ def figure_two(out, data):
     )
     p = data["p"][:-1]
     inset = mixed.inset_axes([0.36, 0.51, 0.50, 0.45])
-    scaled = []
     for i, n in enumerate(data["magic_n"]):
         curve = data[f"rom_{n}"][1, :-1]
-        scaled.append(np.log(curve) / (n / 2))
         colour = BLUES[2 * i]
         mixed.errorbar(
             p,
@@ -201,14 +199,10 @@ def figure_two(out, data):
             capsize=1.0,
             label=str(n),
         )
-        inset.plot(p, scaled[-1], "o-", ms=1.7, lw=0.8, color=colour)
-    for low, high in zip(scaled, scaled[1:]):
-        diff = high - low
-        crossings = np.flatnonzero((diff[:-1] > 0) & (diff[1:] <= 0))
-        for j in crossings:
-            xcross = p[j] - diff[j] * (p[j + 1] - p[j]) / (diff[j + 1] - diff[j])
-            if 0.07 < xcross < 0.45:
-                inset.plot(xcross, np.interp(xcross, p, high), "x", ms=4, color="red")
+        scaled = np.log(curve) / (n / 2)
+        se = data[f"rom_se_{n}"][1, :-1] / (curve * (n / 2))
+        inset.fill_between(p, scaled - se, scaled + se, color=colour, alpha=0.12)
+        inset.plot(p, scaled, "o-", ms=1.7, lw=0.8, color=colour)
     inset.set(xlim=(0.07, 0.45), xlabel=r"$p$", ylabel=r"$\ln\mathcal{R}(\rho)/k$")
     inset.tick_params(labelsize=6, direction="in", pad=1)
     inset.xaxis.label.set_size(8)
@@ -286,6 +280,73 @@ def figure_three(out, data):
     plt.close(fig)
 
 
+def figure_four(out, data):
+    fig, ax = plt.subplots(figsize=(7, 3.15), layout="constrained")
+    ax.plot(data["heralded_p"], data["heralded_sre"], color="#0874ff", lw=1.55)
+    ax.set(
+        xlabel=r"$p$",
+        ylabel=r"$\widetilde{\mathcal{M}}_2(|\Psi_p\rangle)$",
+        xlim=(-0.03, 1.03),
+        ylim=(-0.008, 0.299),
+        xticks=[0, 0.25, 0.5, 0.75, 1],
+        yticks=np.arange(0, 0.26, 0.05),
+    )
+    ax.tick_params(direction="in", top=True, right=True)
+    circuit = ax.inset_axes([0.025, 0.48, 0.57, 0.48])
+    circuit.set(xlim=(0, 1), ylim=(0, 1))
+    circuit.axis("off")
+    upper, lower = 0.49, 0.17
+    for y, label in [(upper, r"$S$"), (lower, r"$A$")]:
+        circuit.plot([0.06, 0.86], [y, y], color="black", lw=0.95)
+        circuit.text(0.045, y, label, va="center", ha="right")
+    circuit.plot([0.22, 0.22], [lower, upper], color="black", lw=0.9)
+    circuit.plot(0.22, upper, "ko", ms=2.7)
+    circuit.plot(0.22, lower, "ko", mfc="white", ms=7)
+    circuit.plot(0.22, lower, "k+", ms=6)
+    circuit.annotate(
+        "Assert\nNo Click",
+        (0.47, upper),
+        (0.47, 0.81),
+        ha="center",
+        va="bottom",
+        fontsize=7.8,
+        arrowprops={"arrowstyle": "<-", "lw": 0.7, "shrinkA": 0, "shrinkB": 0},
+    )
+    for x, y, label in [
+        (0.125, upper, r"$H$"),
+        (0.375, upper, r"$\mathrm{AD}_p$"),
+        (0.55, upper, r"$H$"),
+        (0.66, upper, r"$M_Z$"),
+        (0.84, lower, r"$Z^b$"),
+    ]:
+        circuit.text(
+            x,
+            y,
+            label,
+            ha="center",
+            va="center",
+            fontsize=8.5,
+            zorder=3,
+            bbox={
+                "boxstyle": "square,pad=.16",
+                "fc": "white",
+                "ec": "black",
+                "lw": 0.8,
+            },
+        )
+    for shift in (-0.008, 0.008):
+        circuit.plot(
+            [0.685, 0.84 + shift, 0.84 + shift],
+            [upper + shift, upper + shift, lower + 0.04],
+            color="black",
+            lw=0.7,
+        )
+    circuit.text(0.825, upper + 0.09, r"$b\in\{0,1\}$", ha="center", fontsize=8)
+    circuit.text(0.895, lower, r"$|\Psi_p\rangle$", va="center", fontsize=9)
+    fig.savefig(out / "figure4.png", dpi=195)
+    plt.close(fig)
+
+
 def draw(out, data):
     with plt.rc_context(
         {
@@ -300,3 +361,4 @@ def draw(out, data):
         figure_one(out, data)
         figure_two(out, data)
         figure_three(out, data)
+        figure_four(out, data)
