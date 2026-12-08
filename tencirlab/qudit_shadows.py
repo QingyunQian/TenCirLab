@@ -291,7 +291,9 @@ def clifford_orbit_kappa_hat(
     log_d = np.log(float(d))
     exps = n * (g_exp - 3)
     g_scaled = np.where(exps == 0, 1.0, np.exp(np.clip(exps * log_d, -745.0, 0.0)))
-    alpha_s = np.linalg.solve(g_scaled, tr_t**n_magic)
+    # At n = 1 the 2(d + 1) operators r(T) span a (2d + 1)-dim commutant (exact 1D
+    # nullspace, next singular value >= 8/9), so solve via minimum-norm lstsq.
+    alpha_s = np.linalg.lstsq(g_scaled, tr_t**n_magic, rcond=1e-12)[0]
     d_inv = 0.0 if n * log_d > 700.0 else float(np.exp(-n * log_d))
     return basis, (1.0 + d_inv) * (1.0 + 2.0 * d_inv) * alpha_s
 

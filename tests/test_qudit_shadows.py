@@ -164,9 +164,10 @@ def test_stochastic_lagrangian_and_stabilizer_shadow_norm(d: int) -> None:
     assert basis.shape == (2 * (d + 1), 3, 6)
     # All subspaces are distinct
     assert len({b.tobytes() for b in basis}) == 2 * (d + 1)
-    # Match Eq. (11) at n=1, 2, 50 for k=0 via kappa_hat
+    # Match Eq. (11) at n=1, 2, 50 for k=0 via kappa_hat (n=1 has rank 2d + 1)
     for n in (1, 2, 50):
         _, khat = qs.clifford_orbit_kappa_hat(d, n, n_magic=0)
+        assert np.ptp(khat) < 1e-12
         d_inv = 0.0 if n == 50 else float(d) ** (-n)
         from_kh = (
             ((1.0 + d_inv) / (1.0 + 2.0 * d_inv)) * float(np.sum(khat))
