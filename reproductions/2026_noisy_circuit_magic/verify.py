@@ -1,0 +1,126 @@
+"""Check the independent circuit outputs against the analytical and archived curves."""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+import tensorcircuit as tc
+
+from tencirlab.reproduction_io import add_output_argument, output_directory
+
+
+def rms(delta):
+    return np.sqrt(np.mean(np.asarray(delta) ** 2))
+
+
+def compare(label, actual, reference, tolerance):
+    error = rms(actual - reference)
+    print(f"{label}: RMS {error:.6g} (limit {tolerance:.4g})")
+    assert error < tolerance, label
+    return error
+
+
+def check_depolarizing():
+    strengths = np.linspace(0, 1, 17)
+    inputs = (
+        np.array([1.0, 0.0]),
+        np.array([1.0, 1.0]) / np.sqrt(2),
+        np.array([1.0, np.exp(1j * np.pi / 4)]) / np.sqrt(2),
+    )
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        for state, initial_norm in zip(inputs, (1.0, 1.0, np.sqrt(2))):
+            observed = []
+            for p in strengths:
+                circuit = tc.DMCircuit(1, inputs=state)
+                circuit.apply_general_kraus(
+                    tc.channels.depolarizingchannel(p / 4, p / 4, p / 4), 0
+                )
+                bloch = [np.real(circuit.expectation_ps(**{a: [0]})) for a in "xyz"]
+                observed.append(max(1.0, np.linalg.norm(bloch, ord=1)))
+            np.testing.assert_allclose(
+                observed, np.maximum(1.0, (1 - strengths) * initial_norm), atol=2e-12
+            )
+
+
+def verify(data, ref):
+    p = data["local_p"]
+    analytic = np.stack((p + np.sqrt(2 * (1 - p)), p + np.sqrt(1 - p), np.ones_like(p)))
+    np.testing.assert_allclose(data["local"], analytic, atol=2e-12)
+    np.testing.assert_allclose(data["local"], ref["local"][[2, 3, 1]], atol=1e-7)
+    np.testing.assert_allclose(data["phase_alpha"][-1], 0.0, atol=5e-8)
+    pc = data["phase_p"][-1]
+    np.testing.assert_allclose(2 - pc + 2 * np.sqrt(1 - pc), 2**1.5, atol=1e-12)
+    np.testing.assert_allclose(
+        2
+        - data["phase_p"]
+        + 2 * np.sqrt(1 - data["phase_p"]) * np.cos(data["phase_alpha"]),
+        2**1.5,
+        atol=2e-12,
+    )
+    np.testing.assert_allclose(data["theory"][:, 0], 1.0, atol=2e-12)
+    np.testing.assert_allclose(
+        data["theory"][:, -1], 2.0 ** (-data["theory_n"] / 2), atol=2e-12
+    )
+    for n in data["magic_n"]:
+        r = data[f"rom_{n}"]
+        assert np.min(r) >= 1 - 1e-8
+        np.testing.assert_allclose(r[0, [0, -1]], 1.0, atol=3e-6)
+    if 12 not in data["fidelity_n"]:
+        return
+    for i, n in enumerate([8, 10, 12], 1):
+        compare(
+            f"Fig. 1B N={n} quenched vs Zenodo",
+            data[f"fidelity_{n}"],
+            ref["fidelity"][i],
+            0.014,
+        )
+        compare(
+            f"Fig. 1B N={n} success-weighted vs Eq. (3)",
+            data[f"weighted_{n}"],
+            np.interp(data["p"], data["dense"], data["theory"][i - 1]),
+            0.014,
+        )
+    for i, n in enumerate([6, 8, 10, 12], 1):
+        if n in data["magic_n"]:
+            mixed, se = data[f"rom_{n}"][1, :-1], data[f"rom_se_{n}"][1, :-1]
+            compare(f"Fig. 2C N={n}", mixed, ref["mixed"][i], 0.02 + 3 * rms(se))
+            if n >= 8:
+                compare(
+                    f"Fig. 1C N={n}",
+                    data[f"rom_{n}"][0],
+                    ref["rom"][i - 1],
+                    0.01 + 3 * rms(data[f"rom_se_{n}"][0]),
+                )
+        root, squared = data[f"hs_ad_{n}"]
+        err = compare(
+            f"Fig. 3A N={n} mean squared distance", squared, ref["hs_ad"][i], 0.02
+        )
+        root_err = rms(root - ref["hs_ad"][i])
+        print(f"Fig. 3A N={n} literal mean distance: RMS {root_err:.6g}")
+        assert root_err > 0.08 and err < root_err / 5
+    physical = np.arange(6, 13, 2)[:, None]
+    logrom = np.log(ref["mixed"][1:, 2:10])
+    target = ref["mixed_inset"][1:]
+    compare("Published Fig. 2C inset using k", logrom / (physical / 2), target, 5e-5)
+    print(f"Published Fig. 2C inset using N: RMS {rms(logrom/physical-target):.6g}")
+    for i, n in enumerate(data["coherent_n"], 1):
+        distance, entropy = data[f"coherent_{n}"]
+        compare(f"Fig. 3B N={n}", distance, ref["hs_coherent"][i], 0.03)
+        if n >= 8:
+            compare(f"Fig. 3C N={n}", entropy, ref["sre"][i - 1], 0.08)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_output_argument(parser)
+    args = parser.parse_args()
+    out = output_directory(parser, __file__, args.out)
+    reference = Path(__file__).resolve().parent / "reference" / "published.npz"
+    with np.load(out / "observables.npz") as data, np.load(reference) as source:
+        verify(data, source)
+    check_depolarizing()
+    print("Noisy circuit magic checks passed.")
+
+
+if __name__ == "__main__":
+    main()
