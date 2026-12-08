@@ -88,7 +88,8 @@ def aklt_bond_and_mps(n_sites: int):
     raw = [jnp.asarray(np.einsum("al,ldr->adr", left, bulk))]
     raw.extend(jnp.asarray(bulk) for _ in range(n_sites - 2))
     raw.append(jnp.asarray(np.einsum("ldr,rb->ldb", bulk, right)))
-    return sz, h_bond, qs.right_canonicalize_mps(raw)
+    rc = tc.MPSCircuit(n_sites, dim=3, tensors=raw, center_position=None).get_tensors()
+    return sz, h_bond, rc
 
 
 def run_figure1(cfg):

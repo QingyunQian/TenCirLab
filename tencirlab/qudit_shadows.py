@@ -1,12 +1,15 @@
 """
 Qudit classical shadow estimation, third-moment commutants, and magic-boosted samplers.
 
-Supports prime local dimensions ``d >= 2`` in pure JAX (with exact ``F_d`` setup in
-NumPy): complete stabilizer MUB local shadows with right-canonical MPS sampling,
-exact global Clifford + ``k T`` third-moment shadow norms via the stochastic
-Lagrangian basis ``Sigma_{3,3}(d)`` (``B <-> C``-paired GEMMs and conjugate-paired
-prime-DFT convolutions), uniform ``Sp(2n, F_d)`` sampling, reverse-gadgetized stabilizer
-overlap probabilities, and exact Clifford-invariant global Born shot sampling.
+Single-qudit gates, complete stabilizer MUB local shadows with right-canonical MPS
+sampling, ``random_symplectic``, ``symplectic_intersection_probs``, rank-1 shadow
+norms, depolarized fidelity variances, and ``sample_global_fidelity_shots`` support
+all prime local dimensions ``d >= 2``. The stochastic Lagrangian commutant APIs
+(``stochastic_lagrangian_basis``, ``clifford_orbit_kappa_hat``,
+``prepare_shadow_norm_plan``, ``shadow_norm_dense_batch``,
+``shadow_norm_diagonal_batch``) and ``gadgetized_overlap_prob`` require odd primes
+``d >= 3``. Numerical solves and tensor kernels run in JAX (enable x64 at entry
+points); exact integer ``F_d`` basis and Gram-exponent setup runs in NumPy.
 """
 
 from functools import partial
@@ -81,18 +84,6 @@ def local_shadow_lookup_2site(
     return jnp.einsum(
         "ikjl,abji,cdlk->abcd", operator.reshape(d, d, d, d), snaps, snaps
     )
-
-
-def right_canonicalize_mps(tensors: list[jax.Array]) -> list[jax.Array]:
-    """Bring an open-boundary MPS ``[(chi_l, d, chi_r), ...]`` to right-canonical."""
-    out = [jnp.asarray(t, dtype=jnp.complex128) for t in tensors]
-    for j in range(len(out) - 1, 0, -1):
-        cl, d, cr = out[j].shape
-        q, r = jnp.linalg.qr(out[j].reshape(cl, d * cr).T.conj(), mode="reduced")
-        out[j] = q.T.conj().reshape(q.shape[1], d, cr)
-        out[j - 1] = jnp.einsum("ldr,rk->ldk", out[j - 1], r.T.conj())
-    out[0] = out[0] / jnp.linalg.norm(out[0])
-    return out
 
 
 def _sample_mub_mps_block(
@@ -224,7 +215,7 @@ def _nullspace_rows_mod(mat: np.ndarray, d: int) -> np.ndarray:
 
 
 def stochastic_lagrangian_basis(d: int) -> np.ndarray:
-    """Enumerate the ``2(d + 1)`` stochastic Lagrangian subspaces ``Sigma_{3,3}(d)``."""
+    """Enumerate ``2(d + 1)`` subspaces ``Sigma_{3,3}(d)`` for odd prime ``d >= 3``."""
     out: list[np.ndarray] = []
     eye3 = np.eye(3, dtype=np.int64)
     if d == 3:
@@ -260,25 +251,29 @@ def stochastic_lagrangian_basis(d: int) -> np.ndarray:
 
 def _magic_state_lagrangian_traces(
     basis: np.ndarray, d: int, magic_coeff: int = 1
-) -> np.ndarray:
-    """Return real traces ``Tr(r(T) |T^dag><T^dag|^{otimes 3})`` for each ``T``."""
+) -> jax.Array:
+    """Return JAX float64 traces ``Tr(r(T) |T^dag><T^dag|^{otimes 3})`` (odd ``d``)."""
     grid = np.arange(d, dtype=np.int64)
     c3 = np.stack(np.meshgrid(grid, grid, grid, indexing="ij"), axis=-1).reshape(-1, 3)
+    vecs = jnp.asarray(np.einsum("rc,mck->mrk", c3, basis) % d, dtype=jnp.int32)
     mod = 9 if d == 3 else d
-    psi_t = np.exp(-2j * np.pi * ((magic_coeff * (grid**3)) % mod) / mod) / np.sqrt(d)
-    tr_t = np.zeros(basis.shape[0], dtype=np.float64)
-    for i in range(basis.shape[0]):
-        v = (c3 @ basis[i]) % d
-        ax = psi_t[v[:, 0]] * psi_t[v[:, 1]] * psi_t[v[:, 2]]
-        ay = psi_t[v[:, 3]] * psi_t[v[:, 4]] * psi_t[v[:, 5]]
-        tr_t[i] = float(np.sum(np.conj(ax) * ay).real)
-    return tr_t
+    exp = jnp.asarray((magic_coeff * (grid**3)) % mod, dtype=jnp.float64)
+    psi_t = jnp.exp(-2j * jnp.pi * exp / mod) / jnp.sqrt(float(d))
+    ax = psi_t[vecs[:, :, 0]] * psi_t[vecs[:, :, 1]] * psi_t[vecs[:, :, 2]]
+    ay = psi_t[vecs[:, :, 3]] * psi_t[vecs[:, :, 4]] * psi_t[vecs[:, :, 5]]
+    return jnp.sum(jnp.conj(ax) * ay, axis=1).real
 
 
 def clifford_orbit_kappa_hat(
     d: int, n: int, n_magic: int = 0, magic_coeff: int = 1
-) -> tuple[np.ndarray, np.ndarray]:
-    """Compute normalized third-moment coefficients ``kappa_hat`` for ``Cl(n,d)+kT``."""
+) -> tuple[np.ndarray, jax.Array]:
+    """
+    Normalized third-moment coefficients ``kappa_hat`` for ``Cl(n, d) + k T``.
+
+    Requires odd prime ``d >= 3``, ``n >= 1``, and ``0 <= n_magic <= n`` (with JAX
+    x64 enabled at the entry point). Keeps ``F_d`` basis and Gram exponents in NumPy
+    and solves the floating-point minimum-norm system in JAX.
+    """
     basis = stochastic_lagrangian_basis(d)
     m = basis.shape[0]
     g_exp = np.zeros((m, m), dtype=np.int64)
@@ -288,20 +283,24 @@ def clifford_orbit_kappa_hat(
             g_exp[i, j] = g_exp[j, i] = 6 - rk
 
     tr_t = _magic_state_lagrangian_traces(basis, d, magic_coeff=magic_coeff)
-    log_d = np.log(float(d))
-    exps = n * (g_exp - 3)
-    g_scaled = np.where(exps == 0, 1.0, np.exp(np.clip(exps * log_d, -745.0, 0.0)))
+    log_d = jnp.log(jnp.float64(d))
+    exps = jnp.asarray(n * (g_exp - 3), dtype=jnp.float64)
+    g_scaled = jnp.where(exps == 0, 1.0, jnp.exp(jnp.clip(exps * log_d, -745.0, 0.0)))
     # At n = 1 the 2(d + 1) operators r(T) span a (2d + 1)-dim commutant (exact 1D
-    # nullspace, next singular value >= 8/9), so solve via minimum-norm lstsq.
-    alpha_s = np.linalg.lstsq(g_scaled, tr_t**n_magic, rcond=1e-12)[0]
-    d_inv = 0.0 if n * log_d > 700.0 else float(np.exp(-n * log_d))
+    # nullspace, next singular value >= 8/9), so solve via minimum-norm lstsq in JAX.
+    alpha_s = jnp.linalg.lstsq(g_scaled, tr_t**n_magic, rcond=1e-12)[0]
+    d_inv = jnp.where(n * log_d > 700.0, 0.0, jnp.exp(-n * log_d))
     return basis, (1.0 + d_inv) * (1.0 + 2.0 * d_inv) * alpha_s
 
 
 def stabilizer_projector_shadow_norm(
     d: int, n: int, n_magic: int = 0, magic_coeff: int = 1
 ) -> float:
-    """Exact squared shadow norm ``||O_0||_sh^2`` of a rank-1 stabilizer projector."""
+    """
+    Exact ``||O_0||_sh^2`` of a rank-1 stabilizer projector under ``Cl(n, d) + k T``.
+
+    Supports any prime ``d >= 2``, ``n >= 1``, and ``0 <= n_magic <= n``.
+    """
     log_d = np.log(float(d))
     d_inv = 0.0 if n * log_d > 700.0 else float(np.exp(-n * log_d))
     norm2_sq = 1.0 - d_inv
@@ -313,7 +312,7 @@ def stabilizer_projector_shadow_norm(
         pref = (1.0 + d_inv) / (1.0 + float(d) * d_inv)
         return norm2_sq * pref * (2.0 * d - 1.0 - float(d) * d_inv)
     _, khat = clifford_orbit_kappa_hat(d, n, n_magic=n_magic, magic_coeff=magic_coeff)
-    t3 = ((1.0 + d_inv) / (1.0 + 2.0 * d_inv)) * float(np.sum(khat))
+    t3 = ((1.0 + d_inv) / (1.0 + 2.0 * d_inv)) * float(jnp.sum(khat))
     return t3 - 4.0 * (1.0 + d_inv) + (1.0 + d_inv) ** 2
 
 
@@ -325,7 +324,12 @@ def global_fidelity_variance(
     depol_p: float = 0.0,
     magic_coeff: int = 1,
 ) -> float:
-    """Exact single-shot variance of global shadow fidelity on a depolarized state."""
+    """
+    Exact single-shot variance of global shadow fidelity on a depolarized target.
+
+    For any prime ``d >= 2``, ``0 <= n_magic <= n``, and ``0 <= n_state_magic <= n``
+    for ``|Psi>`` equal up to Clifford to ``(T|+>)^{otimes t1} |0>^{otimes(n-t1)}``.
+    """
     log_d = np.log(float(d))
     d_inv = 0.0 if n * log_d > 700.0 else float(np.exp(-n * log_d))
     if d == 2:
@@ -336,10 +340,10 @@ def global_fidelity_variance(
             d, n, n_magic=n_magic, magic_coeff=magic_coeff
         )
         if n_state_magic == 0:
-            moment = float(np.sum(khat))
+            moment = float(jnp.sum(khat))
         else:
             tr_t = _magic_state_lagrangian_traces(basis, d, magic_coeff=magic_coeff)
-            moment = float(np.dot(khat, tr_t**n_state_magic))
+            moment = float(jnp.dot(khat, tr_t**n_state_magic))
         var_pure = ((1.0 + d_inv) / (1.0 + 2.0 * d_inv)) * moment - 4.0
     var_mix = 1.0 - d_inv * d_inv
     return (
@@ -367,9 +371,9 @@ def _lift_site_index(site_map: np.ndarray, d: int, n: int) -> np.ndarray:
 
 def prepare_shadow_norm_plan(d: int, n: int) -> dict[str, Any]:
     """
-    Split ``Sigma_{3,3}(d)`` for traceless Hermitian operators into ``(d - 1) / 2``
-    ``B <-> C``-paired GEMM maps, ``(d + 1) / 2`` conjugate-paired prime-DFT
-    circular-convolution maps, and diagonal convolution tables.
+    Precompute ``Sigma_{3,3}(d)`` contraction maps for odd prime ``d >= 3`` and
+    traceless Hermitian operators: ``(d - 1) / 2`` ``B <-> C``-paired GEMMs,
+    ``(d + 1) / 2`` conjugate-paired prime-DFT convolutions, and diagonal tables.
     """
     basis = stochastic_lagrangian_basis(d)
     key_to_idx = {basis[i].tobytes(): i for i in range(basis.shape[0])}
@@ -510,7 +514,7 @@ def _shadow_norm_dense_one(op, weights, indices, dft, d: int, n: int):
 def shadow_norm_dense_batch(
     operators: jax.Array, kappa_hats: jax.Array, plan: dict[str, Any]
 ) -> jax.Array:
-    """Exact squared shadow norms for ``(batch, D, D)`` traceless Hermitian ops."""
+    """Exact ``||O_0||_sh^2`` for ``(batch, D, D)`` Hermitian ops (odd prime ``d``)."""
     g, f = plan["gemm_pairs"], plan["fft_pairs"]
     kh = jnp.asarray(kappa_hats, dtype=jnp.float64)
     gw = kh[:, g[:, 0]].T + jnp.asarray(g[:, 0] != g[:, 1])[:, None] * kh[:, g[:, 1]].T
@@ -557,13 +561,11 @@ def _shadow_norm_diag_jit(c_batch, w_id, w_sq, w_conv, conv_u, conv_a, d: int, n
 def shadow_norm_diagonal_batch(
     diags: jax.Array, kappa_hats: jax.Array, plan: dict[str, Any]
 ) -> jax.Array:
-    """Exact squared shadow norms for ``(batch, D)`` traceless diagonal vectors."""
-    w_id = jnp.asarray(kappa_hats[:, plan["swap23_idx"]], dtype=jnp.float64)
-    w_sq = jnp.asarray(
-        np.sum(np.asarray(kappa_hats)[:, plan["diag_sq_indices"]], axis=1),
-        dtype=jnp.float64,
-    )
-    w_cv = jnp.asarray(kappa_hats[:, plan["diag_conv_indices"]], dtype=jnp.float64).T
+    """Exact ``||O_0||_sh^2`` for ``(batch, D)`` diagonals (odd prime ``d >= 3``)."""
+    kh = jnp.asarray(kappa_hats, dtype=jnp.float64)
+    w_id = kh[:, plan["swap23_idx"]]
+    w_sq = jnp.sum(kh[:, plan["diag_sq_indices"]], axis=1)
+    w_cv = kh[:, plan["diag_conv_indices"]].T
     return _shadow_norm_diag_jit(
         diags,
         w_id,
@@ -753,7 +755,7 @@ def gadgetized_overlap_prob(
 def symplectic_intersection_probs(
     n: int, n_meas: int, d: int, n_state_magic: int = 0
 ) -> np.ndarray:
-    """Exact ``F_d^{2n}`` isotropic intersection DP ``P(q_0)`` or ``P(q_0, s)``."""
+    """Exact ``F_d^{2n}`` isotropic intersection DP (``n_state_magic in {0, 1}``)."""
     log_d = np.log(float(d))
 
     def pow_neg(exp: int) -> float:
@@ -941,7 +943,13 @@ def sample_global_fidelity_shots(
     magic_coeff: int = 1,
     block_size: int = 8192,
 ) -> jax.Array:
-    """Draw exact i.i.d. global shadow fidelity estimators on depolarized states."""
+    """
+    Domain: prime ``d >= 2``, ``n_magic in {0, 1, 2}`` (``n >= n_magic``),
+    ``n_state_magic in {0, 1}``, ``depol_p in [0, 1]``. Target ``|Psi><Psi|`` and input
+    ``depol_p * I/D + (1 - depol_p) * |Psi><Psi|``, for stabilizer ``|Psi>`` such as
+    ``|GHZ(n, d)>`` (``n_state_magic=0``) or single-site-``T`` ``T_1 |GHZ(n, d)>``
+    (``n_state_magic=1``). Other magic counts are unsupported.
+    """
     log_d = np.log(float(d))
     scale_d = 1.0 + (0.0 if n * log_d > 700.0 else float(np.exp(-n * log_d)))
     ft_mat = qudit_fourier(d) @ qudit_magic_t(d, coeff=magic_coeff)

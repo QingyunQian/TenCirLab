@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 
+import jax
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,6 +17,8 @@ from tencirlab.reproduction_io import (  # pylint: disable=C0413
     add_output_argument,
     output_directory,
 )
+
+jax.config.update("jax_enable_x64", True)
 
 
 def theorem4_gamma(d: int, k: int) -> float:

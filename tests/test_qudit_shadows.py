@@ -133,7 +133,7 @@ def test_local_mub_mps_sampler_matches_exact_and_sample_mps() -> None:
         jnp.asarray(bulk),
         jnp.asarray(np.einsum("ldr,rb->ldb", bulk, right)),
     ]
-    rc = qs.right_canonicalize_mps(raw)
+    rc = tc.MPSCircuit(3, dim=3, tensors=raw, center_position=None).get_tensors()
     padded = brickwork_mps.pad_mps(rc, 2)
 
     # Check fixed Z-basis probabilities match tencirlab.mps_sampling.sample_mps
@@ -164,13 +164,14 @@ def test_stochastic_lagrangian_and_stabilizer_shadow_norm(d: int) -> None:
     assert basis.shape == (2 * (d + 1), 3, 6)
     # All subspaces are distinct
     assert len({b.tobytes() for b in basis}) == 2 * (d + 1)
-    # Match Eq. (11) at n=1, 2, 50 for k=0 via kappa_hat (n=1 has rank 2d + 1)
+    # Match Eq. (11) at n=1, 2, 50 for k=0 via JAX kappa_hat (n=1 has rank 2d + 1)
     for n in (1, 2, 50):
         _, khat = qs.clifford_orbit_kappa_hat(d, n, n_magic=0)
-        assert np.ptp(khat) < 1e-12
+        assert isinstance(khat, jax.Array)
+        assert float(jnp.ptp(khat)) < 1e-12
         d_inv = 0.0 if n == 50 else float(d) ** (-n)
         from_kh = (
-            ((1.0 + d_inv) / (1.0 + 2.0 * d_inv)) * float(np.sum(khat))
+            ((1.0 + d_inv) / (1.0 + 2.0 * d_inv)) * float(jnp.sum(khat))
             - 4.0 * (1.0 + d_inv)
             + (1.0 + d_inv) ** 2
         )

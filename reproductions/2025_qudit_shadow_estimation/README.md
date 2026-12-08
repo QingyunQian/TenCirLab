@@ -4,32 +4,35 @@ Reproduction of Chengsi Mao, Changhao Yi, and Huangjun Zhu,
 *Phys. Rev. Lett.* **134**, 160801 (2025)
 ([arXiv:2410.13572](https://arxiv.org/abs/2410.13572)).
 
-## Target Scope
+## Target Scope & Status (`partial`)
 
-All five numerical figures of the published Letter are reproduced at full paper
-scale in double precision (`float64` / `complex128`):
+All five numerical figures of the published Letter are executed at full paper
+scale in double precision (`float64` / `complex128`) strictly following the
+printed equations. The reproduction is marked **`partial`** because two panels
+— Figure 3 (right) and Figure 6 (lower row as $p \to 1$, plus upper-row scatter)
+— as well as the small-$n$ $d = 2$ markers of Figure 1 exhibit quantitative
+discrepancies against the published plots even though all estimators match exact
+analytical benchmarks (see detailed notes below).
 
-- **Figure 1** (`outputs/figure1.png`): Exact squared shadow norm
-  $\|\mathfrak{O}_0\|_{\mathrm{sh}}^2$ of a rank-1 stabilizer-state projector
-  for $n \in [1, 50]$ and primes $d \in \{2, 3, 5, 7, 11, 13, 17, 19\}$ under
-  global Clifford ($k = 0$) and Clifford $+$ 1 canonical $T$ gate ($k = 1$).
-- **Figure 3** (`outputs/figure3.png`): Local qutrit ($d = 3$) Clifford shadow
-  estimation on the 1D open-boundary spin-1 AKLT chain Eq. (14): two-point
-  correlation $\langle S_0^z S_i^z \rangle$ ($n = 10$, $10^5$ shots) and
-  ground-energy MSE vs sample number $N \in [10^4, 10^5]$ ($n = 10, 50$,
-  $100$ independent runs).
-- **Figure 4** (`outputs/figure4.png`): Global Clifford $+ kT$ ($k \in \{0, 1, 2\}$)
-  fidelity estimation inverse MSE $1 / \langle \varepsilon^2 \rangle$ vs
-  $N \in [10^3, 10^4]$ ($100$ runs) on $n = 100$ qudits for $|\mathrm{GHZ}(100, d)\rangle$
-  and $T_1 |\mathrm{GHZ}(100, d)\rangle$ across all eight primes.
-- **Figure 5** (`outputs/figure5.png`): Exact shadow-norm distributions of
-  $2{,}000$ random two-qudit traceless normalized observables (a) and $2{,}000$
-  random two-qudit diagonal traceless normalized observables (b) for
-  $d \in \{3, 5, 7, 11, 13, 17\}$ and $k \in \{0, 1, 2\}$.
-- **Figure 6** (`outputs/figure6.png`): Genuine multipartite entanglement (GME)
-  detection on depolarized $n = 100$ GHZ states
-  $\rho = p\mathbb{I}/D + (1 - p)|\mathrm{GHZ}\rangle\langle\mathrm{GHZ}|$
-  ($d \in \{3, 5, 7\}$, $k \in \{0, 1, 2\}$, $N = 5{,}000$, $100$ runs).
+- **Quantitative agreement**:
+  - **Figure 1** (`outputs/figure1.png`): odd primes $d \in \{3, 5, 7, 11, 13, 17, 19\}$
+    for $n \in [1, 50]$, $k \in \{0, 1\}$, and $d = 2$ large-$n$ asymptote ($3$).
+  - **Figure 3 (left)** (`outputs/figure3.png`): 1D open-boundary spin-1 AKLT
+    two-point correlation $\langle S_0^z S_i^z \rangle$ ($n = 10$, $10^5$ shots).
+  - **Figure 4(a–f)** (`outputs/figure4.png`): global Clifford $+ kT$ ($k \in \{0, 1, 2\}$)
+    fidelity inverse MSE at $n = 100$ for $|\mathrm{GHZ}\rangle$ and $T_1|\mathrm{GHZ}\rangle$
+    across all eight primes ($N \in [10^3, 10^4]$, 100 runs).
+  - **Figure 6 (upper-row mean line & low-$p$ SD)** (`outputs/figure6.png`):
+    fidelity $F = 1 - p + p/D$, GME threshold $F > 1/d$, and small-$p$ SD reduction
+    at $n = 100$, $N = 5{,}000$, 100 runs ($d \in \{3, 5, 7\}$).
+- **Unspecified sampling measure (distributional agreement)**:
+  - **Figure 5(a–b)** (`outputs/figure5.png`): $2{,}000$ random two-qudit traceless
+    normalized observables and $2{,}000$ random diagonal observables per odd prime
+    $d \in \{3, 5, 7, 11, 13, 17\}$, $k \in \{0, 1, 2\}$ (note $d = 17$ satisfies
+    the exact 2-design lower bound $290/289 \approx 1.0035$).
+- **Quantitative discrepancies vs. published plots (exact printed formulas retained)**:
+  - **Figure 1 ($d = 2$, small $n$)**, **Figure 3 (right, ground-energy MSE under Eq. (14))**,
+    and **Figure 6 (upper-row scatter & lower-row SD as $p \to 1$)**.
 
 *Figure 2* in the Letter is a schematic circuit diagram and is out of scope.
 
@@ -44,10 +47,12 @@ The reusable pure-JAX component `tencirlab/qudit_shadows.py` provides:
    `estimate_local_mub_nn_energy_runs`). Because every local unitary preserves
    right-canonicality, per-shot random product bases need no right-environment
    recomputation.
-2. **Exact third-moment stochastic Lagrangian commutant**:
+2. **Exact third-moment stochastic Lagrangian commutant (odd primes $d \ge 3$)**:
    `stochastic_lagrangian_basis` enumerates all $2(d + 1)$ subspaces of
-   $\Sigma_{3,3}(d)$ in $O(d)$ time; `clifford_orbit_kappa_hat` solves the
-   overflow-safe Gram system $d^{n(g_{ij}-3)}$; `prepare_shadow_norm_plan`
+   $\Sigma_{3,3}(d)$ in $O(d)$ integer $\mathbb{F}_d$ setup; `clifford_orbit_kappa_hat`
+   solves the overflow-safe Gram system $d^{n(g_{ij}-3)}$ via minimum-norm
+   `jax.numpy.linalg.lstsq` (handling the exact rank-$(2d + 1)$ $n = 1$ case);
+   `prepare_shadow_norm_plan`
    decomposes $\Sigma_{3,3}(d)$ for traceless Hermitian operators into
    $(d - 1)/2$ $B \leftrightarrow C$-paired direct-sum GEMMs and $(d + 1)/2$
    conjugate-paired batched $n$-dimensional prime-length DFT convolutions
@@ -61,10 +66,11 @@ The reusable pure-JAX component `tencirlab/qudit_shadows.py` provides:
    Clifford-invariant reduction using a 4-stratum stabilizer-isometry cover over
    all $(d^2 + 1)(d + 1)$ projective lines in $\mathbb{F}_d^4$ for $k = 2$).
 
-Exact AKLT ground energy and two-point correlations are checked with
-`tc.MPSCircuit`, and padded MPS tensors reuse `tencirlab.brickwork_mps.pad_mps`.
-Fixed computational-basis MPS sampling is cross-checked against
-`tencirlab.mps_sampling.sample_mps` in `tests/test_qudit_shadows.py`.
+AKLT MPS canonicalization at site 0 reuses
+`tc.MPSCircuit(..., center_position=None).get_tensors()`, exact ground energy and
+two-point correlations are checked with `tc.MPSCircuit`, and padded MPS tensors
+reuse `tencirlab.brickwork_mps.pad_mps`. Fixed computational-basis MPS sampling is
+cross-checked against `tencirlab.mps_sampling.sample_mps` in `tests/test_qudit_shadows.py`.
 
 ## Key Numerical Results (Default / Full Paper Scale)
 
