@@ -183,19 +183,62 @@ def test_stochastic_lagrangian_and_stabilizer_shadow_norm(d: int) -> None:
     )
 
 
-def test_stabilizer_shadow_norm_known_magic_values() -> None:
-    # Verified against brute-force Cl(1, d) third moment
-    np.testing.assert_allclose(
-        qs.stabilizer_projector_shadow_norm(2, 1, n_magic=0), 0.75, atol=1e-14
-    )
+def _enumerate_single_qudit_cliffords(d: int) -> list[np.ndarray]:
+    """Enumerate Cl(1, d) modulo global phase via BFS from H_d and S_d."""
+    h_mat = np.asarray(tc.quditgates.h_matrix_func(d), dtype=np.complex128)
+    s_mat = np.asarray(tc.quditgates.s_matrix_func(d), dtype=np.complex128)
+    x_mat = np.asarray(tc.quditgates.x_matrix_func(d), dtype=np.complex128)
+    gens = (h_mat, s_mat, x_mat)
+
+    def _canon(u: np.ndarray) -> tuple[bytes, np.ndarray]:
+        flat = u.reshape(-1)
+        idx = int(np.argmax(np.abs(flat) > 1e-7))
+        v = u * np.exp(-1j * np.angle(flat[idx]))
+        key = (
+            np.rint(np.concatenate([v.real.ravel(), v.imag.ravel()]) * 1e6)
+            .astype(np.int64)
+            .tobytes()
+        )
+        return key, v
+
+    seen: dict[bytes, np.ndarray] = {}
+    k0, u0 = _canon(np.eye(d, dtype=np.complex128))
+    seen[k0] = u0
+    queue = [u0]
+    while queue:
+        cur = queue.pop()
+        for g in gens:
+            k, nxt = _canon(g @ cur)
+            if k not in seen:
+                seen[k] = nxt
+                queue.append(nxt)
+    return list(seen.values())
+
+
+def test_stabilizer_shadow_norm_matches_bruteforce_cl1() -> None:
+    for d, expected_order in ((2, 24), (3, 216)):
+        cl1 = _enumerate_single_qudit_cliffords(d)
+        assert len(cl1) == expected_order
+        o0 = np.diag([1.0] + [0.0] * (d - 1)).astype(np.complex128) - np.eye(d) / d
+        h_mat = np.asarray(tc.quditgates.h_matrix_func(d), dtype=np.complex128)
+        t_gate = np.asarray(qs.qudit_magic_t(d), dtype=np.complex128)
+        for k in (0, 1):
+            layer = h_mat @ t_gate if k == 1 else np.eye(d, dtype=np.complex128)
+            q_mat = np.zeros((d, d), dtype=np.complex128)
+            for c_mat in cl1:
+                u = layer @ c_mat
+                for b in range(d):
+                    ket = u[b].conj()
+                    proj = np.outer(ket, ket.conj())
+                    est = (d + 1.0) * float(np.real(ket.conj() @ o0 @ ket))
+                    q_mat += (est * est) * proj
+            q_mat /= len(cl1)
+            ref = float(np.linalg.eigvalsh(0.5 * (q_mat + q_mat.conj().T))[-1])
+            np.testing.assert_allclose(
+                qs.stabilizer_projector_shadow_norm(d, 1, n_magic=k), ref, atol=1e-12
+            )
     np.testing.assert_allclose(
         qs.stabilizer_projector_shadow_norm(2, 50, n_magic=1), 3.0, atol=1e-12
-    )
-    np.testing.assert_allclose(
-        qs.stabilizer_projector_shadow_norm(3, 1, n_magic=1), 4.0 / 3.0, atol=1e-13
-    )
-    np.testing.assert_allclose(
-        qs.stabilizer_projector_shadow_norm(5, 1, n_magic=1), 1.68, atol=1e-13
     )
 
 
@@ -246,42 +289,6 @@ def test_fast_shadow_norm_matches_dense_contraction(d: int) -> None:
                 np.testing.assert_allclose(
                     fast_dense[ki, bi], ref, rtol=1e-12, atol=1e-12
                 )
-
-
-@pytest.mark.parametrize("d", [3, 5])
-def test_random_symplectic_and_gadgetized_overlap_prob(d: int) -> None:
-    rng = np.random.default_rng(77 + d)
-    n = 4
-    eye = np.eye(n, dtype=np.int64)
-    omega = np.block(
-        [
-            [np.zeros((n, n), dtype=np.int64), eye],
-            [(-eye) % d, np.zeros((n, n), dtype=np.int64)],
-        ]
-    )
-    for _ in range(10):
-        m = qs.random_symplectic(n, d, rng)
-        np.testing.assert_array_equal((m @ omega @ m.T) % d, omega)
-
-    # Compare gadgetized_overlap_prob on 3-qudit GHZ state with tc.QuditCircuit
-    c = tc.QuditCircuit(3, dim=d)
-    c.h(0)
-    c.csum(0, 1)
-    c.csum(0, 2)
-    ft = qs.qudit_fourier(d) @ qs.qudit_magic_t(d)
-    c.any(0, unitary=ft)
-    c.any(1, unitary=ft)
-    probs_tc = np.abs(np.asarray(c.state()).reshape(d, d, d)) ** 2
-
-    # Stabilizer generators of |GHZ(3, d)>: X0 X1 X2, Z0 Z1^{-1}, Z1 Z2^{-1}
-    sz = np.array([[0, 0, 0], [1, d - 1, 0], [0, 1, d - 1]], dtype=np.int64)
-    sx = np.array([[1, 1, 1], [0, 0, 0], [0, 0, 0]], dtype=np.int64)
-    phases = np.zeros(3, dtype=np.int64)
-    for out in [(0, 0, 0), (1, 0, 2 % d), (2 % d, 1, 1), (0, d - 1, 0)]:
-        p_tab = qs.gadgetized_overlap_prob(
-            sz, sx, phases, magic_sites=(0, 1), outcome=np.array(out), d=d
-        )
-        np.testing.assert_allclose(p_tab, probs_tc[out], atol=1e-12)
 
 
 @pytest.mark.parametrize(

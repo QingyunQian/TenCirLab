@@ -1,13 +1,12 @@
 """
 Qudit classical shadow estimation, third-moment commutants, and magic-boosted samplers.
 
-Single-qudit gates, complete stabilizer MUB local shadows with right-canonical MPS
-sampling, ``random_symplectic``, ``symplectic_intersection_probs``, rank-1 shadow
-norms, depolarized fidelity variances, and ``sample_global_fidelity_shots`` support
-all prime local dimensions ``d >= 2``. The stochastic Lagrangian commutant APIs
-(``stochastic_lagrangian_basis``, ``clifford_orbit_kappa_hat``,
-``prepare_shadow_norm_plan``, ``shadow_norm_dense_batch``,
-``shadow_norm_diagonal_batch``) and ``gadgetized_overlap_prob`` require odd primes
+Magic gates, complete stabilizer MUB local shadows with right-canonical MPS sampling,
+``symplectic_intersection_probs``, rank-1 shadow norms, depolarized fidelity variances,
+and ``sample_global_fidelity_shots`` support all prime local dimensions ``d >= 2``.
+The stochastic Lagrangian commutant APIs (``stochastic_lagrangian_basis``,
+``clifford_orbit_kappa_hat``, ``prepare_shadow_norm_plan``,
+``shadow_norm_dense_batch``, ``shadow_norm_diagonal_batch``) require odd primes
 ``d >= 3``. Numerical solves and tensor kernels run in JAX (enable x64 at entry
 points); exact integer ``F_d`` basis and Gram-exponent setup runs in NumPy.
 """
@@ -19,22 +18,11 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import numpy as np
+import tensorcircuit as tc
 
 
-def qudit_fourier(d: int) -> jax.Array:
-    """Return the discrete Fourier gate ``F_{ab} = exp(2 pi i a b / d) / sqrt(d)``."""
-    a = jnp.arange(d, dtype=jnp.float64)[:, None]
-    b = jnp.arange(d, dtype=jnp.float64)[None, :]
-    return jnp.exp(2j * jnp.pi * (a * b) / d) / jnp.sqrt(float(d))
-
-
-def qudit_phase(d: int) -> jax.Array:
-    """Return the single-qudit Clifford phase gate ``P`` in dimension ``d``."""
-    if d == 2:
-        return jnp.diag(jnp.array([1.0, 1j], dtype=jnp.complex128))
-    b = np.arange(d, dtype=np.int64)
-    exp = (pow(2, -1, d) * b * (b - 1)) % d
-    return jnp.diag(jnp.exp(2j * jnp.pi * jnp.asarray(exp, dtype=jnp.float64) / d))
+def _fourier(d: int) -> jax.Array:
+    return tc.quditgates.h_matrix_func(d)
 
 
 def qudit_magic_t(d: int, coeff: int = 1) -> jax.Array:
@@ -49,7 +37,7 @@ def qudit_magic_t(d: int, coeff: int = 1) -> jax.Array:
 def qudit_mub_unitaries(d: int) -> jax.Array:
     """Return ``(d + 1, d, d)`` Clifford unitaries mapping onto a complete MUB set."""
     eye = jnp.eye(d, dtype=jnp.complex128)
-    fourier = qudit_fourier(d)
+    fourier = _fourier(d)
     if d == 2:
         sd = jnp.diag(jnp.array([1.0, -1j], dtype=jnp.complex128))
         return jnp.stack([eye, fourier, fourier @ sd], axis=0)
@@ -131,50 +119,6 @@ def sample_local_mub_mps(
 
     all_b, all_x = jax.lax.map(do_block, jax.random.split(key, n_blocks))
     return all_b.reshape(-1, n_sites)[:shots], all_x.reshape(-1, n_sites)[:shots]
-
-
-@partial(jax.jit, static_argnames=("n_runs", "shots_per_step", "n_steps", "block_size"))
-def estimate_local_mub_nn_energy_runs(
-    padded_rc_mps: jax.Array,
-    mub_unitaries: jax.Array,
-    bond_table: jax.Array,
-    key: jax.Array,
-    n_runs: int,
-    shots_per_step: int,
-    n_steps: int,
-    block_size: int = 5000,
-) -> jax.Array:
-    """Stream ``n_runs`` cumulative local-MUB energy estimates for a uniform chain."""
-    n_sites = padded_rc_mps.shape[0]
-    n_bases = mub_unitaries.shape[0]
-    rotated = jnp.einsum("bxs,nlsr->nbxlr", mub_unitaries, padded_rc_mps)
-    bond_real = jnp.real(bond_table)
-    blocks_per_step = shots_per_step // block_size
-    rdtype = padded_rc_mps.real.dtype
-    counts = shots_per_step * jnp.arange(1, n_steps + 1, dtype=jnp.float64)
-
-    def run_one(run_key):
-        def step_fn(cum_sum, s_key):
-            def blk_fn(acc, b_key):
-                kb, ku = jax.random.split(b_key)
-                bases = jax.random.randint(kb, (block_size, n_sites), 0, n_bases)
-                unif = jax.random.uniform(ku, (block_size, n_sites), dtype=rdtype)
-                out = _sample_mub_mps_block(rotated, bases, unif)
-                vals = bond_real[bases[:, :-1], out[:, :-1], bases[:, 1:], out[:, 1:]]
-                return acc + jnp.sum(vals), None
-
-            delta, _ = jax.lax.scan(
-                blk_fn, jnp.float64(0.0), jax.random.split(s_key, blocks_per_step)
-            )
-            new_sum = cum_sum + delta
-            return new_sum, new_sum
-
-        _, cum_sums = jax.lax.scan(
-            step_fn, jnp.float64(0.0), jax.random.split(run_key, n_steps)
-        )
-        return cum_sums / counts
-
-    return jax.lax.map(run_one, jax.random.split(key, n_runs))
 
 
 def _rref_mod(mat: np.ndarray, d: int) -> np.ndarray:
@@ -511,6 +455,13 @@ def _shadow_norm_dense_one(op, weights, indices, dft, d: int, n: int):
     return ((dim + 1.0) / (dim + 2.0)) * jax.vmap(jnp.linalg.eigvalsh)(q_herm)[:, -1]
 
 
+@partial(jax.jit, static_argnames=("d", "n"))
+def _shadow_norm_dense_batch_jit(operators, weights, indices, dft, d: int, n: int):
+    return jax.lax.map(
+        lambda op: _shadow_norm_dense_one(op, weights, indices, dft, d, n), operators
+    ).T.astype(jnp.float64)
+
+
 def shadow_norm_dense_batch(
     operators: jax.Array, kappa_hats: jax.Array, plan: dict[str, Any]
 ) -> jax.Array:
@@ -524,12 +475,10 @@ def shadow_norm_dense_batch(
         plan[k]
         for k in ("gemm_i2", "gemm_i3", "gemm_inv1", "fft_i2", "fft_i3", "fft_inv1")
     )
-    dft = qudit_fourier(plan["d"]).astype(operators.dtype)
-
-    def _apply(op):
-        return _shadow_norm_dense_one(op, weights, indices, dft, plan["d"], plan["n"])
-
-    return jax.lax.map(_apply, operators).T.astype(jnp.float64)
+    dft = _fourier(plan["d"]).astype(operators.dtype)
+    return _shadow_norm_dense_batch_jit(
+        operators, weights, indices, dft, plan["d"], plan["n"]
+    )
 
 
 @partial(jax.jit, static_argnames=("d", "n"))
@@ -578,180 +527,6 @@ def shadow_norm_diagonal_batch(
     )
 
 
-def _symp_ip(u: np.ndarray, v: np.ndarray, n: int, d: int) -> int:
-    return int((np.dot(u[:n], v[n:]) - np.dot(u[n:], v[:n])) % d)
-
-
-def _transvect(mat: np.ndarray, h: np.ndarray, c: int, n: int, d: int) -> np.ndarray:
-    ip = (mat[:, :n] @ h[n:] - mat[:, n:] @ h[:n]) % d
-    return (mat + ((c * ip) % d)[:, None] * h[None, :]) % d
-
-
-def _find_transvections(
-    src: np.ndarray, dst: np.ndarray, n: int, d: int
-) -> list[tuple[np.ndarray, int]]:
-    if np.array_equal(src % d, dst % d):
-        return []
-    ip = _symp_ip(src, dst, n, d)
-    if ip != 0:
-        return [((dst - src) % d, pow(ip, -1, d))]
-    eye = np.eye(2 * n, dtype=np.int64)
-    for i in range(2 * n):
-        if _symp_ip(src, eye[i], n, d) != 0 and _symp_ip(dst, eye[i], n, d) != 0:
-            return _find_transvections(src, eye[i], n, d) + _find_transvections(
-                eye[i], dst, n, d
-            )
-    i_s = next(i for i in range(2 * n) if _symp_ip(src, eye[i], n, d) != 0)
-    i_d = next(i for i in range(2 * n) if _symp_ip(dst, eye[i], n, d) != 0)
-    w = (eye[i_s] + eye[i_d]) % d
-    return _find_transvections(src, w, n, d) + _find_transvections(w, dst, n, d)
-
-
-def random_symplectic(n: int, d: int, rng: np.random.Generator) -> np.ndarray:
-    """Sample a uniform matrix from ``Sp(2n, F_d)`` via symplectic transvections."""
-    mat = np.eye(2 * n, dtype=np.int64)
-    for k in range(n):
-        m = n - k
-        sub_idx = np.r_[np.arange(k, n), np.arange(n + k, 2 * n)]
-        f1 = np.zeros(2 * m, dtype=np.int64)
-        while not np.any(f1):
-            f1 = rng.integers(0, d, size=2 * m, dtype=np.int64)
-        e1 = np.zeros(2 * m, dtype=np.int64)
-        e1[0] = 1
-        sub = np.eye(2 * m, dtype=np.int64)
-        for h, c in _find_transvections(e1, f1, m, d):
-            sub = _transvect(sub, h, c, m, d)
-        b_vec = rng.integers(0, d, size=2 * m, dtype=np.int64)
-        alpha = int(b_vec[0])
-        h_ext = b_vec.copy()
-        h_ext[[0, m]] = 0
-        if np.any(h_ext):
-            h_ext[0] = 1
-            pre = _transvect(np.eye(2 * m, dtype=np.int64), h_ext, 1, m, d)
-            pre = _transvect(pre, e1, (alpha - 1) % d, m, d)
-            sub = (pre @ sub) % d
-        elif alpha != 0:
-            sub = _transvect(sub, f1, (-alpha) % d, m, d)
-        full = np.eye(2 * n, dtype=np.int64)
-        full[np.ix_(sub_idx, sub_idx)] = sub
-        mat = (full @ mat) % d
-    return mat
-
-
-def gadgetized_overlap_prob(
-    stabilizer_z: np.ndarray,
-    stabilizer_x: np.ndarray,
-    phases: np.ndarray,
-    magic_sites: tuple[int, ...],
-    outcome: np.ndarray,
-    d: int,
-    magic_coeff: int = 1,
-) -> float:
-    """
-    Exact ``|<outcome | (FT)_{magic_sites} |psi>|^2`` for an ``n``-qudit stabilizer
-    state (odd prime ``d``) via reverse projection onto non-magic qudits (SM Alg. 4).
-    """
-    n = stabilizer_z.shape[1]
-    magic = list(magic_sites)
-    meas = [j for j in range(n) if j not in magic]
-    k, inv2 = len(magic), pow(2, -1, d)
-
-    def wmul(z1, x1, p1, z2, x2, p2):
-        # Eq. (S11): W(z1,x1) W(z2,x2) = w^{(z1.x2 - x1.z2)/2} W(z1+z2, x1+x2)
-        ip = int((np.dot(z1, x2) - np.dot(x1, z2)) % d)
-        return (z1 + z2) % d, (x1 + x2) % d, (p1 + p2 + inv2 * ip) % d
-
-    zs = np.array(stabilizer_z, dtype=np.int64) % d
-    xs = np.array(stabilizer_x, dtype=np.int64) % d
-    ps = np.array(phases, dtype=np.int64) % d
-    prob_factor = 1.0
-
-    for q in meas:
-        b_q = int(outcome[q]) % d
-        piv = next((r for r in range(n) if xs[r, q] != 0), None)
-        if piv is not None:
-            prob_factor /= float(d)
-            inv_x = pow(int(xs[piv, q]), -1, d)
-            zp = (inv_x * zs[piv]) % d
-            xp = (inv_x * xs[piv]) % d
-            pp = (inv_x * int(ps[piv])) % d
-            for r in range(n):
-                if r != piv and xs[r, q] != 0:
-                    mult = (-int(xs[r, q])) % d
-                    zs[r], xs[r], ps[r] = wmul(
-                        zs[r],
-                        xs[r],
-                        ps[r],
-                        (mult * zp) % d,
-                        (mult * xp) % d,
-                        (mult * pp) % d,
-                    )
-            zs[piv], xs[piv], ps[piv] = 0, 0, (-b_q) % d
-            zs[piv, q] = 1
-        else:
-            tgt = np.zeros(2 * n, dtype=np.int64)
-            tgt[q] = 1
-            rref = _rref_mod(np.hstack([np.hstack([zs, xs]).T, tgt[:, None]]), d)
-            zt, xt, pt = np.zeros(n, int), np.zeros(n, int), 0
-            for row in rref:
-                nz = np.flatnonzero(row[:-1])
-                if len(nz) > 0:
-                    c = int(row[-1])
-                    r0 = nz[0]
-                    zt, xt, pt = wmul(
-                        zt,
-                        xt,
-                        pt,
-                        (c * zs[r0]) % d,
-                        (c * xs[r0]) % d,
-                        (c * int(ps[r0])) % d,
-                    )
-            if (pt + b_q) % d != 0:
-                return 0.0
-
-    if k == 0:
-        return prob_factor
-
-    rz, rx, rp = zs[:, magic].copy(), xs[:, magic].copy(), ps.copy()
-    for q in meas:
-        rp = (rp + zs[:, q] * int(outcome[q])) % d
-    keep, cur = [], np.zeros((0, 2 * k), dtype=np.int64)
-    for r in range(n):
-        row = np.concatenate([rz[r], rx[r]])
-        if np.any(row) and _rref_mod(np.vstack([cur, row]), d).shape[0] > len(cur):
-            cur = np.vstack([cur, row])
-            keep.append(r)
-            if len(keep) == k:
-                break
-
-    dim_k = d**k
-    bk = np.stack(
-        np.meshgrid(*([np.arange(d, dtype=np.int64)] * k), indexing="ij"), axis=-1
-    ).reshape(-1, k)
-    strides = np.array([d ** (k - 1 - s) for s in range(k)], dtype=np.int64)
-    w_d = np.exp(2j * np.pi / d)
-    proj = np.eye(dim_k, dtype=np.complex128)
-    for r in keep:
-        zr, xr, pr = rz[r], rx[r], int(rp[r])
-        dst = ((bk + xr[None, :]) % d) @ strides
-        ph = w_d ** ((pr + inv2 * int(np.dot(zr, xr)) + bk @ zr) % d)
-        g_mat = np.zeros((dim_k, dim_k), dtype=np.complex128)
-        g_mat[dst, np.arange(dim_k)] = ph
-        g_sum = np.eye(dim_k, dtype=np.complex128)
-        g_pow = g_sum.copy()
-        for _ in range(1, d):
-            g_pow = g_pow @ g_mat
-            g_sum += g_pow
-        proj = (g_sum / float(d)) @ proj
-
-    col = int(np.argmax(np.real(np.diag(proj))))
-    vec = (proj[:, col] / np.linalg.norm(proj[:, col])).reshape((d,) * k)
-    ft_1 = np.asarray(qudit_fourier(d) @ qudit_magic_t(d, coeff=magic_coeff))
-    for s in range(k):
-        vec = np.moveaxis(np.tensordot(ft_1, vec, axes=([1], [s])), 0, s)
-    return float(prob_factor * (abs(vec[tuple(int(outcome[q]) for q in magic)]) ** 2))
-
-
 def symplectic_intersection_probs(
     n: int, n_meas: int, d: int, n_state_magic: int = 0
 ) -> np.ndarray:
@@ -796,7 +571,7 @@ def _single_qudit_clifford_states(
     """Enumerate uniform single-qudit Clifford orbit up to diagonal left ``Z^q``."""
     if stabilizer_only:
         return jnp.conj(qudit_mub_unitaries(d)).reshape(d * (d + 1), d)
-    fourier = np.asarray(qudit_fourier(d))
+    fourier = np.asarray(_fourier(d))
     seed = np.asarray(seed_vec, dtype=np.complex128)
     grid = np.arange(d, dtype=np.int64)
     if d == 2:
@@ -952,7 +727,7 @@ def sample_global_fidelity_shots(
     """
     log_d = np.log(float(d))
     scale_d = 1.0 + (0.0 if n * log_d > 700.0 else float(np.exp(-n * log_d)))
-    ft_mat = qudit_fourier(d) @ qudit_magic_t(d, coeff=magic_coeff)
+    ft_mat = _fourier(d) @ qudit_magic_t(d, coeff=magic_coeff)
     e0 = jnp.zeros(d, dtype=jnp.complex128).at[0].set(1.0)
     stab_1q = _single_qudit_clifford_states(d, e0, stabilizer_only=True)
     probs_stab = jnp.abs(stab_1q @ ft_mat.T) ** 2

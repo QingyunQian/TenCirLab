@@ -11,40 +11,42 @@ components:
   - tencirlab.reproduction_io
 status: "partial"
 scales:
-  test: {device: cpu, runtime: "31 s", memory: "1045 MiB peak RSS"}
+  test: {device: cpu, runtime: "51 s", memory: "932 MiB peak RSS"}
   default: {device: cpu, runtime: "554 s", memory: "1689 MiB peak RSS"}
 card_title: "Figures 1, 3–6 · Qudit Clifford and T-gate shadows"
-summary: "Full-scale qudit shadows match Figs. 1 (odd d), 3 (left), 4, and 5; Fig. 3 (right) and Fig. 6 (high p) differ under printed equations."
+summary: "Full-scale qudit shadows match Figs. 1 (odd d), 3 (left), 4, and 5(b); Figs. 1 (d=2), 3 (right), 5(a), and 6 (high p) differ from plots."
 setup: >-
   Build the exact 2(d + 1) stochastic Lagrangian basis Sigma_{3,3}(d) over odd prime fields F_d as
   static integer setup and solve the overflow-safe third-moment Gram system in double-precision JAX for
-  Cl(n, d) plus k canonical diagonal T gates.
+  Cl(n, d) plus k canonical diagonal T gates, reusing tc.quditgates.h_matrix_func for the Fourier gate.
   Factor the Hermitian shadow map into (d - 1)/2 B<->C-paired GEMMs and (d + 1)/2 conjugate-paired
   prime-dimension DFT convolutions in double-precision JAX for arbitrary two-qudit traceless observables.
   Represent open-boundary spin-1 AKLT ground states as exact chi = 2 MPS canonicalized at site 0 via
   tc.MPSCircuit(..., center_position=None).get_tensors() and padded with tencirlab.brickwork_mps.pad_mps
   for local stabilizer-MUB sampling, and simulate global n = 100 fidelity shots via exact
-  Clifford-invariant finite-field intersection DPs alongside a general Sp(2n, F_d) symplectic sampler
-  and reverse-gadgetized overlap evaluator checked against tc.QuditCircuit.
+  Clifford-invariant finite-field intersection DPs.
 description: >-
   All five numerical figures of Phys. Rev. Lett. 134, 160801 (2025) are run at full paper scale using
   the paper's printed equations (Figure 2 is a schematic circuit diagram and is excluded). Status is
-  partial because Figure 3 (right), Figure 6 (high-p SD and upper-row scatter), and small-n d = 2 points
-  in Figure 1 show quantitative discrepancies against the published plots even though every estimator
-  matches exact analytical benchmarks.
+  partial because Figure 1 (d = 2, small n), Figure 3 (right), Figure 5(a) (d = 17 k = 1, 2 lower
+  bound), and Figure 6 (high-p SD and upper-row scatter) show quantitative discrepancies against the
+  published plots even though every estimator matches exact analytical benchmarks.
   Panels agreeing quantitatively: Figure 1 for all odd primes d = 3..19 (k = 0 asymptotes 2d - 1 = 5..37;
   k = 1 <= 7.3368 with d = 7 highest) and d = 2 at large n (-> 3); Figure 3 (left), pure |+x, +y> AKLT
   ground state (H|psi> = 0 to 2.4e-16, 10^5 shots at n = 10 match (4/3)(-3)^{-i} within max |z| = 1.07);
   Figure 4(a–f), 100-run inverse MSEs at n = 100 for |GHZ> and T|GHZ> (k = 0, 1, 2), recovering 1/d decay
-  at k = 0 and state/measurement magic duality; Figure 5(a–b) distributional scaling (Appendix C omits the
-  sampling measure; panel (a) uses GUE traceless Hermitian matrices and panel (b) uses uniform random
-  nontrivial diagonal projectors, rank ~ Unif{1..D - 1}, with Gaussian diagonal norms also saved — all
-  satisfy Theorems 2 and 4 and the 2-design lower bound (D + 1)/D = 290/289 at d = 17); and Figure 6
-  fidelity trend F = 1 - p + p/D, GME threshold F > 1/d, and low-p SDs.
+  at k = 0 and state/measurement magic duality; Figure 5(b) diagonal scaling (Appendix C omits the
+  sampling measure; plotted using uniform random nontrivial diagonal projectors, rank ~ Unif{1..D - 1},
+  with Gaussian diagonal norms also saved); and Figure 6 fidelity trend F = 1 - p + p/D, GME threshold
+  F > 1/d, and low-p SDs.
   Panels with quantitative discrepancies: Figure 1 d = 2 at small n (exact ||O_0||_sh^2 = 0.75, 1.5625,
   2.1656 for n = 1, 2, 3 vs published markers omitting 1 - 2^{-n}); Figure 3 (right), where 100-run MSEs
-  follow exact Eq. (14) variances Var(H) = 31.69 (n = 10) and 175.29 (n = 50), yielding 2.44e-4 and
-  1.59e-3 at N = 10^5 (4x smaller than the published panel, which matches 2H without the 1/2 prefactor);
+  match the exact Eq. (14) single-shot variances computed in verify.py (Var(H) = 31.691 for n = 10 and
+  175.285 for n = 50), yielding 2.44e-4 and 1.59e-3 at N = 10^5 (empirical ratios vs the published
+  panel span ~4.2–6.0x at n = 50, consistent within 100-run sampling variance with 2H, whose exact
+  variance 4 * Var(H) = 701.14 omits the 1/2 prefactor of Eq. (14)); Figure 5(a), where GUE traceless
+  Hermitian matrices satisfy the exact 2-design lower bound (D + 1)/D = 290/289 = 1.0035 at d = 17
+  (yielding 1.022–1.061), whereas the published d = 17 k = 1, 2 bars fall slightly below 1 (~0.98–0.99);
   and Figure 6, where upper-row 100-run means have max error 0.0057 (published markers show ~0.05
   single-run-scale scatter) and genuine Born sampling retains finite universal 2-design SD =
   sqrt((1 - D^{-2})/N) = 0.0141 at p = 1 (published curve drops to 0).
@@ -58,9 +60,6 @@ paper_scale: >-
   convolutions + 3 Hermitian eigendecompositions per draw, measured 0.0967 s/draw warm, chunked in blocks
   of 200 draws occupying 255 MiB per complex128 chunk). Worst-case Figure 4 sampling (d = 19, k = 2,
   t1 = 1) measured 25.2 s per 10^6 shots warm.
-  For arbitrary non-orbit stabilizer states without the exact Clifford-invariance reduction, the full
-  Sp(2n, F_3) sampler and reverse-gadgetized overlap evaluator measured 0.6341 s and 0.0283 s per shot
-  at n = 100 in Python/NumPy (extrapolating to ~15 cpu-days per 2e6 shots without C/JAX compilation).
   The paper does not report hardware or wall-clock runtime.
 outputs:
   - {target: "Figure 1", path: "outputs/figure1.png"}

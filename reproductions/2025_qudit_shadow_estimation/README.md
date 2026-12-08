@@ -32,19 +32,22 @@ analytical benchmarks (see detailed notes below).
     the exact 2-design lower bound $290/289 \approx 1.0035$).
 - **Quantitative discrepancies vs. published plots (exact printed formulas retained)**:
   - **Figure 1 ($d = 2$, small $n$)**, **Figure 3 (right, ground-energy MSE under Eq. (14))**,
+    **Figure 5(a) ($d = 17$, $k = 1, 2$ bars below $(D + 1)/D$)**,
     and **Figure 6 (upper-row scatter & lower-row SD as $p \to 1$)**.
 
 *Figure 2* in the Letter is a schematic circuit diagram and is out of scope.
 
 ## Method & Reusable Component
 
-The reusable pure-JAX component `tencirlab/qudit_shadows.py` provides:
+The reusable JAX component `tencirlab/qudit_shadows.py` (with static integer
+$\mathbb{F}_d$ setup in NumPy) provides:
 
-1. **Single-qudit gates, complete stabilizer MUBs, and local MPS shadows**:
-   `qudit_fourier`, `qudit_phase`, `qudit_magic_t`, `qudit_mub_unitaries`,
-   lookup-table estimators `local_shadow_lookup_1site` / `local_shadow_lookup_2site`,
-   and right-canonical sequential local-MUB MPS samplers (`sample_local_mub_mps`,
-   `estimate_local_mub_nn_energy_runs`). Because every local unitary preserves
+1. **Magic gates, complete stabilizer MUBs, and local MPS shadows**:
+   `qudit_magic_t`, `qudit_mub_unitaries` (reusing `tc.quditgates.h_matrix_func`
+   for the Fourier gate), lookup-table estimators `local_shadow_lookup_1site` /
+   `local_shadow_lookup_2site`, and right-canonical sequential local-MUB MPS
+   sampling (`sample_local_mub_mps`; the paper-specific cumulative AKLT energy
+   reduction lives in `main.py`). Because every local unitary preserves
    right-canonicality, per-shot random product bases need no right-environment
    recomputation.
 2. **Exact third-moment stochastic Lagrangian commutant (odd primes $d \ge 3$)**:
@@ -56,13 +59,10 @@ The reusable pure-JAX component `tencirlab/qudit_shadows.py` provides:
    decomposes $\Sigma_{3,3}(d)$ for traceless Hermitian operators into
    $(d - 1)/2$ $B \leftrightarrow C$-paired direct-sum GEMMs and $(d + 1)/2$
    conjugate-paired batched $n$-dimensional prime-length DFT convolutions
-   for `shadow_norm_dense_batch`, plus $O(D \log D)$ FFT convolutions for
-   `shadow_norm_diagonal_batch`.
-3. **Symplectic / stabilizer toolkit and exact global Born sampling**:
-   `random_symplectic` (uniform $\mathrm{Sp}(2n, \mathbb{F}_d)$ via symplectic
-   transvections), `gadgetized_overlap_prob` (SM Alg. 4 reverse projection,
-   cross-checked to $1.39 \times 10^{-17}$ against `tc.QuditCircuit`),
-   `symplectic_intersection_probs`, and `sample_global_fidelity_shots` (exact
+   for `shadow_norm_dense_batch` (JIT-compiled over the whole chunk), plus
+   $O(D \log D)$ FFT convolutions for `shadow_norm_diagonal_batch`.
+3. **Exact global Born sampling**:
+   `symplectic_intersection_probs` and `sample_global_fidelity_shots` (exact
    Clifford-invariant reduction using a 4-stratum stabilizer-isometry cover over
    all $(d^2 + 1)(d + 1)$ projective lines in $\mathbb{F}_d^4$ for $k = 2$).
 
@@ -131,12 +131,16 @@ cross-checked against `tencirlab.mps_sampling.sample_mps` in `tests/test_qudit_s
    while all odd primes $d \ge 3$ include $1 - d^{-n}$ and match our curves identically.
 2. **Figure 3 right panel (Eq. (14) factor of $1/2$)**: Our simulation implements
    the exact spin-2 projector Hamiltonian printed in Eq. (14) (with the overall
-   $1/2$ factor), matching the exact single-shot variance $\mathrm{Var}(H) = 31.69$
-   ($n = 10$) and $175.29$ ($n = 50$, including nearest-neighbor bond covariance
-   $\mathrm{Cov}(\hat{h}_{01}, \hat{h}_{12}) = 0.3086$). The published Fig. 3 right
-   panel is $4\times$ larger ($\approx 0.074$ at $N = 10^4$ and $0.0067$ at $N = 10^5$
-   for $n = 50$), corresponding to $2H$ without the $1/2$ prefactor
-   ($\mathrm{Var}(2H) = 701.14 \Rightarrow 0.0701$ at $N = 10^4$).
+   $1/2$ factor), matching the exact single-shot variance computed in `verify.py`
+   via MPS transfer matrices: $\mathrm{Var}(H) = 31.691$ ($n = 10$) and $175.285$
+   ($n = 50$, including nearest-neighbor bond covariance
+   $\mathrm{Cov}(\hat{h}_{01}, \hat{h}_{12}) = 0.3086$). At $n = 50$, the
+   published Fig. 3 right panel sits near $0.074$ ($N = 10^4$) and $0.0067$
+   ($N = 10^5$), giving empirical ratios of $\approx 4.2\text{–}6.0\times$
+   relative to our 100-run MSEs ($0.0123$ and $0.00159$); given the
+   $\sqrt{2/100} \approx 14\%$ relative $1\sigma$ sampling fluctuation of each
+   100-run MSE, this is consistent with $2H$ without the $1/2$ prefactor
+   ($\mathrm{Var}(2H) = 4\,\mathrm{Var}(H) = 701.14 \Rightarrow 0.0701$ at $N = 10^4$).
 3. **Figure 5 (random observable measure)**: Appendix C does not specify the exact
    sampling measure beyond traceless Hilbert–Schmidt-normalized two-qudit (and
    diagonal) observables. We plot parameter-free GUE traceless Hermitian matrices in

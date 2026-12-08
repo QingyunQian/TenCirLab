@@ -8,9 +8,8 @@ This script reproduces Figures 1, 3, 4, 5, and 6 using TenCirLab components.
 """
 
 import argparse
+from functools import partial
 import json
-from pathlib import Path
-import sys
 import time
 
 import jax
@@ -18,18 +17,9 @@ import jax.numpy as jnp
 import numpy as np
 import tensorcircuit as tc
 
-ROOT = Path(__file__).resolve().parents[2]
-SCRIPT_DIR = Path(__file__).resolve().parent
-for _p in (ROOT, SCRIPT_DIR):
-    if str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))
-
-import figures  # pylint: disable=C0413
-from tencirlab import brickwork_mps, qudit_shadows as qs  # pylint: disable=C0413
-from tencirlab.reproduction_io import (  # pylint: disable=C0413
-    add_output_argument,
-    output_directory,
-)
+import figures
+from tencirlab import brickwork_mps, qudit_shadows as qs
+from tencirlab.reproduction_io import add_output_argument, output_directory
 
 jax.config.update("jax_enable_x64", True)
 tc.set_backend("jax")
@@ -50,7 +40,6 @@ SCALES = {
         "f6_primes": [3, 5],
         "f6_ps": [0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
         "f6_cfg": (20, 1000, 12, 2000),  # n, shots, runs, block
-        "bench_n": 20,
     },
     "default": {
         "f1_ns": [1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 35, 40, 45, 50],
@@ -64,7 +53,6 @@ SCALES = {
         "f6_primes": [3, 5, 7],
         "f6_ps": [round(0.1 * i, 1) for i in range(11)],
         "f6_cfg": (100, 5000, 100, 8192),
-        "bench_n": 100,
     },
 }
 
@@ -111,6 +99,49 @@ def run_figure1(cfg):
     return out
 
 
+@partial(jax.jit, static_argnames=("n_runs", "shots_per_step", "n_steps", "block_size"))
+def _estimate_nn_energy_runs(
+    padded_rc_mps,
+    mub_unitaries,
+    bond_table,
+    key,
+    n_runs,
+    shots_per_step,
+    n_steps,
+    block_size,
+):
+    """Stream cumulative nearest-neighbor AKLT energy shadow estimates."""
+    bond_real = jnp.real(bond_table)
+    blocks_per_step = shots_per_step // block_size
+    counts = shots_per_step * jnp.arange(1, n_steps + 1, dtype=jnp.float64)
+
+    def run_one(run_key):
+        def step_fn(cum_sum, s_key):
+            def blk_fn(acc, b_key):
+                bases, out = qs.sample_local_mub_mps(
+                    padded_rc_mps,
+                    mub_unitaries,
+                    b_key,
+                    shots=block_size,
+                    block_size=block_size,
+                )
+                vals = bond_real[bases[:, :-1], out[:, :-1], bases[:, 1:], out[:, 1:]]
+                return acc + jnp.sum(vals), None
+
+            delta, _ = jax.lax.scan(
+                blk_fn, jnp.float64(0.0), jax.random.split(s_key, blocks_per_step)
+            )
+            new_sum = cum_sum + delta
+            return new_sum, new_sum
+
+        _, cum_sums = jax.lax.scan(
+            step_fn, jnp.float64(0.0), jax.random.split(run_key, n_steps)
+        )
+        return cum_sums / counts
+
+    return jax.lax.map(run_one, jax.random.split(key, n_runs))
+
+
 def run_figure3(cfg, key):
     n_sm, n_lg = cfg["f3_sizes"]
     step, n_steps, runs, blk = cfg["f3_grid"]
@@ -146,11 +177,11 @@ def run_figure3(cfg, key):
     sz_vals = sz_tbl[np.asarray(bases), np.asarray(outcomes)]
     prods = sz_vals[:, 0:1] * sz_vals[:, 1:]
 
-    e_sm = qs.estimate_local_mub_nn_energy_runs(
+    e_sm = _estimate_nn_energy_runs(
         pad_sm, mubs, bond_tbl, k_es, runs, step, n_steps, blk
     )
     e_sm.block_until_ready()
-    e_lg = qs.estimate_local_mub_nn_energy_runs(
+    e_lg = _estimate_nn_energy_runs(
         pad_lg, mubs, bond_tbl, k_el, runs, step, n_steps, blk
     )
     e_lg.block_until_ready()
@@ -284,44 +315,6 @@ def run_figure6(cfg, key):
     }
 
 
-def run_circuit_checks(bench_n: int, rng):
-    """Cross-check reverse gadgetization with tc.QuditCircuit and time Sp(2n, F_3)."""
-    max_err = 0.0
-    for d in (3, 5):
-        c = tc.QuditCircuit(3, dim=d)
-        c.h(0)
-        c.csum(0, 1)
-        c.csum(0, 2)
-        ft = qs.qudit_fourier(d) @ qs.qudit_magic_t(d)
-        c.any(0, unitary=ft)
-        c.any(1, unitary=ft)
-        probs = np.abs(np.asarray(c.state()).reshape(d, d, d)) ** 2
-        sz = np.array([[0, 0, 0], [1, d - 1, 0], [0, 1, d - 1]], dtype=np.int64)
-        sx = np.array([[1, 1, 1], [0, 0, 0], [0, 0, 0]], dtype=np.int64)
-        p_tab = qs.gadgetized_overlap_prob(
-            sz, sx, np.zeros(3, dtype=np.int64), (0, 1), np.array([1, 0, 1]), d
-        )
-        max_err = max(max_err, abs(p_tab - float(probs[1, 0, 1])))
-    t0 = time.perf_counter()
-    symp = qs.random_symplectic(bench_n, 3, rng)
-    t_symp = time.perf_counter() - t0
-    t1 = time.perf_counter()
-    _ = qs.gadgetized_overlap_prob(
-        symp[:bench_n, :bench_n],
-        symp[:bench_n, bench_n:],
-        np.zeros(bench_n, dtype=np.int64),
-        (0,),
-        np.zeros(bench_n, dtype=int),
-        3,
-    )
-    return {
-        "qudit_circuit_max_prob_err": float(max_err),
-        "bench_n": int(bench_n),
-        "symplectic_draw_s": round(t_symp, 4),
-        "gadgetized_prob_s": round(time.perf_counter() - t1, 4),
-    }
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scale", choices=sorted(SCALES), default="default")
@@ -347,7 +340,6 @@ def main():
         data.update(fn())
         timings[f"{name}_s"] = round(time.perf_counter() - t0, 3)
         print(f"[{args.scale}] {name} done in {timings[f'{name}_s']:.2f} s", flush=True)
-    checks = run_circuit_checks(cfg["bench_n"], rng)
     np.savez_compressed(out_dir / "observables.npz", **data)
 
     t0 = time.perf_counter()
@@ -365,7 +357,6 @@ def main():
     summary = {
         "scale": args.scale,
         "timings": timings,
-        "checks": checks,
         "fig1_n50_k0": {
             str(d): round(float(data["fig1_sn_k0"][i, -1]), 6)
             for i, d in enumerate(ALL_PRIMES)
