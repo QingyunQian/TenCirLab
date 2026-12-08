@@ -30,7 +30,7 @@ from tencirlab.stabilizer_codes import (
 SCALES = {
     "test": {
         "fidelity": {4: 12, 6: 12},
-        "magic": {2: 12, 4: 12},
+        "magic": {2: 12, 4: 12, 8: 2},
         "ad": {4: 8, 6: 8},
         "coherent": {4: 8, 6: 8},
         "points": 5,
@@ -134,15 +134,17 @@ def magic_chunk(task):
     k = n // 2
     solver = RobustnessSolver(k)
     transfer = jnp.concatenate([transfers(p, angle) for angle in (0.0, ALPHA)])
-    values = np.full((len(indices), 2 * len(p)), np.nan)
+    values = np.full((len(indices), 2, len(p)), np.nan)
     for i, seed in enumerate(indices):
         rng = np.random.default_rng([SEED, n, 2, int(seed)])
         paths = channel_paths(encoder(n, rng), k)
         moments = np.asarray(logical_pauli_sums(paths, transfer, 4**k))
-        for j, row in enumerate(moments):
-            if row[0] > 1e-12:
-                values[i, j] = solver(row / row[0])
-    return values.reshape(len(indices), 2, len(p))
+        for cut, sweep in enumerate(moments.reshape(2, len(p), -1)):
+            solver.reset()
+            for j, row in enumerate(sweep):
+                if row[0] > 1e-12:
+                    values[i, cut, j] = solver(row / row[0])
+    return values
 
 
 def finite_magic(n, count, p, workers):

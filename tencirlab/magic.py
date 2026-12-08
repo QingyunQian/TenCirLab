@@ -1,15 +1,23 @@
 """Exact robustness of magic from stabilizer-polytope dual constraints."""
 
+from functools import lru_cache, partial
 from itertools import combinations
-import warnings
 
+import highspy
 import jax
 import jax.numpy as jnp
 import numpy as np
 from scipy import sparse
-from scipy.optimize import linprog, OptimizeWarning
+from scipy.optimize import linprog
+from stim import PauliString, Tableau  # pylint: disable=no-name-in-module
 
 from tencirlab.iqp import walsh
+
+
+def _subset_masks(member, generators):
+    return np.bitwise_xor.reduce(
+        member * np.asarray(generators, dtype=member.dtype), axis=1
+    )
 
 
 def _binary_subspaces(k, rank):
@@ -28,113 +36,220 @@ def _binary_subspaces(k, rank):
             yield pivots, rows, orthogonal
 
 
-def _commuting_bases(k):
-    """Enumerate unsigned maximal commuting groups and one joint eigensign per row."""
-    support, signs = [], []
+def _group_catalog(k):
+    """Index groups by an X subspace and a symmetric binary graph on its pivots."""
+    d = 1 << k
+    # Graph bits and group IDs outgrow 32 bits beyond seven qubits.
+    dtype = np.int64 if k >= 8 else np.int32
+    subsets = np.arange(d, dtype=dtype)
+    member = (subsets[:, None] >> np.arange(k, dtype=dtype)) & 1
+    offsets, x_masks, z_masks, pivot_masks = [0], [], [], []
     for rank in range(k + 1):
-        entries = [(a, b) for a in range(rank) for b in range(a, rank)]
-        graphs = np.arange(1 << len(entries), dtype=np.uint32)
         for pivots, xs, orthogonal in _binary_subspaces(k, rank):
-            zs = np.zeros((rank, len(graphs)), dtype=np.uint32)
-            for bit, (a, b) in enumerate(entries):
-                value = (graphs >> bit) & 1
-                zs[a] |= value << pivots[b]
-                zs[b] |= value << pivots[a]
-            shape = (len(graphs), 1 << k)
-            x = np.zeros(shape, dtype=np.uint32)
-            z = np.zeros_like(x)
-            phase = np.zeros(shape, dtype=np.int16)
-            for i in range(k):
-                dx = xs[i] if i < rank else 0
-                dz = zs[i, :, None] if i < rank else orthogonal[i - rank]
-                stop = 1 << i
-                old, new = slice(stop), slice(stop, 2 * stop)
-                x[:, new] = x[:, old] ^ dx
-                z[:, new] = z[:, old] ^ dz
-                phase[:, new] = (
-                    phase[:, old]
-                    + np.bitwise_count(np.uint32(dx) & dz)
-                    + 2 * np.bitwise_count(x[:, old] & dz)
-                )
-            support.append(((x << k) | z).astype(np.int32))
-            minus = (phase - np.bitwise_count(x & z)) & 2
-            signs.append((1 - minus).astype(np.int8))
-    return np.concatenate(support), np.concatenate(signs)
+            x_masks.append(_subset_masks(member[:, :rank], xs))
+            z_masks.append(_subset_masks(member[:, rank:], orthogonal))
+            pivot_masks.append(
+                member[:, :rank] @ np.array([1 << p for p in pivots], dtype=np.int32)
+            )
+            offsets.append(offsets[-1] + (1 << (rank * (rank + 1) // 2)))
+
+    # For a graph G and generator subset s the extra pivot Z mask is Gs.
+    # Byte lookups keep the graph dictionary implicit even for six qubits.
+    diagonal = np.zeros(d, dtype=dtype)
+    pairs = np.zeros_like(diagonal)
+    entries = [(a, b) for b in range(k) for a in range(b + 1)]
+    actions = np.zeros(((len(entries) + 7) // 8, 256, d), dtype=dtype)
+    byte = np.arange(256, dtype=dtype)[:, None]
+    for bit, (a, b) in enumerate(entries):
+        selected = (byte >> (bit % 8)) & 1
+        active = selected * (member[:, a] << b)
+        if a == b:
+            diagonal |= member[:, a] << bit
+        else:
+            active ^= selected * (member[:, b] << a)
+            pairs |= (member[:, a] * member[:, b]) << bit
+        actions[bit // 8] ^= active
+    tables = (offsets, x_masks, z_masks, pivot_masks, actions, diagonal, pairs)
+    return offsets[-1], tuple(jnp.asarray(np.asarray(a, dtype=dtype)) for a in tables)
 
 
 @jax.jit
-def _overlaps(dual, support, signs):
-    return jnp.abs(jax.vmap(walsh)(dual[support] * signs)).ravel()
+def _group_rows(catalog, group):
+    offsets, x_masks, z_masks, pivots, actions, diagonal, pairs = catalog
+    chart = jnp.searchsorted(offsets, group, side="right") - 1
+    graph = group - offsets[chart]
+    compressed = actions[0, graph & 255]
+    for i in range(1, actions.shape[0]):
+        compressed ^= actions[i, (graph >> (8 * i)) & 255]
+    x = x_masks[chart]
+    z = z_masks[chart] ^ pivots[chart[:, None], compressed]
+    code = graph[:, None]
+    phase = jax.lax.population_count(code & diagonal) + 2 * jax.lax.population_count(
+        code & pairs
+    )
+    signs = 1 - ((phase - jax.lax.population_count(x & z)) & 2)
+    return x * x.shape[1] + z, signs.astype(jnp.int8)
+
+
+@jax.jit
+def _tile_overlaps(dual, catalog, table, tile, start, groups):
+    index = start + tile
+    d = catalog[-1].size
+    # Group counts are odd; a power-of-two stride visits each group exactly once.
+    group = (index * d) % groups
+    if table is None:
+        support, signs = _group_rows(catalog, group)
+    else:
+        support, signs = (field[group] for field in table)
+    overlaps = jnp.abs(jax.vmap(walsh)(dual[support] * signs))
+    scores = jnp.where(index[:, None] < groups, overlaps, -jnp.inf).ravel()
+    return jnp.max(scores), scores
+
+
+@partial(jax.jit, static_argnames=("count",))
+def _top_states(scores, count):
+    return jax.lax.top_k(scores, count)
+
+
+def _commuting_pauli(paulis, d):
+    """Find a conserved Pauli from the symplectic complement of the support."""
+    candidates = np.arange(1, d * d, dtype=np.int32)
+    for idx in np.flatnonzero(paulis)[1:]:
+        swap = (idx % d) * d + idx // d
+        candidates = candidates[(np.bitwise_count(candidates & swap) & 1) == 0]
+        if not candidates.size:
+            return None
+    return int(candidates[0])
+
+
+@lru_cache(maxsize=32)
+def _flag_observables(d, flag):
+    """Map tail Paulis with I or Z on the flag back into the original frame."""
+    bits = 1 << np.arange(d.bit_length() - 2, -1, -1, dtype=np.int32)
+
+    def pauli(x, z):
+        return PauliString.from_numpy(xs=(bits & x) != 0, zs=(bits & z) != 0)
+
+    frame = Tableau.from_stabilizers(
+        [pauli(*divmod(flag, d))], allow_underconstrained=True
+    )
+    half = d // 2
+    indices = []
+    signs = []
+    for flag_z in (0, half):
+        for x in range(half):
+            for z in range(half):
+                mapped = frame(pauli(x, z | flag_z))
+                mx, mz = mapped.to_numpy()
+                indices.append((mx @ bits) * d + mz @ bits)
+                signs.append(mapped.sign.real)
+    return np.array(indices).reshape(2, -1), np.array(signs).reshape(2, -1)
 
 
 class RobustnessSolver:
     """
-    Exact stabilizer robustness for many states on the same number of qubits.
+    Exact signed stabilizer-decomposition norm in Hermitian (X mask, Z mask) order.
 
-    Pauli coordinates use index x * 2**k + z, with Hermitian Y on overlapping
-    bits and identity expectation one. Each maximal commuting group represents
-    all its eigenstates by binary characters. A restricted dual LP adds the
-    stabilizers violating its current witness and certifies the final gap against
-    every stabilizer. A fast Walsh–Hadamard transform prices bounded blocks of
-    at most block_states columns (a complete group is the minimum). The warm
-    set can be reused along a noise-strength sweep.
-    For stabilizer column generation see Hamaguchi et al., Quantum 8, 1461 (2024).
+    The largest Walsh overlap bounds the dual witness against every stabilizer
+    character. A restricted LP gives the other side of the certificate. Small
+    systems use the Bloch octahedron or a full LP. Larger systems add violated
+    constraints to a live simplex basis, or condition on a conserved Pauli.
+    Use double precision. block_states limits the stabilizers in each pricing
+    tile (at least one commuting group). Call reset between independent sweeps.
+    See Hamaguchi et al., Quantum 8, 1461 (2024).
     """
 
-    def __init__(self, qubits: int, block_states: int = 1 << 18):
-        self.dimension = 1 << qubits
-        self.support, self.signs = _commuting_bases(qubits)
-        ids = np.arange(self.dimension, dtype=np.uint32)
-        self.characters = 1 - 2 * (np.bitwise_count(ids[:, None] & ids) & 1).astype(
-            np.int8
+    def __init__(self, qubits: int, block_states: int = 1 << 17):
+        self.dimension = d = 1 << qubits
+        self.block_states = block_states
+        self.groups, self.catalog = _group_catalog(qubits)
+        self.block_groups = min(self.groups, max(1, block_states // d))
+        index_type = (
+            jnp.int64 if self.groups * d > np.iinfo(np.int32).max else jnp.int32
         )
-        self.block_groups = max(1, block_states // self.dimension)
-        self.active = np.array([], dtype=np.int64)
-        self.witness = np.zeros(self.dimension**2)
+        self.tile = jnp.arange(self.block_groups, dtype=index_type)
+        self.batch = min(self.block_groups, max(128, 4 * d))
+        self.table = None
+        self.host_rows = None
+        if qubits <= 4:
+            self.table = _group_rows(self.catalog, jnp.arange(self.groups))
+            self.host_rows = tuple(np.asarray(field) for field in self.table)
+        s = np.arange(d, dtype=np.uint32)
+        self.characters = 1 - 2 * (np.bitwise_count(s[:, None] & s) & 1).astype(np.int8)
         self.small_polytope = None
-        if 2 < self.dimension <= 8:
-            matrix = self._constraints(np.arange(self.support.size))
+        if 2 < d <= 8:
+            matrix = self._constraints(np.arange(self.groups * d))
             self.small_polytope = sparse.vstack((matrix, -matrix), format="csr")
+        self.reset()
+
+    def reset(self) -> None:
+        """Start a new noise sweep, retaining only state-independent group tables."""
+        self.cursor = 0
+        self.witness = np.zeros(self.dimension**2)
+        self.master = None
+        self.flag = None
+        self.sectors = ()
 
     def _constraints(self, ids):
         group, character = np.divmod(ids, self.dimension)
-        signs = self.signs[group] * self.characters[character]
+        if self.host_rows is None:
+            padded = np.pad(group, (0, self.batch - len(group)))
+            support, phase = (
+                np.asarray(a)[: len(group)] for a in _group_rows(self.catalog, padded)
+            )
+        else:
+            support, phase = (field[group] for field in self.host_rows)
+        values = np.asarray(phase) * self.characters[character]
         return sparse.csr_matrix(
             (
-                signs.ravel().astype(float),
-                self.support[group].ravel(),
+                values.ravel().astype(float),
+                np.asarray(support).ravel(),
                 np.arange(len(ids) + 1) * self.dimension,
             ),
             shape=(len(ids), self.dimension**2),
         )
 
-    def _price(self, dual):
-        """Keep the strongest dual constraints while scanning the stabilizer groups."""
-        count = 2 * dual.size
-        ids = np.empty(0, dtype=np.int64)
-        best = np.empty(0)
-        cutoff = -np.inf
-        for start in range(0, len(self.support), self.block_groups):
-            tile = slice(start, start + self.block_groups)
-            scores = np.asarray(_overlaps(dual, self.support[tile], self.signs[tile]))
-            candidates = np.flatnonzero(scores > cutoff)
-            if candidates.size > count:
-                candidates = candidates[
-                    np.argpartition(scores[candidates], -count)[-count:]
-                ]
-            ids = np.concatenate((ids, start * self.dimension + candidates))
-            best = np.concatenate((best, scores[candidates]))
-            if best.size >= count:
-                keep = np.argpartition(best, -count)[-count:]
-                ids, best = ids[keep], best[keep]
-                cutoff = best.min()
-        return ids, best
+    def _price(self, dual, tolerance=1e-8):
+        """Scan from the previous tile, stopping once a violated constraint is found."""
+        dual = jnp.asarray(dual)
+        largest = 0.0
+        ntiles = (self.groups + self.block_groups - 1) // self.block_groups
+        for _ in range(ntiles):
+            start = self.cursor * self.block_groups
+            self.cursor = (self.cursor + 1) % ntiles
+            peak, overlaps = _tile_overlaps(
+                dual, self.catalog, self.table, self.tile, start, self.groups
+            )
+            peak = float(peak)
+            largest = max(largest, peak)
+            if peak > 1 + tolerance:
+                scores, ids = _top_states(overlaps, self.batch)
+                ids = np.asarray(ids)[np.asarray(scores) > 1 + tolerance]
+                row, character = np.divmod(ids.astype(np.int64), self.dimension)
+                group = ((start + row) * self.dimension) % self.groups
+                return group * self.dimension + character, largest
+        return np.empty(0, dtype=np.int32), largest
+
+    def _add(self, ids):
+        matrix = self._constraints(ids)
+        matrix = sparse.hstack((matrix, -matrix), format="csr")
+        ones = np.ones(len(ids))
+        self.master.addRows(
+            len(ids),
+            -ones,
+            ones,
+            matrix.nnz,
+            matrix.indptr,
+            matrix.indices,
+            matrix.data,
+        )
 
     def __call__(self, paulis: np.ndarray) -> float:
-        """Minimize the signed stabilizer decomposition norm for one density matrix."""
-        if self.dimension == 2:
+        """Return the robustness with an absolute primal–dual gap of at most 2e-6."""
+        d = self.dimension
+        if d == 2:
             return max(1.0, np.linalg.norm(paulis[1:], ord=1))
-        if np.linalg.norm(paulis[1:], ord=1) <= 1 + 1e-10:
+        if not np.any(paulis[d:]) or np.linalg.norm(paulis[1:], ord=1) <= 1 + 1e-10:
             return 1.0
         if self.small_polytope is not None:
             result = linprog(
@@ -147,41 +262,68 @@ class RobustnessSolver:
             if not result.success:
                 raise RuntimeError(result.message)
             return max(1.0, -result.fun)
-        seeds, _ = self._price(paulis)
-        active = np.union1d(self.active, seeds)
+        flag = _commuting_pauli(paulis, d)
+        if flag is not None:
+            return self._flagged_norm(paulis, flag)
+        return self._restricted_norm(paulis)
+
+    def _flagged_norm(self, paulis, flag):
+        # Measuring a conserved Pauli is a free operation. Conversely the
+        # state is the mixture of its two flagged blocks, so the bound is tight.
+        if flag != self.flag:
+            self.flag = flag
+            qubits = self.dimension.bit_length() - 2
+            self.sectors = tuple(
+                RobustnessSolver(qubits, self.block_states) for _ in range(2)
+            )
+        indices, signs = _flag_observables(self.dimension, flag)
+        plain, signed = paulis[indices] * signs
+        total = 0.0
+        for sector, block in zip(
+            self.sectors, ((plain + signed) / 2, (plain - signed) / 2)
+        ):
+            if block[0] > 0:
+                total += block[0] * sector(block / block[0])
+        return max(1.0, total)
+
+    def _restricted_norm(self, paulis):
+        # A tiny L1 penalty selects sparse witnesses on degenerate optimal faces.
+        # Splitting y into two bounded positive parts keeps the master linear.
+        # Since |y_i| <= 1, removing the penalty can increase the optimum by
+        # at most 1e-6, included explicitly in the upper bound.
+        penalty = 1e-6 / paulis.size
+        if self.master is None:
+            self.master = highspy.Highs()
+            self.master.setOptionValue("output_flag", False)
+            self.master.setOptionValue("solver", "simplex")
+            self.master.setOptionValue("primal_feasibility_tolerance", 1e-9)
+            self.master.setOptionValue("dual_feasibility_tolerance", 1e-10)
+            self.master.addVars(
+                2 * paulis.size, np.zeros(2 * paulis.size), np.ones(2 * paulis.size)
+            )
+        costs = np.concatenate((-paulis, paulis)) + penalty
+        self.master.changeColsCost(costs.size, np.arange(costs.size), costs)
+        lower = max(1.0, paulis @ self.witness)
         while True:
-            constraints = self._constraints(active)
-            # Keep the interior dual witness on degenerate optimal faces. SciPy
-            # forwards this native HiGHS option and reports the handoff as a warning.
-            with warnings.catch_warnings():
-                warnings.filterwarnings(
-                    "ignore",
-                    message="Unrecognized options.*run_crossover",
-                    category=OptimizeWarning,
+            self.master.run()
+            if self.master.getModelStatus() != highspy.HighsModelStatus.kOptimal:
+                raise RuntimeError(
+                    self.master.modelStatusToString(self.master.getModelStatus())
                 )
-                result = linprog(
-                    -paulis,
-                    A_ub=sparse.vstack((constraints, -constraints)),
-                    b_ub=np.ones(2 * len(active)),
-                    bounds=(-1, 1),
-                    method="highs-ipm",
-                    options={
-                        "run_crossover": "off",
-                        "dual_feasibility_tolerance": 1e-9,
-                        "primal_feasibility_tolerance": 1e-9,
-                        "ipm_optimality_tolerance": 1e-10,
-                    },
-                )
-            if not result.success:
-                raise RuntimeError(result.message)
-            ids, scores = self._price(result.x)
-            largest = scores.max()
-            upper = -result.fun
-            witness = result.x / max(1.0, largest)
-            if paulis @ witness >= paulis @ self.witness:
-                self.witness = witness
-            if upper - max(1.0, paulis @ self.witness) <= 2e-6:
-                used = np.abs(result.ineqlin.marginals).reshape(2, -1).sum(axis=0)
-                self.active = active[used > 1e-10]
-                return max(1.0, upper)
-            active = np.union1d(active, ids[scores > 1 + 1e-8])
+            upper = -self.master.getObjectiveValue() + 1e-6
+            if upper - lower <= 2e-6:
+                return lower
+            solution = self.master.getSolution()
+            positive, negative = np.asarray(solution.col_value).reshape(2, -1)
+            dual = positive - negative
+            tolerance = min(1e-8, 5e-7 / max(1.0, paulis @ dual))
+            ids, largest = self._price(dual, tolerance)
+            if not ids.size:
+                self.witness = dual / max(1.0, largest)
+                return max(1.0, paulis @ self.witness)
+            if self.master.getNumRow() > 4 * paulis.size:
+                # Basic slack rows well inside both bounds have zero LP multiplier.
+                drop = np.flatnonzero(np.abs(solution.row_value) < 0.9)
+                if drop.size:
+                    self.master.deleteRows(drop.size, drop.astype(np.int32))
+            self._add(ids)

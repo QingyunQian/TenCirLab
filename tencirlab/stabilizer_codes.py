@@ -1,4 +1,9 @@
-"""Postselection of Clifford codes under products of phase-covariant qubit channels."""
+"""
+Postselection of Clifford codes under identical phase-covariant qubit channels.
+
+NumPy builds the integer bitmasks and multiplicities once per encoder on the
+host. JAX evaluates the resulting channel or rotation polynomials across a grid.
+"""
 
 from functools import partial
 
@@ -32,7 +37,7 @@ def channel_paths(
     encoder: tc.StabilizerCircuit, logical_qubits: int, diagonal: bool = False
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
-    Group Pauli-transfer paths for a zero input and zero-syndrome decoding.
+    Group Pauli-transfer paths for |0>^n input and zero ancilla syndrome.
 
     Rows label logical Paulis by (X mask, Z mask), most significant site first.
     With diagonal=True only Z strings are requested. A phase-covariant channel
@@ -126,7 +131,8 @@ def transversal_z_amplitudes(
     encoder: tc.StabilizerCircuit, logical_qubits: int, angles: jax.Array
 ) -> jax.Array:
     """
-    Zero-syndrome logical amplitudes for identical coherent Rz errors on |0>.
+    Logical amplitudes for identical coherent Rz errors on |0>^n, conditioned
+    on measuring every decoded ancilla in zero.
 
     Group the products of U-dagger Z_i U by their logical flip mask and their
     weight. The resulting polynomial gives all requested rotation angles.

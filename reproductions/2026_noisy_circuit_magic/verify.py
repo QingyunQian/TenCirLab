@@ -91,7 +91,10 @@ def verify(data, ref):
     for n in data["magic_n"]:
         r = data[f"rom_{n}"]
         assert np.min(r) >= 1 - 1e-8
+        assert np.isfinite(data[f"rom_se_{n}"]).all()
         np.testing.assert_allclose(r[0, [0, -1]], 1.0, atol=3e-6)
+        if n == 8:
+            assert r[0].max() > 1.01 and r[1, 0] > 1.01
     if 12 not in data["fidelity_n"]:
         return
     for i, n in enumerate([8, 10, 12], 1):

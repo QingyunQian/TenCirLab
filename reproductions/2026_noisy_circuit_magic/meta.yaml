@@ -9,8 +9,8 @@ components: [tencirlab.magic, tencirlab.reproduction_io, tencirlab.stabilizer_co
 contributors: ["QingyunQian"]
 status: partial
 scales:
-  test: {device: cpu, runtime: "22 s (4 CPU cores)", memory: "473 MiB peak process RSS"}
-  default: {device: cpu, runtime: "19 min 1 s (4 CPU cores)", memory: "2.11 GiB peak summed RSS, sampled across workers"}
+  test: {device: cpu, runtime: "45 s (4 CPU cores)", memory: "516 MiB peak process RSS"}
+  default: {device: cpu, runtime: "10 min 1 s (4 CPU cores)", memory: "2.30 GiB peak summed RSS, sampled across workers"}
 card_title: "Decoding fidelity and magic under amplitude damping"
 summary: "Amplitude damping generates single-qubit magic while the decoded logical state concentrates and its finite-size robustness declines."
 setup: >-
@@ -32,20 +32,29 @@ description: >-
   of the Fig. 4 circuit yield the same ancilla after Z feedback. Its entropy
   agrees with the 200 artwork vertices to RMS 0.00000651.
 paper_scale: >-
-  The fidelity simulation covers all 21 strengths at N=8,10,12. Figure 3 covers
-  the paper's sizes through N=12 for damping and N=16 for coherent errors.
-  The complete default run took 19 min 1 s on four CPU cores. The sampled peak
-  summed resident memory across processes was 2.11 GiB, including shared pages.
-  Paper Figure 1(C) averages 1,000/500/300 encoders at N=8/10/12 over
-  21 strengths. A full streamed Walsh–Hadamard pricing pass took 0.0016 s,
-  0.083 s and 10.0–14.2 s at k=4,5,6 on four CPU cores. For k=6 it tested
-  315,057,600 stabilizer states with 4.9 GiB peak process RSS. Dictionary
-  initialization took 51–548 s across shared-CPU runs and is reused across
-  strengths. One pass per N=12 encoder at 19 interior strengths would take
-  about 16–22 four-core hours before further passes and restricted LP solves.
-  Representative p=0.5 end-to-end solves at k=5,6 failed to certify within
-  185 s and 240 s, with peak process RSS of 0.54 and 4.96 GiB. Restricted
-  linear programs and larger ensembles are the remaining cost.
+  Fidelity covers all 21 strengths at N=8,10,12. Figure 3 reaches N=12 for
+  damping and N=16 for coherent errors. The archived default run took
+  10 min 1 s and 2.30 GiB summed RSS on four CPU cores.
+  Figure 1(C) uses 1,000/500/300 encoders at N=8/10/12 with 19 interior
+  strengths. Figure 2(C) adds 20 strengths at alpha=1.3 for N=6,8,10,12.
+  At p=0 the published N=12 robustness reaches 3.84. The paper gives no
+  ensemble counts for this second cut. At N=8 the two cuts took 103–114 s
+  for 16 encoders in two runs, or 1.8–2.0 four-core wall hours for 1,000
+  encoders at the same rate. The larger ensembles exceed the routine CPU budget.
+  At k=4,5,6 a full warm pricing pass took 0.0024, 0.087 and 14.1 s on four
+  cores. At k=6 it covered 315,057,600 states with 456 MiB peak process RSS.
+  Four simultaneous six-qubit pricing workers on four cores used 1.72 GiB
+  summed RSS. The limited single-worker N=12 LP trials peaked at 502 MiB each.
+  At N=12, assuming 300 encoders for each cut and one full pass per point,
+  19+20 strengths would take about 46 four-core wall hours before LP solves.
+  Some encoders admit a conserved-Pauli split. At N=10 seed index zero
+  certified R=1.063178 at (p,alpha)=(0.5,0) and R=3.163217 at (0,1.3).
+  At N=12 those trials reached 240 s and 180 s without a certificate.
+  If both limits represent 300 encoders per point and each remaining point
+  costs one pass, N=12 alone takes about 78 four-core wall hours. That CPU
+  scenario exceeds the 48-hour reference duration. GPU cost is unmeasured.
+  The remaining LP performance and sampling work is tracked at
+  https://github.com/tensorcircuit/TenCirLab/issues/91.
 references:
   - path: reference/published.npz
     source: >-
