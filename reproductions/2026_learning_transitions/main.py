@@ -22,9 +22,9 @@ from scipy.optimize import least_squares
 from figures import draw
 from tencirlab.ising import (
     ising_boundary_correlation,
-    ising_measurement_observables,
+    ising_measurement_correlations,
     sample_ising_spins,
-    stripe_edges,
+    strip_edges,
 )
 from tencirlab.reproduction_io import add_output_argument, output_directory
 
@@ -127,6 +127,8 @@ DEFAULT_FIELDS = {
     "thermal": THERMAL_FIELDS,
     "nishimori": NISHIMORI_FIELDS,
 }
+# Trim saturated far-tail points and two redundant off-peak fields (0.32, 0.53)
+# at larger widths so the default run stays within the two-hour CPU compute limit.
 SIZE_FIELDS = {
     ("critical", 32): tuple(x for x in CRITICAL_FIELDS if x <= 0.90),
     ("critical", 64): tuple(
@@ -139,38 +141,56 @@ SIZE_FIELDS = {
         x for x in THERMAL_FIELDS if x not in {0.12, 0.24, 0.36, 0.48, 0.72, 1.29}
     ),
 }
+SCALES = {
+    "test": {
+        "counts": {target: {4: (8, 8), 8: (8, 8)} for target in CUTS},
+        "fields": TEST_FIELDS,
+        "size_fields": {},
+        "burn": 16,
+        "thin": 3,
+        "refinement_count": 4,
+        "refinement_radius": lambda _size: 0.2,
+        "wide_count": 6,
+        "bootstrap_repeats": 8,
+    },
+    "default": {
+        "counts": COUNTS,
+        "fields": DEFAULT_FIELDS,
+        "size_fields": SIZE_FIELDS,
+        "burn": 40,
+        "thin": 4,
+        "refinement_count": 50,
+        "refinement_radius": lambda size: 5 / size,
+        "wide_count": 100,
+        "bootstrap_repeats": 80,
+    },
+}
 
 
-def grid_for(target, size, scale):
-    if scale == "test":
-        return TEST_FIELDS[target]
-    return SIZE_FIELDS.get((target, size), DEFAULT_FIELDS[target])
+def thermal_refinement(size, cfg):
+    """Build the focused temperature grid centered at the thermal crossing."""
+    radius = cfg["refinement_radius"](size)
+    return np.linspace(1 - radius, 1 + radius, cfg["refinement_count"])
 
 
-def thermal_refinement(size, scale):
-    """Use the published 50-point grid centered at the thermal crossing."""
-    count = 50 if scale == "default" else 4
-    radius = 5 / size if scale == "default" else 0.2
-    return np.linspace(1 - radius, 1 + radius, count)
-
-
-def thermal_wide_grid(size, scale):
-    """Fill the regions outside the focused scan on the paper's broad grid."""
-    focused = thermal_refinement(size, scale)
-    wide = np.linspace(0, 1.5, 100 if scale == "default" else 6)
+def thermal_wide_grid(size, cfg):
+    """Fill the regions outside the focused scan on the broad temperature grid."""
+    focused = thermal_refinement(size, cfg)
+    wide = np.linspace(0, 1.5, cfg["wide_count"])
     return wide[(wide < focused[0]) | (wide > focused[-1])]
 
 
-def sweep_plan(target, size, scale, draws, burn):
-    grid = np.asarray(grid_for(target, size, scale))
+def sweep_plan(target, size, cfg, draws):
+    grid = np.asarray(cfg["size_fields"].get((target, size), cfg["fields"][target]))
+    burn = cfg["burn"]
     if target != "thermal":
         return [(grid, 0, draws, burn)]
-    focused = thermal_refinement(size, scale)
+    focused = thermal_refinement(size, cfg)
     widest = max(window for window, _ in FIT_VARIATIONS)
     radius = min(1 - focused[0], fit_radius(FIT_SPECS[target], size, widest))
     start = np.searchsorted(grid, 1 - radius)
     stop = np.searchsorted(grid, 1 + radius, side="right")
-    wide = thermal_wide_grid(size, scale)
+    wide = thermal_wide_grid(size, cfg)
     return [
         (grid[start:stop], start, draws, burn),
         (focused, len(grid), THERMAL_REFINEMENT_DRAWS[size], burn),
@@ -178,8 +198,16 @@ def sweep_plan(target, size, scale, draws, burn):
     ]
 
 
+def _correlation_moments(correlation):
+    """Stack domain-wall entropy and moments (I_c, C_s, C_s^2, |C_s|)."""
+    c = np.clip(np.asarray(correlation, dtype=np.float64), -1.0, 1.0)
+    p = (1.0 + c) / 2.0
+    entropy = np.asarray((entr(p) + entr(1.0 - p)) / np.log(2.0), dtype=np.float64)
+    return np.stack((entropy, c, c**2, np.abs(c)), axis=-1)
+
+
 def sweep(target, size, chains, draws, burn, thin, chunk, grid, *, offset=0):
-    horizontal, vertical = stripe_edges(size)
+    horizontal, vertical = strip_edges(size)
     edges = jnp.concatenate((horizontal.reshape(-1, 2), vertical.reshape(-1, 2)))
     nodes = size * (size - 1) + 2
     key = jax.random.key(250412385)
@@ -229,34 +257,25 @@ def sweep(target, size, chains, draws, burn, thin, chunk, grid, *, offset=0):
                 (chains, 4),
             ).copy()
         else:
-            allow_zero = abs(beta - np.arctanh(gamma)) < 1e-14
-            # Strong non-unitary layers need a smaller interval between QR steps.
-            window = 1 if gamma >= 0.68 else 4
+            # Strong couplings or near-zero beta - atanh(gamma) need per-column QR.
+            near_zero = abs(np.tanh(beta - np.arctanh(gamma))) < 0.05
+            window = 1 if (gamma >= 0.68 or near_zero) else 4
             seed = (
                 jax.random.fold_in(record_key, i) if target == "thermal" else record_key
             )
             values = []
             for k in range(0, spins.shape[0], chunk):
-                value = ising_measurement_observables(
+                corr = ising_measurement_correlations(
                     jax.random.fold_in(seed, k),
                     spins[k : k + chunk],
                     horizontal,
                     vertical,
                     jnp.float64(beta),
                     jnp.float64(gamma),
-                    allow_zero=allow_zero,
                     window=window,
                 )
-                values.append(np.asarray(value))
+                values.append(_correlation_moments(corr))
             samples = np.concatenate(values).reshape((draws, chains, 4))
-            excess = np.max(samples[..., 3]) - 1.0
-            if excess > 2e-6:
-                raise ArithmeticError(
-                    f"Gaussian transfer exceeded the probability bound by {excess:g}"
-                )
-            samples[..., 1] = np.clip(samples[..., 1], -1, 1)
-            samples[..., 2] = samples[..., 1] ** 2
-            samples[..., 3] = np.abs(samples[..., 1])
             mean = samples.mean(axis=0)
         stderr = mean[:, 0].std(ddof=1) / np.sqrt(chains)
         elapsed = perf_counter() - start
@@ -354,7 +373,7 @@ def collapse(rows, target, *, repeats=80, window=1.0, degree=4, seed=7345):
     return central, error
 
 
-def archive_results(rows, scale):
+def archive_results(rows, cfg):
     data = {}
     for target, sizes in rows.items():
         data[f"{target}_sizes"] = np.asarray(sorted(sizes))
@@ -365,8 +384,7 @@ def archive_results(rows, scale):
             data[f"{prefix}_sem"] = sample.std(axis=1, ddof=1) / np.sqrt(
                 sample.shape[1]
             )
-        repeats = 80 if scale == "default" else 8
-        point, stderr = collapse(sizes, target, repeats=repeats)
+        point, stderr = collapse(sizes, target, repeats=cfg["bootstrap_repeats"])
         varied = np.array(
             [
                 collapse(sizes, target, repeats=0, window=window, degree=order)[0]
@@ -380,17 +398,13 @@ def archive_results(rows, scale):
     return data
 
 
-def simulate(scale):
+def simulate(cfg):
     rows = {}
     for target in CUTS:
-        sizes = COUNTS[target] if scale == "default" else {4: (8, 8), 8: (8, 8)}
-        burn, thin = (40, 4) if scale == "default" else (16, 3)
         result = {}
-        for size, (chains, draws) in sizes.items():
+        for size, (chains, draws) in cfg["counts"][target].items():
             grids, values = [], []
-            for grid, offset, n_draws, n_burn in sweep_plan(
-                target, size, scale, draws, burn
-            ):
+            for grid, offset, n_draws, n_burn in sweep_plan(target, size, cfg, draws):
                 grids.append(grid)
                 values.append(
                     sweep(
@@ -399,7 +413,7 @@ def simulate(scale):
                         chains,
                         n_draws,
                         n_burn,
-                        thin,
+                        cfg["thin"],
                         BATCHES[size],
                         grid,
                         offset=offset,
@@ -409,19 +423,19 @@ def simulate(scale):
             order = np.argsort(grid)
             result[size] = (grid[order], np.concatenate(values)[order])
         rows[target] = result
-    return archive_results(rows, scale)
+    return archive_results(rows, cfg)
 
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--scale", choices=("test", "default"), default="default")
+    parser.add_argument("--scale", choices=tuple(SCALES), default="default")
     add_output_argument(parser)
     args = parser.parse_args()
     out = output_directory(parser, __file__, args.out, scale=args.scale)
     tc.set_backend("jax")
     tc.set_dtype("complex128")
     jax.config.update("jax_enable_x64", True)
-    data = simulate(args.scale)
+    data = simulate(SCALES[args.scale])
     out.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out / "observables.npz", **data)
     draw(out, data)

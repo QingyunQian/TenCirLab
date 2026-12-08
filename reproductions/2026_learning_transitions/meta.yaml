@@ -21,15 +21,23 @@ setup: >-
 description: >-
   Figure 2 gives gamma_T = 0.599(9) and nu_gamma = 2.61(21), compared
   with 0.598(2) and 2.66(5) in the paper. Figure 3 at gamma = 0.30 gives
-  beta_c'/beta_c = 0.99934(11) and nu_beta = 1.031(3) from the baseline
-  fit. Changing its window and polynomial order gives nu_beta = 1.003–1.087.
-  The beta = 0 cut gives gamma_N = 0.7810(7) and nu_gamma = 1.589(25).
-  Figure 2 uses a coarser measurement-strength grid. Figure 3 covers the
-  author's focused and broad deformation grids for all four published
-  sizes. The tricritical eta has an uncertainty comparable to its value.
-  The full phase diagram and exponent scans are outside these targets.
-  The largest per-size entropy RMS residuals against the overlapping Zenodo
-  scans are 0.0082 for Figure 2 and 0.0079 for Figure 3.
+  beta_c'/beta_c = 0.99934(11) (15.1 sigma from 1.001, 6.0 sigma from
+  exact 1.0 under chain bootstrap) and nu_beta = 1.031(3) (5.7 sigma
+  from 0.998(5), 10.3 sigma from exact 1.0) from the baseline fit;
+  changing its window and polynomial order shifts nu_beta across
+  1.003–1.087, showing finite-size and fit-window systematics exceed
+  bootstrap error. The beta = 0 cut gives gamma_N = 0.7810(7) and
+  nu_gamma = 1.589(25). All fits use fixed shrinking windows whose
+  centers (0.60, 1.0, 0.78) and exponents (0.39, 0.86, 0.60) use prior
+  knowledge of the published thresholds and approximate 1/nu values.
+  Figure 2 uses a coarser measurement-strength grid, trimming far-tail
+  and two redundant fields (0.32, 0.53) at large widths to fit the
+  two-hour CPU limit. Figure 3 covers the author's focused and broad
+  deformation grids for all four published sizes. The tricritical eta
+  has an uncertainty comparable to its value. The full phase diagram
+  and exponent scans are outside these targets. The largest per-size
+  entropy RMS residuals against the overlapping Zenodo scans are 0.0082
+  for Figure 2 and 0.0079 for Figure 3.
 paper_scale: >-
   The transfer reaches the published maximum widths d = 128 in Figure 2
   and d = 64 in Figure 3, with the default four-core stages summing to
@@ -38,8 +46,9 @@ paper_scale: >-
   (n_samples = 2,000 x N_sweeps = 100, confirmed by
   1 + (mean(C_s^2) - mean(C_s)^2) / SEM(C_s)^2 = 200,000 at every field)
   across 63, 72, 75, 75, and 75 fields for d = 8..128 (72.0M records;
-  20, 24, 25, 22, and 19 with gamma >= 0.68 using window = 1). Figure 3
-  (gamma = 0.30, d = 8..64, window = 4) pools 50,000 records per field
+  20, 24, 25, 22, and 19 have gamma >= 0.68, and 25, 30, 33, 32, and 31
+  use window = 1 when also guarding |tanh(beta - atanh(gamma))| < 0.05).
+  Figure 3 (gamma = 0.30, d = 8..64) pools 50,000 records per field
   across 50 focused fields per size (5 folders x 100 x 100 in
   sweep_pd_vertical.jld2) plus 10,000 per field across 25, 59, 79, and 89
   complementary wide fields (1 x 100 x 100 in
@@ -49,25 +58,29 @@ paper_scale: >-
   50, and 50 fields (9.15M records). At the default four-core rates at
   d = 128 (0.19 s/record at gamma = 0.598, window = 4; 0.45 s/record at
   gamma = 0.82, window = 1), the 75-field d = 128 Figure 2 transfers
-  alone require 792–1,875 four-core CPU hours (~1,066 h split across 56
-  window = 4 and 19 window = 1 fields). Using warm multi-core CPU rates
-  across d = 8..128 (transfer window = 4 / window = 1 / Swendsen-Wang
-  thin = 4 at beta_c: 0.047/0.068/0.053 ms at d = 8 to 8.17/25.5/5.33 ms
-  at d = 64 and 75.0/245/24.1 ms per record at d = 128, including burn-in
-  per 100-draw chain), full Figure 2 takes ~555.5 CPU h for transfers
-  (491.5 h at d = 128) plus ~1.9 CPU h for shared per-size priors (or
-  ~143.8 CPU h if sampled independently per field as in the archive);
-  Figure 3 takes ~9.0 CPU h for transfers plus ~7.3 CPU h for per-field
-  Swendsen-Wang sampling (~16.3 CPU h total; ~16.9 h with all 100 wide
-  fields per size); and the Nishimori cut takes ~19.4 CPU h (Bernoulli
-  prior negligible), totaling ~593 CPU h (~735 h with independent
-  Figure 2 priors). The full CPU workload exceeds a single-device two-day
-  budget and requires batch-parallel execution across independent chains.
+  alone require 792–1,875 four-core CPU hours (~1,066 h for 56/19 split;
+  ~1,239 h for 44/31 split including near-cancellation points). Using
+  warm multi-core CPU rates across d = 8..128 (transfer window = 4 /
+  window = 1 / Swendsen-Wang thin = 4 at beta_c: 0.047/0.068/0.053 ms at
+  d = 8 to 8.17/25.5/5.33 ms at d = 64 and 75.0/245/24.1 ms per record
+  at d = 128, including burn-in per 100-draw chain), full Figure 2 takes
+  ~679.2 CPU h for transfers (~555.5 h without the near-cancellation
+  guard) plus ~1.9 CPU h for shared per-size priors (or ~143.8 CPU h if
+  sampled independently per field as in the archive); Figure 3 takes
+  ~9.8 CPU h for transfers plus ~7.3 CPU h for per-field Swendsen-Wang
+  sampling (~17.1 CPU h total; ~17.8 h with all 100 wide fields per
+  size); and the Nishimori cut takes ~19.4 CPU h (Bernoulli prior
+  negligible), totaling ~718 CPU h (~860 h with independent Figure 2
+  priors). The full CPU workload far exceeds a single-device two-day
+  budget (~4.0–7.4 GFLOP/s effective QR throughput on CPU). Reaching the
+  full published counts on a single GPU requires replacing the host-side
+  chunk loop and full-array spin materialization with a streaming
+  prior-to-measurement-to-reduction pipeline plus GPU benchmarking.
   The dominant bottleneck is dense O(d^3) QR orthogonalization
   (FGSSimulator.orthogonal) and boundary solves across O(d) columns at
-  d = 128 (especially at gamma >= 0.68 with window = 1), while per-field
-  Swendsen-Wang cluster updates account for ~45% of Figure 3 runtime.
-  Gaussian frame storage is O(chunk * d^2) (2.0 MiB at d = 128,
+  d = 128 (with window = 1 at gamma >= 0.68 or near beta = atanh(gamma)),
+  while per-field Swendsen-Wang updates account for ~43% of Figure 3
+  runtime. Gaussian frame storage is O(chunk * d^2) (2.0 MiB at d = 128,
   chunk = 8; peak RSS 449–533 MiB); unchunked int8 spin arrays would take
   3.03 GiB for 200,000 d = 128 draws (192 MiB for 50,000 d = 64 draws),
   so pooling independent 2,000-record batches keeps spin storage at

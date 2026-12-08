@@ -5,10 +5,9 @@ from functools import partial
 import jax
 import jax.numpy as jnp
 import tensorcircuit as tc
-from jax.scipy.special import entr
 
 
-def stripe_edges(size: int) -> tuple[jax.Array, jax.Array]:
+def strip_edges(size: int) -> tuple[jax.Array, jax.Array]:
     """
     Return the edges of a distance-d Ising strip with d*(d-1) bulk spins.
 
@@ -198,7 +197,7 @@ def sample_ising_spins(
 
 
 @partial(jax.jit, static_argnames=("allow_zero", "window"))
-def ising_measurement_observables(
+def ising_measurement_correlations(
     key: jax.Array,
     spins: jax.Array,
     h_edges: jax.Array,
@@ -210,11 +209,10 @@ def ising_measurement_observables(
     window: int = 4,
 ) -> jax.Array:
     """
-    Measure the bonds of each spin configuration and contract the posterior.
+    Sample binary bond outcomes and contract signed posterior boundary correlations.
 
-    Each bond parity is flipped with probability (1-gamma)/2. With strip
-    edges from stripe_edges, return rows of entropy, signed boundary
-    correlation, squared correlation and absolute correlation.
+    Each bond parity is flipped with probability ``(1 - gamma) / 2``. With edges
+    from ``strip_edges``, returns a 1D array of signed correlations ``C_s``.
     """
     kh, kv = jax.random.split(key)
     h = spins[:, h_edges[..., 0]] * spins[:, h_edges[..., 1]]
@@ -223,16 +221,6 @@ def ising_measurement_observables(
     v_flip = jax.random.bernoulli(kv, (1 - gamma) / 2, v.shape)
     h = beta + jnp.arctanh(gamma) * jnp.where(h_flip, -h, h)
     v = beta + jnp.arctanh(gamma) * jnp.where(v_flip, -v, v)
-    correlation = jax.vmap(
+    return jax.vmap(
         partial(ising_boundary_correlation, allow_zero=allow_zero, window=window)
     )(h, v)
-    p = jnp.clip((1 + correlation) / 2, 0, 1)
-    return jnp.stack(
-        (
-            (entr(p) + entr(1 - p)) / jnp.log(2.0),
-            correlation,
-            correlation**2,
-            jnp.abs(correlation),
-        ),
-        axis=-1,
-    )
