@@ -25,11 +25,19 @@ We draw 2,000 shots per point through `tencirlab.mps_sampling`, which calls `ten
 
 ## Pooling and comparison
 
-The uncorrelated layer retains one site per $3\times3$ cell and follows the eight CNOT controls drawn in Supplemental Fig. 10(a). The Toffoli gates with two controls inside the same cell cancel in pairs. The correlated first layer shifts the plaquette sublattice so a Pauli-Y error is a diamond, then keeps one site per $2\times2$ cell. The noise-only simulation samples independent edge errors by geometric gaps and propagates their syndromes in batches of independent snapshots. [Supplemental gate diagrams](https://arxiv.org/html/2407.04114v2)
+The uncorrelated layer retains one site per $3\times3$ cell and follows the eight CNOT controls drawn in Supplemental Fig. 10(a). The Toffoli gates with two controls inside the same cell cancel in pairs. The correlated first layer shifts the plaquette sublattice so a Pauli-Y error is a diamond, then keeps one site per $2\times2$ cell. Both noise and field experiments use `tencirlab.toric_code.toric_qcnn_readouts` to convert syndrome snapshots to layer means. The noise-only simulation samples independent edge errors by geometric gaps. [Supplemental gate diagrams](https://arxiv.org/html/2407.04114v2)
 
 The finite-depth crossing estimates in Figures 4 and S9 are **2.262%** and **3.487%**, compared with **2.28%** and **3.48%** in the paper. We refine the probability grid around each published guide. The estimator finds the unique descending crossing of depths 3 and 6 in the range where the depth-three output is between 0.55 and 0.97, then interpolates over the sampled brackets [2.205%, 2.280%] and [3.480%, 3.500%]. Both measured unpooled curves agree with the independent-error formula $(1-2p)^4$ within $1.2\times10^{-4}$. The RMS errors of the deepest curves against the digitized paper are 0.0341 and 0.0212.
 
-The energy-curvature maximum of the $18\times9$ Z-field cylinder is at $h_Z=0.345$. At the paper's shared Figure 3 field points, the RMS residuals are 0.0136, 0.0039 and 0.0174 at depths 0, 1 and 2. The near-critical inset is more sensitive. Its corresponding residuals are 0.0231, 0.0562 and 0.1557. At $h_Z=0.34$, increasing the bond dimension from 48 to 64 changes the energy per plaquette by $1.91\times10^{-4}$.
+The energy-curvature maximum of the $18\times9$ Z-field cylinder is at $h_Z=0.345$. Both Figure 3 views use the same finite-cylinder sweep at $\chi=48$. For each depth, the shared-grid comparison pairs simulated fields with the paper's calibrated vector vertices within $5\times10^{-5}$ in $h_Z$. The shared inset fields are 0.30, 0.34, and 0.37. For the interpolated comparison, the paper's inset curves are evaluated at all eight simulated fields in the inset window.
+
+| Figure 3 comparison | Points at depths 0, 1, 2 | RMS at depth 0 | RMS at depth 1 | RMS at depth 2 |
+| --- | --- | --- | --- | --- |
+| Main panel, shared grid | 13, 13, 12 | 0.0136 | 0.0039 | 0.0181 |
+| Inset, shared grid | 3, 3, 3 | 0.0256 | 0.0644 | 0.2160 |
+| Inset, interpolated paper curve | 8, 8, 8 | 0.0231 | 0.0562 | 0.1557 |
+
+At $h_Z=0.34$, increasing the bond dimension from 48 to 64 changes the energy per plaquette by $1.91\times10^{-4}$.
 
 In the $h_Z=0.28$–$0.40$ interval, all ten points reached the five-sweep cap. At $h_Z=0.345$ the last energy change per plaquette was $9.86\times10^{-6}$, above the $2\times10^{-7}$ stopping tolerance.
 
@@ -70,14 +78,32 @@ The cold-size run took 3 min 03 s at 1,012 MiB peak RSS. The default workloads w
 | Figure 5(b) field sweep | 9 min 07 s |
 | Supplemental Figure 9 noise sweep | 8 min 29 s |
 
-The Z-field sweep used 75 DMRG sweeps across 21 fields. A crude extrapolation
-from the warm bond-dimension-64 sweeps, cubic in bond dimension and linear in
-length at fixed width, gives 32–39 four-core CPU hours per sweep at
-$27\times9$ and bond dimension 1,250. The observed 75-sweep count gives a
-scale of 2,400–3,000 hours on this finite solver. At the paper's sample
-windows, the real float64 MPS and two padded environments would occupy about
-63 GiB for the Z-field run and 156 GiB and 69 GiB for the two Y-field
-runs, before local solver workspace is allocated. [iDMRG component tracking](https://github.com/tensorcircuit/TenCirLab/issues/79)
+### Finite-solver estimates at paper parameters
+
+The Z-field estimates extrapolate the warm $\chi=64$ sweeps as cubic in bond dimension and linear in cylinder length at fixed width. The main panel and inset estimates apply their respective published bond dimensions to the observed sweep counts. The inset uses the 40 sweeps at the eight near-critical fields in the stored run. [Published figure parameters](https://arxiv.org/html/2407.04114v2)
+
+| Figure 3 target on a $27\times9$ finite cylinder | $\chi$ | Sweep count | Four-core hours per sweep | Four-core hours at that count | MPS and environments |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main panel | 1,250 | 75 | 32–39 | 2,400–3,000 | about 63 GiB |
+| Inset | 1,500 | 40 | 55–67 | 2,200–2,700 | about 90 GiB |
+
+For Figure 5, we benchmarked both geometries on the same host with four CPU cores, real float64 states, and Krylov dimension 10. We initialized the topological branch with a sweep at $h_Y=0.9$, then timed three warm sweeps at $h_Y=1$. The measured sweep RSS includes JIT warm-up and solver workspace, and is recorded before sampling.
+
+| Figure 5 geometry | Measured $\chi$ | Median warm sweep | Sweep peak RSS | Median warm 2,000-shot readout |
+| --- | ---: | ---: | ---: | ---: |
+| (a) $27\times9$ | 32 | 19.89 s | 1.65 GiB | — |
+| (a) $27\times9$ | 48 | 29.64 s | 1.98 GiB | — |
+| (b) $18\times6$ | 32 | 4.46 s | 1.13 GiB | 0.64 s |
+| (b) $18\times6$ | 48 | 8.75 s | 1.27 GiB | 1.07 s |
+
+We scale each sweep median cubically in $\chi$ and use both medians to bracket the projected time. The readout estimates use the measured $18\times6$ sampler and scale with the number of sites and $\chi^2$. They exclude sampler compilation and add about 5–6 four-core hours for (a) and 3–4 for (b) across the 16 readouts. Estimated sweep RSS uses a fit of $a+b\chi^2$ to the two process peaks. The MPS and two environment banks provide a separate storage floor. [Published Figure 5 parameters](https://arxiv.org/html/2407.04114v2)
+
+| Figure 5 target | Published $\chi$ | Observed sweeps | Projected four-core hours per sweep | Projected hours including warm readout | MPS and environments | Estimated sweep RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| (a) $27\times9$ | 1,000 | 33 | 74–169 | about 2,500–5,600 | 156 GiB | about 266 GiB |
+| (b) $18\times6$ | 1,200 | 31 | 38–65 | about 1,200–2,000 | 69 GiB | about 153 GiB |
+
+These projections replay the finite-cylinder solver with the paper's sample-window sizes and bond dimensions. The paper obtains its field-state inputs from infinite-cylinder iDMRG. The gap in the reproduction is tracked in [issue #79](https://github.com/tensorcircuit/TenCirLab/issues/79).
 
 ## Run
 

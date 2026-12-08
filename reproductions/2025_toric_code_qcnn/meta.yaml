@@ -27,7 +27,9 @@ description: >-
   depths 3 and 6. The grid is refined around the published guides.
   The finite Z-field cylinder has a ground-state energy-curvature maximum
   at h_Z = 0.345, compared with the paper's 0.34. Pooling steepens the
-  crossover, with a residual difference in the near-critical inset.
+  crossover. Both Figure 3 views use the same finite-cylinder sweep. The
+  depth-two RMS in the inset is 0.2160 at the three shared fields and
+  0.1557 over the eight simulated fields after interpolating the paper curve.
   The self-dual Y-field cylinders reproduce the two phase readouts at
   h_Y = 1. The depth-two values on the topological and polarized branches
   are 0.4965 and -0.0085 for uncorrelated pooling and 0.7920 and -0.0020
@@ -41,18 +43,23 @@ paper_scale: >-
   torus and six layers. Each noise point averages 96 independent snapshots.
   Magnetic-field points use 2,000 shots. The Z-field cylinder is 18 × 9
   at chi = 48. The Y-field cylinders are 27 × 9 and 18 × 6 at chi = 32.
-  The paper samples windows up to 27 × 9 from infinite-cylinder iDMRG
-  at chi = 1,000–1,500. On four CPU cores, warm Z-field sweeps at
+  On four CPU cores, warm Z-field sweeps at
   h_Z = 0.34 took about 3–4 s at chi = 32 and 10–13 s at chi = 64.
-  Cubic scaling in chi and linear scaling in cylinder length gives a crude
-  estimate of 32–39 CPU wall-clock hours per sweep at 27 × 9 and chi = 1,250.
-  The observed 75-sweep Z-field schedule would take roughly 2,400–3,000
-  four-core CPU hours at that size. The real float64 MPS and two
-  padded environments at the paper's sample windows would occupy about
-  63 GiB for the Z field and 156 GiB and 69 GiB for the two Y-field runs,
-  before local eigensolver workspace. These projections
-  describe the finite solver. The paper's magnetic-field calculation uses
-  infinite-cylinder iDMRG. The reusable iDMRG gap is tracked in
+  For a 27 × 9 finite cylinder, cubic scaling in chi and linear scaling
+  in length give 32–39 four-core hours per sweep at chi = 1,250 and
+  55–67 at the inset's chi = 1,500. The observed schedules of 75 main
+  and 40 inset sweeps project to 2,400–3,000 and 2,200–2,700 hours.
+  At h_Y = 1 and chi = 32 and 48, median warm sweep times were 19.89
+  and 29.64 s at 27 × 9, and 4.46 and 8.75 s at 18 × 6. The respective
+  sweep peaks were 1.65 and 1.98 GiB, and 1.13 and 1.27 GiB. Replaying
+  the observed 33 and 31 sweeps at the published chi = 1,000 and 1,200
+  projects to about 2,500–5,600 and 1,200–2,000 four-core hours,
+  including warm sampling of 16 batches per geometry. Sampling uses
+  the 18 × 6 measured rates scaled by site count and chi squared.
+  The quadratic fits to the two measured sweep peaks give about 266
+  and 153 GiB of sweep RSS. These estimates describe the finite solver.
+  The paper's magnetic-field calculation uses infinite-cylinder iDMRG.
+  The reproduction's iDMRG gap is tracked in
   https://github.com/tensorcircuit/TenCirLab/issues/79.
 outputs:
   - {target: "Figure 3 · Z-field phase recognition by pooling depth", path: outputs/figure3.png}

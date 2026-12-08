@@ -8,6 +8,7 @@ from tensorcircuit import tnalg
 
 from tencirlab.toric_code import (
     sample_toric_edge_errors,
+    toric_qcnn_readouts,
     toric_syndrome_mpo,
     toric_syndromes,
     toric_window_syndromes,
@@ -128,3 +129,28 @@ def test_sparse_noise_sampler_preserves_the_unpooled_bernoulli_mean():
     np.testing.assert_allclose(
         1 - 2 * bits[..., 0].mean(), (1 - 2 * rate) ** 4, atol=0.012
     )
+
+
+def test_toric_qcnn_corrects_single_edge_errors():
+    size = 6
+    errors = jnp.eye(2 * size**2, dtype=bool).reshape(-1, size, size, 2)
+    syndromes = toric_syndromes(errors)
+    expected = np.tile([1 - 4 / size**2, 1], (errors.shape[0], 1))
+    for correlated in (False, True):
+        readouts = toric_qcnn_readouts(syndromes, 1, correlated=correlated)
+        np.testing.assert_allclose(readouts, expected, atol=2e-7, rtol=0)
+
+
+def test_toric_qcnn_selects_cylinder_bulk_targets():
+    for length, width, correlated in ((27, 9, False), (18, 6, True)):
+        ends = jnp.zeros((1, length, width, 2), dtype=bool)
+        ends = ends.at[:, jnp.array([0, length - 1])].set(True)
+        readouts = toric_qcnn_readouts(
+            ends,
+            2,
+            correlated=correlated,
+            open_cylinder=True,
+            x_offset=length // 2,
+            edge_margin=1,
+        )
+        np.testing.assert_array_equal(readouts, np.ones((1, 3)))

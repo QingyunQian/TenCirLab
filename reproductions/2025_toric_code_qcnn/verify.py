@@ -3,12 +3,9 @@
 import argparse
 from pathlib import Path
 
-import jax.numpy as jnp
 import numpy as np
 
-from main import toric_qcnn_readouts  # pylint: disable=no-name-in-module
 from tencirlab.reproduction_io import add_output_argument, output_directory
-from tencirlab.toric_code import toric_syndromes
 
 REFERENCE = Path(__file__).resolve().parent / "reference" / "paper_readings.npz"
 
@@ -22,28 +19,6 @@ def noise_check(data, label):
         np.testing.assert_allclose(mean[:, 0], exact, atol=0.002, rtol=0)
     assert mean[-1, -1] < mean[-1, 0]
     return mean.shape[1]
-
-
-def check_pooling():
-    size = 6
-    errors = jnp.eye(2 * size**2, dtype=bool).reshape(-1, size, size, 2)
-    syndromes = toric_syndromes(errors)
-    expected = np.tile([1 - 4 / size**2, 1], (errors.shape[0], 1))
-    for correlated in (False, True):
-        readouts = toric_qcnn_readouts(syndromes, 1, correlated=correlated)
-        np.testing.assert_allclose(readouts, expected, atol=2e-7, rtol=0)
-    for length, width, correlated in ((27, 9, False), (18, 6, True)):
-        ends = jnp.zeros((1, length, width, 2), dtype=bool)
-        ends = ends.at[:, jnp.array([0, length - 1])].set(True)
-        readouts = toric_qcnn_readouts(
-            ends,
-            2,
-            correlated=correlated,
-            open_cylinder=True,
-            x_offset=length // 2,
-            edge_margin=1,
-        )
-        np.testing.assert_array_equal(readouts, np.ones((1, 3)))
 
 
 def critical_rows(data, label):
@@ -72,16 +47,25 @@ def readout_checks(data):
     return paper_scale
 
 
-def report_residual(data, source, label, coordinate, key=None, mask=slice(None)):
-    values = data[f"{label}_mean"]
+def report_residual(
+    data, source, label, coordinate, *, key=None, mask=slice(None), shared_only=False
+):
+    values = data[f"{label}_mean"][mask]
     x = data[f"{label}_{coordinate}"][mask]
     residuals = []
-    for depth in range(values.shape[-1]):
+    counts = []
+    for depth, trace in enumerate(values.T):
         ref = source[f"{key or label}_{depth}"]
-        diff = values[mask, depth] - np.interp(x, ref[:, 0], ref[:, 1])
+        if shared_only:
+            sample, reference = np.nonzero(np.abs(x[:, None] - ref[:, 0]) < 5e-5)
+            diff = trace[sample] - ref[reference, 1]
+        else:
+            diff = trace - np.interp(x, ref[:, 0], ref[:, 1])
         residuals.append(np.sqrt(np.mean(diff**2)))
+        counts.append(diff.size)
     formatted = np.array2string(np.asarray(residuals), precision=5)
-    print(f"{key or label} RMS by depth: {formatted}")
+    comparison = "shared-grid" if shared_only else "interpolated-reference"
+    print(f"{key or label} {comparison} RMS by depth: {formatted}, points {counts}")
     return residuals
 
 
@@ -107,9 +91,11 @@ def compare(data, source):
         assert residual[0] < 0.01 and max(residual[1:]) < 0.10
         threshold(data, label, published)
     field = data["z_field"]
-    native = np.any(np.abs(field[:, None] - source["z_0"][:, 0]) < 5e-5, axis=1)
-    report_residual(data, source, "z", "field", mask=native)
+    report_residual(data, source, "z", "field", shared_only=True)
     near = (0.29 <= field) & (field <= 0.37)
+    report_residual(
+        data, source, "z", "field", key="z_inset", mask=near, shared_only=True
+    )
     report_residual(data, source, "z", "field", key="z_inset", mask=near)
     slopes = np.min(np.gradient(data["z_mean"], field, axis=0)[near], axis=0)
     assert np.all(np.diff(slopes) < 0)
@@ -147,7 +133,6 @@ def main():
     add_output_argument(parser)
     args = parser.parse_args()
     out = output_directory(parser, __file__, args.out)
-    check_pooling()
     with np.load(out / "observables.npz", allow_pickle=False) as data:
         if readout_checks(data):
             with np.load(REFERENCE, allow_pickle=False) as source:
