@@ -77,7 +77,7 @@
     "haar_stage_timing": "sum across coordinates, including compilation",
     "gpu_card_timing": "GPU count times job wall time"
   },
-  "scale": "paper",
+  "scale": "default",
   "seed": 261117322,
   "te_size_slopes": [
     {

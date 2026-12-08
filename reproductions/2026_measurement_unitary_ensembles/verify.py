@@ -11,12 +11,14 @@ import numpy as np
 import tensorcircuit as tc
 
 from main import (  # pylint: disable=no-name-in-module
+    SCALES,
     SEED,
     SIZE_RATES,
     clifford_circuit,
     clifford_distances,
     haar_inputs,
     kernels,
+    parse_args,
     pe_circuit,
     setup,
     te_circuit,
@@ -272,13 +274,38 @@ def grouped(n):
     print(f"N={n}: grouped JAX instruments agree with dense gates and projectors.")
 
 
+def verify_default_scale():
+    """Check the default CLI and its Figure 2(b) grid without a full scan."""
+    default_args, out = parse_args([])
+    assert default_args.scale == "default" and out == (HERE / "outputs").resolve()
+    _, cpu_out = parse_args(["--scale", "cpu"])
+    assert cpu_out == (HERE / "cpu_output").resolve()
+
+    cfg = SCALES[default_args.scale]
+    sizes = tuple(range(12, 21))
+    assert cfg["te_2b_sizes"] == sizes
+    samples = {
+        (n, r): (circuits, histories)
+        for n in sizes
+        for circuits, histories, rates in cfg["te"][n]
+        for r in rates
+        if r in SIZE_RATES
+    }
+    expected = {
+        (n, r): (12, 1024) if r == 0.30 else (64, 32)
+        for n, r in product(sizes, SIZE_RATES)
+    }
+    assert samples == expected, "Default scan must cover the full Fig. 2(b) grid"
+
+
 def verify_outputs(out):
     """Compare saved estimates and fits against published markers."""
     summary = json.loads((out / "summary.json").read_text())
     scale = summary["scale"]
-    assert scale in ("default", "paper"), f"Unsupported output scale {scale!r}"
+    assert scale in ("default", "cpu", "paper"), f"Unsupported output scale {scale!r}"
     if out.resolve() == (HERE / "outputs").resolve():
-        assert scale == "paper", "Published outputs/ require --scale paper"
+        assert scale == "default", "Published outputs/ require --scale default"
+    full_grid = scale in ("default", "paper")
 
     with (out / "estimates.csv").open() as f:
         saved = {
@@ -329,7 +356,7 @@ def verify_outputs(out):
         emp[k] = trace_distance(moment / sum(pole_counts), h_ref)
     assert emp[3] < 0.02 and abs(emp[4] - 0.1) < 1e-3
 
-    fig2b_sizes = tuple(range(12, 21)) if scale == "paper" else (12, 14)
+    fig2b_sizes = tuple(range(12, 21)) if full_grid else (12, 14)
     expected_fig2b = set(product(fig2b_sizes, SIZE_RATES))
     with (HERE / "reference" / "figure2b_reference.csv").open() as f:
         fig2b_markers = {
@@ -347,7 +374,7 @@ def verify_outputs(out):
     assert size_mae < 0.03, f"Fig. 2(b) MAE {size_mae:.4f} >= 0.03"
 
     slopes = summary["te_size_slopes"]
-    slope_sizes = list(fig2b_sizes) if scale == "paper" else [8, 10, 12, 14]
+    slope_sizes = list(fig2b_sizes) if full_grid else [8, 10, 12, 14]
     assert sorted(s["r"] for s in slopes) == list(
         SIZE_RATES
     ), "Expected one Fig. 2(b) slope per rate"
@@ -369,6 +396,7 @@ def verify_outputs(out):
 
 
 def verify(out):
+    verify_default_scale()
     setup()
     exact_branches()
     grouped(4)

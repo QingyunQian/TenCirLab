@@ -104,7 +104,7 @@ SCALES = {
         "bootstrap_repeats": 128,
         "workers": 1,
     },
-    "default": {
+    "cpu": {
         "clifford_sizes": {32: 192, 64: 144, 128: 96, 256: 48, 512: 24},
         "clifford_rates": CLIFFORD_RATES,
         "clifford_boost": {256: 128, 512: 96},
@@ -127,8 +127,8 @@ SCALES = {
         "workers": 8,
     },
 }
-SCALES["paper"] = {
-    **SCALES["default"],
+SCALES["default"] = {
+    **SCALES["cpu"],
     "te_2b_sizes": tuple(range(12, 21)),
     "te": {
         8: ((16, 128, (0.0, *HAAR_RATES)),),
@@ -141,6 +141,7 @@ SCALES["paper"] = {
         **{n: ((64, 32, LOW_SIZE_RATES), (12, 1024, (0.30,))) for n in range(13, 21)},
     },
 }
+SCALES["paper"] = SCALES["default"]
 
 
 def setup():
@@ -529,9 +530,14 @@ def fit_size_slopes(rows, triples_by_key, sizes, repeats, rates=SIZE_RATES):
     return slopes
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scale", choices=SCALES, default="default")
+    parser.add_argument(
+        "--scale",
+        choices=SCALES,
+        default="default",
+        help="The default uses the full published grid. Use cpu for a reduced run.",
+    )
     add_output_argument(parser)
     parser.add_argument(
         "--workers", type=int, help="Number of independent Clifford workers."
@@ -539,8 +545,13 @@ def main():
     parser.add_argument(
         "--batch", type=int, default=16, help="Born histories per JAX batch."
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     out = output_directory(parser, __file__, args.out, scale=args.scale)
+    return args, out
+
+
+def main():
+    args, out = parse_args()
     out.mkdir(parents=True, exist_ok=True)
     cfg = SCALES[args.scale]
     setup()

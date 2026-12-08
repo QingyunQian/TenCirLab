@@ -10,11 +10,11 @@ A reference qubit starts in a Bell pair with site one of an open chain, scramble
 
 ## Method and scope
 
-The `test`, `default`, and `paper` scales use the same simulation pipeline parameterized by `SCALES`. The archived `outputs/` contain the `paper` estimates, fit statistics, and three figures. [`main.py`](main.py) · [`estimates.csv`](outputs/estimates.csv) · [`summary.json`](outputs/summary.json)
+The `test`, `cpu`, and `default` scales use the same simulation pipeline parameterized by `SCALES`. The archived `outputs/` contain the full `default` grid, fit statistics, and three figures. [`main.py`](main.py) · [`estimates.csv`](outputs/estimates.csv) · [`summary.json`](outputs/summary.json)
 
-Trajectory-ensemble bounds use grouped conditional Bloch fourth-moment estimators (`tencirlab.measurement_instruments.conditional_fourth_moments` and `fourth_moment_bounds`) in the computational basis with 95% Bonferroni-corrected circuit-bootstrap intervals. Figure 2(b) uses 4,000 circuit-bootstrap resamples for the 95% intervals on the size-decay slopes. Projected-ensemble distances contract exact terminal states via `tencirlab.projected_ensembles.projected_moment`. Clifford trajectories evolve under `tencirlab.monitored_circuits.clifford_probe_axis` and pool the surviving probe Pauli axes. The earlier pure-JAX migration reproduced all 92 archived CPU-default TE estimates within `2.22e-16`.
+Trajectory-ensemble bounds use grouped conditional Bloch fourth-moment estimators (`tencirlab.measurement_instruments.conditional_fourth_moments` and `fourth_moment_bounds`) in the computational basis with 95% Bonferroni-corrected circuit-bootstrap intervals. Figure 2(b) uses 4,000 circuit-bootstrap resamples for the 95% intervals on the size-decay slopes. Projected-ensemble distances contract exact terminal states via `tencirlab.projected_ensembles.projected_moment`. Clifford trajectories evolve under `tencirlab.monitored_circuits.clifford_probe_axis` and pool the surviving probe Pauli axes. The earlier pure-JAX migration reproduced all 92 estimates from the reduced CPU TE scan within `2.22e-16`.
 
-The `paper` run used JAX 0.7.0 in `complex128` with 16 Born histories per batch. Four A800s shared disjoint trajectory-ensemble coordinates and projected-ensemble sizes, and eight CPU workers ran the Clifford scan. The GPU stage took 7 min 28 s including compilation (0.498 A800-hours), and the Clifford stage took 16 min 44 s. The stages overlapped.
+The archived A800 run used the full grid, which was named `paper` when the run was performed. It used JAX 0.7.0 in `complex128` with 16 Born histories per batch. Four A800s shared disjoint trajectory-ensemble coordinates and projected-ensemble sizes, and eight CPU workers ran the Clifford scan. The GPU stage took 7 min 28 s including compilation (0.498 A800-hours), and the Clifford stage took 16 min 44 s. The stages overlapped.
 
 The status is **partial** because Figure 2(a) samples a subset of the published rates and sizes, Figure 4 reaches $N=18$ of the published scan through $N=24$, and the rarest subleading Clifford tails need more sampling. The weak-rate discrepancy at $N=12, r=0.02$ persists at scrambling depth $N$. An earlier 512-circuit confirmation gave a 95% lower bound of `0.00494` against the marker `0.00392`, and doubling the warm-up changed the weak-rate slope to `0.402`.
 
@@ -22,11 +22,12 @@ The status is **partial** because Figure 2(a) samples a subset of the published 
 
 ```sh
 python main.py --scale test
-python main.py --scale default --out default_output
-python verify.py --out default_output
-python main.py --scale paper
-python verify.py --out paper_output
+python main.py --scale cpu
+python verify.py --out cpu_output
+python main.py
 python verify.py
 ```
 
-The CPU `test` scale finished in about 3 s and `default` finished in 13 min 56 s (Clifford `524.6 s` with eight workers, Haar TE `209.6 s`, Haar PE `101.4 s`). The verifier checks exact multi-branch Born trees, dense grouped conditional fourth-moment estimators ($N=4,7$), dense Clifford probe propagation, and analytic $r=0,1$ limits. It reads the run scale from `summary.json` and requires all 36 Figure 2(b) coordinates in the published `outputs/`. [`verify.py`](verify.py) · [Paper markers](reference/paper_points.csv) · [Figure 2(b) readings](reference/figure2b_reference.csv)
+The `cpu` scale uses the reduced $N=8,10,12,14$ grid for Figure 2(b) and writes `cpu_output/`. The CPU `test` scale finished in about 3 s and `cpu` finished in 13 min 56 s (Clifford `524.6 s` with eight workers, Haar TE `209.6 s`, Haar PE `101.4 s`). The default command regenerates `outputs/` with the full grid. `--scale paper` runs the same full grid in `paper_output/`, which can be checked with `python verify.py --out paper_output`.
+
+The verifier checks the no-argument CLI's output path and sampling grid, exact multi-branch Born trees, dense grouped conditional fourth-moment estimators ($N=4,7$), dense Clifford probe propagation, and analytic $r=0,1$ limits. It reads the run scale from `summary.json` and requires `default` metadata and all 36 Figure 2(b) coordinates for the published `outputs/`. [`verify.py`](verify.py) · [Paper markers](reference/paper_points.csv) · [Figure 2(b) readings](reference/figure2b_reference.csv)
