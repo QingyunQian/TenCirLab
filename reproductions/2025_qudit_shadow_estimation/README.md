@@ -8,11 +8,11 @@ Reproduction of Chengsi Mao, Changhao Yi, and Huangjun Zhu,
 
 All five numerical figures of the published Letter are executed at full paper
 scale in double precision (`float64` / `complex128`) strictly following the
-printed equations. The reproduction is marked **`partial`** because two panels
-— Figure 3 (right) and Figure 6 (lower row as $p \to 1$, plus upper-row scatter)
-— as well as the small-$n$ $d = 2$ markers of Figure 1 exhibit quantitative
-discrepancies against the published plots even though all estimators match exact
-analytical benchmarks (see detailed notes below).
+printed equations. The reproduction is marked **`partial`** because Figure 1 (small-$n$, $d = 2$),
+Figure 3 (right), Figure 5(a) ($d = 17$, $k = 1, 2$ bars below $(D + 1)/D$),
+and Figure 6 (lower row as $p \to 1$, plus upper-row scatter) exhibit
+quantitative discrepancies against the published plots even though all
+estimators match exact analytical benchmarks (see detailed notes below).
 
 - **Quantitative agreement**:
   - **Figure 1** (`outputs/figure1.png`): odd primes $d \in \{3, 5, 7, 11, 13, 17, 19\}$
@@ -26,13 +26,17 @@ analytical benchmarks (see detailed notes below).
     fidelity $F = 1 - p + p/D$, GME threshold $F > 1/d$, and small-$p$ SD reduction
     at $n = 100$, $N = 5{,}000$, 100 runs ($d \in \{3, 5, 7\}$).
 - **Unspecified sampling measure (distributional agreement)**:
-  - **Figure 5(a–b)** (`outputs/figure5.png`): $2{,}000$ random two-qudit traceless
-    normalized observables and $2{,}000$ random diagonal observables per odd prime
-    $d \in \{3, 5, 7, 11, 13, 17\}$, $k \in \{0, 1, 2\}$ (note $d = 17$ satisfies
-    the exact 2-design lower bound $290/289 \approx 1.0035$).
+  - **Figure 5(b)** (`outputs/figure5.png`): $2{,}000$ random diagonal two-qudit
+    observables per odd prime $d \in \{3, 5, 7, 11, 13, 17\}$, $k \in \{0, 1, 2\}$
+    (plotted using uniform random nontrivial diagonal projectors; Gaussian
+    diagonal norms are also saved in `outputs/observables.npz`).
 - **Quantitative discrepancies vs. published plots (exact printed formulas retained)**:
   - **Figure 1 ($d = 2$, small $n$)**, **Figure 3 (right, ground-energy MSE under Eq. (14))**,
-    **Figure 5(a) ($d = 17$, $k = 1, 2$ bars below $(D + 1)/D$)**,
+    **Figure 5(a)** ($2{,}000$ random traceless normalized observables per odd
+    prime; sampling measure unspecified in Appendix C, plotted with GUE
+    traceless Hermitian matrices, where $d = 17$ obeys the exact 2-design lower
+    bound $(D + 1)/D = 290/289 \approx 1.0035$ while the published $k = 1, 2$
+    bars fall near $0.98$–$0.99$),
     and **Figure 6 (upper-row scatter & lower-row SD as $p \to 1$)**.
 
 *Figure 2* in the Letter is a schematic circuit diagram and is out of scope.
@@ -90,13 +94,13 @@ cross-checked against `tencirlab.mps_sampling.sample_mps` in `tests/test_qudit_s
 ### Figure 3: Open-Boundary Spin-1 AKLT Chain ($d = 3$)
 
 - Ground energy via `tc.MPSCircuit` ($n = 10$, pure $|+x, +y\rangle$ boundary):
-  $-2.41 \times 10^{-16}$.
+  $-2.14 \times 10^{-16}$.
 - Two-point correlation ($n = 10$, $10^5$ shots): max $|\hat{C}_i - C_i| = 0.0090$
   (max $|z| = 1.07$); at $i = 1$: $-0.4426 \pm 0.0083$ vs exact $-4/9 = -0.4444$.
 - Energy MSE ($100$ runs, exact Eq. (14)):
-  - $n = 10$: $3.20 \times 10^{-3}$ ($N = 10^4$) to $2.44 \times 10^{-4}$ ($N = 10^5$),
+  - $n = 10$: $2.94 \times 10^{-3}$ ($N = 10^4$) to $2.43 \times 10^{-4}$ ($N = 10^5$),
     vs exact analytical $\mathrm{Var}(H) / N$ with $\mathrm{Var}(H) = 31.69$.
-  - $n = 50$: $1.23 \times 10^{-2}$ ($N = 10^4$) to $1.59 \times 10^{-3}$ ($N = 10^5$),
+  - $n = 50$: $1.61 \times 10^{-2}$ ($N = 10^4$) to $1.91 \times 10^{-3}$ ($N = 10^5$),
     vs exact analytical $\mathrm{Var}(H) / N$ with $\mathrm{Var}(H) = 175.29$.
 
 ### Figure 4: Inverse MSE $1/\langle \varepsilon^2 \rangle$ at $N = 10{,}000$ ($n = 100$, 100 runs)
@@ -136,8 +140,8 @@ cross-checked against `tencirlab.mps_sampling.sample_mps` in `tests/test_qudit_s
    ($n = 50$, including nearest-neighbor bond covariance
    $\mathrm{Cov}(\hat{h}_{01}, \hat{h}_{12}) = 0.3086$). At $n = 50$, the
    published Fig. 3 right panel sits near $0.074$ ($N = 10^4$) and $0.0067$
-   ($N = 10^5$), giving empirical ratios of $\approx 4.2\text{–}6.0\times$
-   relative to our 100-run MSEs ($0.0123$ and $0.00159$); given the
+   ($N = 10^5$), giving empirical ratios of $\approx 3.5\text{–}4.6\times$
+   relative to our 100-run MSEs ($0.0161$ and $0.00191$); given the
    $\sqrt{2/100} \approx 14\%$ relative $1\sigma$ sampling fluctuation of each
    100-run MSE, this is consistent with $2H$ without the $1/2$ prefactor
    ($\mathrm{Var}(2H) = 4\,\mathrm{Var}(H) = 701.14 \Rightarrow 0.0701$ at $N = 10^4$).
@@ -178,6 +182,6 @@ python reproductions/2025_qudit_shadow_estimation/verify.py
 Measured wall-clock times (single CPU, double precision):
 
 - `--scale test`: see `meta.yaml` (`test` entry).
-- `--scale default`: `554 s` wall clock, `1689 MiB` peak RSS (`figure1`: 2.3 s,
-  `figure3`: 79.5 s, `figure4`: 75.1 s, `figure5`: 352.9 s, `figure6`: 38.0 s,
-  `plot`: 1.3 s).
+- `--scale default`: `475 s` wall clock (`471.4 s` timed stages), `2147 MiB` peak RSS
+  (`figure1`: 6.5 s, `figure3`: 78.0 s, `figure4`: 71.9 s, `figure5`: 288.5 s,
+  `figure6`: 25.1 s, `plot`: 1.0 s).

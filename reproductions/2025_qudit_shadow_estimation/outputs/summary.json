@@ -1,19 +1,13 @@
 {
   "scale": "default",
   "timings": {
-    "figure1_s": 2.283,
-    "figure3_s": 79.511,
-    "figure4_s": 75.128,
-    "figure5_s": 352.902,
-    "figure6_s": 37.982,
-    "plot_s": 1.348,
-    "total_s": 550.562
-  },
-  "checks": {
-    "qudit_circuit_max_prob_err": 1.3877787807814457e-17,
-    "bench_n": 100,
-    "symplectic_draw_s": 0.6341,
-    "gadgetized_prob_s": 0.0283
+    "figure1_s": 6.451,
+    "figure3_s": 78.033,
+    "figure4_s": 71.882,
+    "figure5_s": 288.516,
+    "figure6_s": 25.115,
+    "plot_s": 0.991,
+    "total_s": 471.375
   },
   "fig1_n50_k0": {
     "2": 3.0,
@@ -35,10 +29,10 @@
     "17": 6.529412,
     "19": 7.024148
   },
-  "fig3_exact_energy_small": -2.4109183795116514e-16,
+  "fig3_exact_energy_small": -2.144006593706095e-16,
   "fig3_mse_last": [
-    0.00024372226159670085,
-    0.0015920902787164087
+    0.00024298997552812566,
+    0.001914161432318464
   ],
   "fig5_dense_k0_median": {
     "3": 1.606,
