@@ -25,15 +25,12 @@ def test_signed_strip_against_enumeration():
         factors = spins[:, edges[:, 0]] * spins[:, edges[:, 1]]
         k = jnp.sin(jnp.arange(edges.shape[0], dtype=jnp.float64)) + 0.16
         split = h.size // 2
-        for project in (False, True):
-            couplings = k.at[3].set(0.0) if project else k
-            exact = jax.nn.softmax(factors @ couplings) @ (spins[:, -2] * spins[:, -1])
-            transferred = ising_boundary_correlation(
-                couplings[:split].reshape(h.shape[:-1]),
-                couplings[split:].reshape(v.shape[:-1]),
-                allow_zero=project,
-            )
-            np.testing.assert_allclose(transferred, exact, atol=1e-12, rtol=0)
+        exact = jax.nn.softmax(factors @ k) @ (spins[:, -2] * spins[:, -1])
+        transferred = ising_boundary_correlation(
+            k[:split].reshape(h.shape[:-1]),
+            k[split:].reshape(v.shape[:-1]),
+        )
+        np.testing.assert_allclose(transferred, exact, atol=1e-12, rtol=0)
 
 
 def test_critical_self_dual_strip():

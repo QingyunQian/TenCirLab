@@ -246,16 +246,8 @@ def sweep(target, size, chains, draws, burn, thin, chunk, grid, *, offset=0):
         if gamma == 0:
             couplings_h = jnp.full(horizontal.shape[:-1], beta)
             couplings_v = jnp.full(vertical.shape[:-1], beta)
-            corr = ising_boundary_correlation(
-                couplings_h, couplings_v, allow_zero=beta == 0
-            )
-            p = (1 + corr) / 2
-            mean = np.broadcast_to(
-                np.array(
-                    [(entr(p) + entr(1 - p)) / np.log(2), corr, corr**2, abs(corr)]
-                ),
-                (chains, 4),
-            ).copy()
+            corr = ising_boundary_correlation(couplings_h, couplings_v)
+            mean = np.broadcast_to(_correlation_moments(corr), (chains, 4)).copy()
         else:
             # Strong couplings or near-zero beta - atanh(gamma) need per-column QR.
             near_zero = abs(np.tanh(beta - np.arctanh(gamma))) < 0.05

@@ -8,12 +8,12 @@ features: [fermionic-gaussian-state, circuit, jit, scan, vmap]
 components: [tencirlab.ising, tencirlab.reproduction_io]
 status: reproduced
 scales:
-  test: {device: cpu, runtime: "28 s", memory: "494 MiB"}
+  test: {device: cpu, runtime: "12 s", memory: "579 MiB"}
   default: {device: cpu, runtime: "1 h 57 min (sum of stages)", memory: "533 MiB per stage"}
 card_title: "Figures 2 and 3 · Ising learning thresholds"
-summary: "Open-stripe domain-wall entropy reveals the tricritical learning threshold and the thermal Ising transition under weak measurement."
+summary: "Open-strip domain-wall entropy reveals the tricritical learning threshold and the thermal Ising transition under weak measurement."
 setup: >-
-  Sample the ferromagnetic Ising prior on a stripe with two wired ends.
+  Sample the ferromagnetic Ising prior on a strip with two wired ends.
   The recorded binary bond outcomes modify the posterior couplings by
   atanh(gamma) times the recorded sign. Contract the signed boundary
   correlation by fermionic Gaussian transfer with native TensorCircuit-NG
@@ -72,10 +72,13 @@ paper_scale: >-
   size); and the Nishimori cut takes ~19.4 CPU h (Bernoulli prior
   negligible), totaling ~718 CPU h (~860 h with independent Figure 2
   priors). The full CPU workload far exceeds a single-device two-day
-  budget (~4.0–7.4 GFLOP/s effective QR throughput on CPU). Reaching the
-  full published counts on a single GPU requires replacing the host-side
-  chunk loop and full-array spin materialization with a streaming
-  prior-to-measurement-to-reduction pipeline plus GPU benchmarking.
+  budget (~4.0–7.4 GFLOP/s effective QR throughput on CPU). On a single GPU,
+  all 200,000 d = 128 int8 spin configurations occupy 3.03 GiB (or 31 MiB per
+  2,000-record batch), fitting comfortably in device memory without changing
+  the algorithm; fusing the host-side chunk loop into an on-device streaming
+  prior-to-measurement-to-reduction loop (tracked in issue #98) is an optional
+  throughput and memory optimization, and exact GPU wall time awaits
+  benchmarking on GPU hardware.
   The dominant bottleneck is dense O(d^3) QR orthogonalization
   (FGSSimulator.orthogonal) and boundary solves across O(d) columns at
   d = 128 (with window = 1 at gamma >= 0.68 or near beta = atanh(gamma)),
