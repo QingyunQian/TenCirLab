@@ -20,6 +20,7 @@ from scipy.sparse import csr_matrix
 
 from figures import plot_graph, plot_impurity
 from tencirlab._reproduction_io import add_output_argument, output_directory
+from tencirlab.scaling import spline_collapse
 from tencirlab.spectral import CyclicBasis, return_probability
 
 SCALES = {
@@ -178,38 +179,22 @@ def fit_collapse(sizes, seed):
     critical0, nu0, zeta0 = seed
     x_grid = np.linspace(-4, 4, 25)
     lengths = sizes + 2
-    fixed_g = [critical0 + x_grid / length ** (1 / nu0) for length in lengths]
-    fixed_log_ipr = [
-        np.log([mode_ipr(int(n), float(g)) for g in couplings])
-        for n, couplings in zip(sizes, fixed_g)
-    ]
+    fixed_g = critical0 + x_grid / lengths[:, None] ** (1 / nu0)
+    fixed_log_ipr = np.array(
+        [
+            np.log([mode_ipr(int(n), float(g)) for g in couplings])
+            for n, couplings in zip(sizes, fixed_g)
+        ]
+    )
+    log_lengths = np.log(lengths[:, None])
 
     def objective(parameters):
         critical, inv_nu, power = parameters
         if inv_nu <= 0:
             return 1e6
-        xs = [(g - critical) * length**inv_nu for g, length in zip(fixed_g, lengths)]
-        ys = [ly + power * np.log(length) for ly, length in zip(fixed_log_ipr, lengths)]
-        splines = [CubicSpline(x, y) for x, y in zip(xs, ys)]
-        residuals = []
-        for i in range(len(sizes)):
-            counts = np.zeros_like(xs[i])
-            total = np.zeros_like(xs[i])
-            for j in range(len(sizes)):
-                if i == j:
-                    continue
-                mask = (xs[i] >= xs[j][0]) & (xs[i] <= xs[j][-1])
-                total[mask] += splines[j](xs[i][mask])
-                counts[mask] += 1
-            valid = counts > 0
-            if np.any(valid):
-                residuals.append(ys[i][valid] - total[valid] / counts[valid])
-        if not residuals:
-            return 1e6
-        pooled = np.concatenate(residuals)
-        if pooled.size < 3 * x_grid.size:
-            return 1e6
-        return float(np.mean(pooled**2))
+        xs = (fixed_g - critical) * lengths[:, None] ** inv_nu
+        ys = fixed_log_ipr + power * log_lengths
+        return float(spline_collapse(xs, ys, min_points=3 * x_grid.size))
 
     initial = [critical0, 1 / nu0, zeta0 / nu0]
     fit = minimize(
@@ -219,8 +204,8 @@ def fit_collapse(sizes, seed):
         options={"xatol": 1e-8, "fatol": 1e-13, "maxiter": 5000},
     )
     critical, inv_nu, power = fit.x
-    xs_opt = [(g - critical) * length**inv_nu for g, length in zip(fixed_g, lengths)]
-    ys_opt = [ly + power * np.log(length) for ly, length in zip(fixed_log_ipr, lengths)]
+    xs_opt = (fixed_g - critical) * lengths[:, None] ** inv_nu
+    ys_opt = fixed_log_ipr + power * log_lengths
     lo = max(x[0] for x in xs_opt)
     hi = min(x[-1] for x in xs_opt)
     x_common = np.linspace(lo, hi, 25)

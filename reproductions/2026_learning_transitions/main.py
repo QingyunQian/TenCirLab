@@ -25,6 +25,7 @@ from tencirlab.ising import (
     stripe_edges,
 )
 from tencirlab._reproduction_io import add_output_argument, output_directory
+from tencirlab.scaling import bootstrap_resample, polynomial_collapse
 
 BETA_C = np.log1p(np.sqrt(2.0)) / 2
 # Parameters reproducing the published 75-point beta_c scan clipped to (0, 1).
@@ -289,11 +290,7 @@ def _fit_curve(x, d, y, errors, settings, degree):
         scale = rel_size**power
         target = y * scale
         error = errors * scale
-        columns = np.polynomial.polynomial.polyvander(scaled_x, degree)
-        design = columns / error[:, None]
-        weighted = target / error
-        coeff = np.linalg.lstsq(design, weighted, rcond=None)[0]
-        return design @ coeff - weighted
+        return polynomial_collapse(scaled_x, target, error, degree)
 
     nu0 = 1.1 if settings.center > 0.90 else 1.9
     result = least_squares(
@@ -334,10 +331,8 @@ def collapse(rows, target, *, repeats=80, window=1.0, degree=4, seed=7345):
     def replicate():
         def resample(data):
             width = data.shape[1]
-            if target == "thermal":
-                idx = random.integers(width, size=data.shape)
-                return np.take_along_axis(data, idx, axis=1).mean(axis=1)
-            return data[:, random.integers(width, size=width)].mean(axis=1)
+            shape = data.shape if target == "thermal" else width
+            return bootstrap_resample(data, random.integers(width, size=shape))
 
         sample = np.concatenate([resample(data) for data in means])
         return _fit_curve(x, d, sample, errors, settings, degree)

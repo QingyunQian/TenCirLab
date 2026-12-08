@@ -39,6 +39,7 @@ from tencirlab.monitored_circuits import (
 from tencirlab.projected_ensembles import projected_moment
 from tencirlab.random_circuits import haar_gates
 from tencirlab._reproduction_io import add_output_argument, output_directory
+from tencirlab.scaling import bootstrap_resample
 
 SEED = 261117322
 CLIFFORD_RATES = (
@@ -399,9 +400,8 @@ def bootstrap_bounds(triples, rng, repeats):
     mean = triples.mean(axis=0)
     if len(triples) == 1:
         return (*mean, 0.0, mean[1], mean[0])
-    boot = triples[rng.integers(0, len(triples), size=(repeats, len(triples)))].mean(
-        axis=1
-    )
+    draws = rng.integers(len(triples), size=(repeats, 1, len(triples)))
+    boot = np.asarray(bootstrap_resample(triples.T, draws))
     tail = 0.05 / 3
     lo = max(
         0.0, float(np.quantile(boot[:, 1], tail)), float(np.quantile(boot[:, 2], tail))
@@ -502,7 +502,7 @@ def fit_size_slopes(rows, triples_by_key, sizes, repeats, rates=SIZE_RATES):
         for col, n in enumerate(ns.astype(int)):
             samples = triples_by_key[(n, rate, obs)][:, 0]
             draws = rng.integers(len(samples), size=(repeats, len(samples)))
-            boot_vals[:, col] = samples[draws].mean(axis=1)
+            boot_vals[:, col] = bootstrap_resample(samples, draws)
         centered_n = ns - ns.mean()
         valid = boot_vals[np.all(boot_vals > 0, axis=1)]
         boot_slopes = -np.mean(np.log(valid) * centered_n, axis=1) / np.mean(
