@@ -8,6 +8,7 @@ import jax.numpy as jnp
 import numpy as np
 import tensorcircuit as tc
 
+from main import bootstrap_curves, collapse
 from tencirlab.ising import ising_boundary_correlation, stripe_edges
 from tencirlab._reproduction_io import add_output_argument, output_directory
 
@@ -171,6 +172,42 @@ def paper_checks(data, paper):
     assert 0.76 < data["nishimori_fit"][0] < 0.81
 
 
+def collapse_check():
+    """Recover a known polynomial collapse and the original chain-resampling order."""
+    field = np.linspace(0.54, 0.66, 11)
+    critical, nu, eta = 0.60, 2.2, 0.075
+    rows = {}
+    for size in (8, 16, 32):
+        relative = size / 8
+        x = (field / critical - 1) * relative ** (1 / nu)
+        curve = (0.35 - 0.9 * x + 0.4 * x**2) / relative ** (eta / nu)
+        chains = curve[:, None] + 0.001 * (np.arange(8) - 3.5)
+        rows[size] = (field, chains[:, :, None])
+    fit, _ = collapse(rows, "critical", degree=2, repeats=0)
+    np.testing.assert_allclose(fit, [critical, nu, eta], rtol=0, atol=1e-8)
+
+    groups = [np.arange(15.0).reshape(3, 5), np.arange(6.0).reshape(2, 3)]
+    for independent in (False, True):
+        rng = np.random.default_rng(681)
+        expected = []
+        for _ in range(4):
+            sample = []
+            for group in groups:
+                width = group.shape[1]
+                shape = group.shape if independent else (1, width)
+                indices = rng.integers(width, size=shape)
+                sample.extend(np.take_along_axis(group, indices, axis=1).mean(axis=1))
+            expected.append(sample)
+        actual = bootstrap_curves(
+            groups,
+            4,
+            independent=independent,
+            rng=np.random.default_rng(681),
+            block_size=2,
+        )
+        np.testing.assert_allclose(actual, expected, atol=1e-14)
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     add_output_argument(parser)
@@ -180,6 +217,7 @@ def main():
     with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
         gaussian_check()
         quantum_check()
+        collapse_check()
     with np.load(out / "observables.npz", allow_pickle=False) as data:
         physics_checks(data)
         if np.any(np.asarray(data["critical_sizes"]) == 128):

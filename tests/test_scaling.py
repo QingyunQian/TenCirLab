@@ -2,20 +2,10 @@
 
 import numpy as np
 from scipy.interpolate import CubicSpline
+from scipy.optimize import minimize
 import tensorcircuit as tc
 
-from tencirlab.scaling import bootstrap_resample, polynomial_collapse, spline_collapse
-
-
-def test_polynomial_profiles_weighted_residual():
-    x = np.array([-1.1, -0.6, -0.2, 0.1, 0.5, 0.9, 1.3])
-    y = np.cos(1.7 * x) + 0.3 * x
-    stderr = np.linspace(0.04, 0.19, x.size)
-    coefficients = np.polynomial.polynomial.polyfit(x, y, 3, w=1 / stderr)
-    expected = (np.polynomial.polynomial.polyval(x, coefficients) - y) / stderr
-    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
-        actual = polynomial_collapse(x, y, stderr, degree=3)
-    np.testing.assert_allclose(actual, expected, atol=2e-12)
+from tencirlab.scaling import bootstrap_resample, spline_collapse
 
 
 def test_leave_one_size_out_spline_on_common_support():
@@ -37,7 +27,23 @@ def test_leave_one_size_out_spline_on_common_support():
         actual = spline_collapse(x, y, min_points=len(errors))
         excluded = spline_collapse(x, y, min_points=len(errors) + 1)
     np.testing.assert_allclose(actual, np.mean(errors), atol=1e-13)
-    assert np.isinf(excluded)
+    assert float(excluded) == 1e6
+
+
+def test_disjoint_windows_have_a_finite_simplex_penalty():
+    grid = np.linspace(-1.0, 1.0, 5)
+    profiles = np.stack((grid**2, grid**3))
+
+    def objective(shift):
+        x = np.stack((grid, grid + shift[0]))
+        return float(spline_collapse(x, profiles, penalty=250.0))
+
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        result = minimize(
+            objective, [5.0], method="Nelder-Mead", options={"maxiter": 50}
+        )
+    assert result.success
+    assert result.fun == 250.0
 
 
 def test_bootstrap_shared_and_independent_units():
@@ -47,3 +53,6 @@ def test_bootstrap_shared_and_independent_units():
     independent = [obs[idx].mean() for obs, idx in zip(data, draws)]
     np.testing.assert_allclose(bootstrap_resample(data, draws[:, None, :]), shared)
     np.testing.assert_allclose(bootstrap_resample(data, draws), independent)
+    ragged = np.array([[1, 3, 4, 4], [3, 0, 2, 4]])
+    expected = [data[0, [1, 3]].mean(), data[1, [3, 0, 2]].mean()]
+    np.testing.assert_allclose(bootstrap_resample(data, ragged), expected)
