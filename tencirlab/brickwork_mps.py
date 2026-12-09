@@ -14,9 +14,13 @@ without renormalizing the state; the discarded weight enters the logarithm of th
 norm, which is accumulated separately so that the stored tensors stay normalized.
 All gates of a layer are truncated together, so one evolution is a chain of
 ``tau`` batched SVDs rather than ``tau (N - 1)`` sequential ones.
-Every function is differentiable through the truncations, as used for variational
-state preparation by R. Cioli and D. A. Korbany, arXiv:2612.04521.
+The dense brickwork evolution supports differentiation through the truncations
+as used by R. Cioli and D. A. Korbany, arXiv:2612.04521. The separate
+``apply_copy_sweep`` uses a moving center for replica gates whose two outputs
+always carry the same label.
 """
+
+from functools import partial
 
 import jax
 import jax.numpy as jnp
@@ -126,6 +130,69 @@ def _apply_layers(tensors, gates):
         state, _, last = _layer(state, schmidt, gates[-1], 0)
         log_norm = log_norm + last
     return state, log_norm
+
+
+def _copy_bond(left, right, gate):
+    """Apply |x,y> -> sum_z A[z,x,y]|z,z> and truncate its block diagonal SVD."""
+    bond, dim, _ = left.shape
+    blocks = jnp.einsum("zxy,axb,byc->zac", gate, left, right)
+    u, s, vh = jnp.linalg.svd(blocks, full_matrices=False)
+    values, ids = jax.lax.top_k(s.ravel(), bond)
+    labels, modes = ids // bond, ids % bond
+    basis = jax.nn.one_hot(labels, dim, dtype=left.dtype)
+    left = jnp.einsum("ka,kz->azk", u[labels, :, modes], basis)
+    right = jnp.einsum("kc,kz,k->kzc", vh[labels, modes], basis, values)
+    return left, right
+
+
+def _shift_center(left, right):
+    """Move the canonical center past a bond with no gate."""
+    bond, dim, _ = left.shape
+    q, r = jnp.linalg.qr(left.reshape(-1, bond))
+    return q.reshape(left.shape), (r @ right.reshape(bond, -1)).reshape(bond, dim, bond)
+
+
+@partial(jax.jit, static_argnames=("reverse",))
+def apply_copy_sweep(
+    tensors: tuple[jax.Array, ...],
+    gates: jax.Array,
+    schedule: jax.Array,
+    *,
+    reverse: bool = False,
+) -> tuple[jax.Array, ...]:
+    """
+    Sweep shared-output gates along an open MPS, as in arXiv:2506.02127.
+
+    A gate of shape (d, d, d) maps |x,y> to sum_z A[z,x,y]|z,z>.
+    schedule[i] selects a gate in the stack for bond (i, i+1), or -1 for
+    just moving the canonical center. Start with the center at site zero
+    and finish at the last site. With reverse=True start at the last site
+    and sweep left, still indexing bonds and gate inputs from left to right.
+
+    Keep the original bond capacity without normalizing. Split the pair into
+    d independent SVD blocks and keep the largest singular values across them.
+    """
+    state = _mps.pad_mps(tensors)
+    state = state.astype(jnp.result_type(state, gates))
+    if reverse:
+        state = state[::-1].transpose(0, 3, 2, 1)
+        schedule = schedule[::-1]
+        gates = gates.swapaxes(-1, -2)
+
+    def visit(left, item):
+        right, kind = item
+        site, center = jax.lax.cond(
+            kind < 0,
+            lambda: _shift_center(left, right),
+            lambda: _copy_bond(left, right, gates[kind]),
+        )
+        return center, site
+
+    last, rest = jax.lax.scan(visit, state[0], (state[1:], schedule))
+    state = jnp.concatenate((rest, last[None]))
+    if reverse:
+        state = state[::-1].transpose(0, 3, 2, 1)
+    return _mps.site_tensors(state)
 
 
 def mps_overlap(bra: tuple[jax.Array, ...], ket: tuple[jax.Array, ...]) -> jax.Array:

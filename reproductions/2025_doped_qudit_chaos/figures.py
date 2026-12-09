@@ -95,7 +95,7 @@ def chaos(data, out):
         ax.set(
             xticks=np.linspace(0, 10, 5),
             xlim=(0, 10),
-            xlabel=r"$N_T$" if d == 3 else r"$q$",
+            xlabel=r"$N_T/N$" if d == 3 else r"$q$",
             ylabel=r"$\Delta\mathrm{OTOC}_6$",
         )
         ax.set_yticks(

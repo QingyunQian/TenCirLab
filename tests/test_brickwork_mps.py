@@ -108,3 +108,29 @@ def test_lbfgs_backtracks_from_nan():
         state = step(init(gates))
         np.testing.assert_allclose(state.unitaries, gates)
         np.testing.assert_allclose(step(state).value, init(gates).value)
+
+
+def test_copy_sweep_both_directions():
+    """Compare asymmetric, overlapping copy gates and skipped bonds to dense action."""
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        rng = np.random.default_rng(271)
+        gates = rng.normal(size=(2, 2, 2, 2)) + 1j * rng.normal(size=(2, 2, 2, 2))
+        columns = rng.normal(size=(4, 2))
+        columns /= np.linalg.norm(columns, axis=1, keepdims=True)
+        state = bm.product_mps(jnp.array(columns), bond_dim=4)
+        expected = np.kron(np.kron(*columns[:2]), np.kron(*columns[2:]))
+        for reverse, schedule in [(False, [0, -1, 1]), (True, [-1, 1, 0])]:
+            state = bm.apply_copy_sweep(
+                state, jnp.array(gates), jnp.array(schedule), reverse=reverse
+            )
+            for i in (reversed(range(3)) if reverse else range(3)):
+                if schedule[i] == -1:
+                    continue
+                full = np.zeros((4, 4), complex)
+                full[[0, 3]] = gates[schedule[i]].reshape(2, 4)
+                expected = (
+                    np.kron(np.kron(np.eye(2**i), full), np.eye(2 ** (2 - i)))
+                    @ expected
+                )
+            assert state[0].shape[0] == state[-1].shape[2] == 1
+            np.testing.assert_allclose(_dense(state), expected, atol=1e-12)

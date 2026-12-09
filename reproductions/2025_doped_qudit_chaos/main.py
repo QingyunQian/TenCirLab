@@ -118,40 +118,6 @@ def global_curves(values):
     return gram, dressed.real
 
 
-def copy_bond(left, right, gate):
-    """Apply |x,y> -> sum_z A[z,x,y]|z,z> and truncate its block diagonal SVD."""
-    bond, dim, _ = left.shape
-    blocks = jnp.einsum("zxy,axb,byc->zac", gate, left, right)
-    u, s, vh = jnp.linalg.svd(blocks, full_matrices=False)
-    values, ids = jax.lax.top_k(s.ravel(), bond)
-    labels, modes = ids // bond, ids % bond
-    basis = jax.nn.one_hot(labels, dim, dtype=left.dtype)
-    left = jnp.einsum("ka,kz->azk", u[labels, :, modes], basis)
-    right = jnp.einsum("kc,kz,k->kzc", vh[labels, modes], basis, values)
-    return left, right
-
-
-def shift_center(left, right):
-    """Move the canonical center past a bond with no gate."""
-    bond, dim, _ = left.shape
-    q, r = jnp.linalg.qr(left.reshape(-1, bond))
-    return q.reshape(left.shape), (r @ right.reshape(bond, -1)).reshape(bond, dim, bond)
-
-
-def sweep(tensors, schedule, gates):
-    def visit(left, item):
-        right, kind = item
-        site, center = jax.lax.cond(
-            kind < 0,
-            lambda: shift_center(left, right),
-            lambda: copy_bond(left, right, gates[kind]),
-        )
-        return center, site
-
-    last, rest = jax.lax.scan(visit, tensors[0], (tensors[1:], schedule))
-    return jnp.concatenate((rest, last[None]))[::-1].transpose(0, 3, 2, 1)
-
-
 @partial(jax.jit, static_argnames=("sites", "bond", "steps", "staircase"))
 def local_magic(gram, dressed, sites, bond, steps, staircase=False):
     """Twirl the incoming T pair, matching the published transfer matrices."""
@@ -181,11 +147,12 @@ def local_magic(gram, dressed, sites, bond, steps, staircase=False):
             forward = (bonds == step % (sites - 1)).astype(bonds.dtype)
         else:
             forward = jnp.where(bonds == sites // 2 - 1, 1, -(bonds % 2))
-        state = sweep(state, forward, gates)
-        purity = brickwork_mps.mps_overlap(boundary, _mps.site_tensors(state))
-        return sweep(state, back, gates), -jnp.log(purity)
+        state = brickwork_mps.apply_copy_sweep(state, gates, forward)
+        purity = brickwork_mps.mps_overlap(boundary, state)
+        state = brickwork_mps.apply_copy_sweep(state, gates, back, reverse=True)
+        return state, -jnp.log(purity)
 
-    return jax.lax.scan(layer, initial, jnp.arange(steps))[1]
+    return jax.lax.scan(layer, _mps.site_tensors(initial), jnp.arange(steps))[1]
 
 
 def replica_curves(values, pair, chains):

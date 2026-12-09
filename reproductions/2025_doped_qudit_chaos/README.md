@@ -20,8 +20,8 @@ python verify.py
 
 The default recomputes every published series. The small run keeps both analytical panels,
 uses six sites for both replica circuits, and samples 512 two-qutrit circuits at five depths.
-Only `verify.py` reads the published data. A cold test run took 55 s. The default took
-5 min 31 s on four CPU cores with 1.41 GiB peak RSS, including compilation and plotting.
+Only `verify.py` reads the published data. A cold test run took 64 s. The default took
+5 min 6 s on four CPU cores with 1.42 GiB peak RSS, including compilation and plotting.
 
 ## Figure 1 · Generalized stabilizer entropy
 
@@ -55,8 +55,9 @@ A_{zxy}=\sum_w [(G\circ G)^{-1}]_{zw}\,B_{wx}B_{wy},
 $$
 
 where $\circ$ denotes the entrywise product, $B=G$ for a bare bond and $B=K$
-for a doped bond. This makes the Schmidt split block diagonal in $z$. A moving
-canonical center and eight small SVDs select the largest $\chi$ singular values
+for a doped bond. This makes the Schmidt split block diagonal in $z$.
+`brickwork_mps.apply_copy_sweep` moves the canonical center and uses eight small
+SVDs to select the largest $\chi$ singular values
 over all blocks. `brickwork_mps.mps_overlap` contracts the result with the
 $\Omega_3$ product boundary. An independent dense contraction checks the entire
 six-site trace.
@@ -103,7 +104,8 @@ $$
 The implementation factors the difference with hyperbolic functions so that
 nearly equal powers remain distinguishable up to $N=24$. The horizontal
 coordinate in both panels is the density $q$, starting at $2/N$ in steps of
-0.01. Panel (a) retains the printed label $N_T$. The maximum discrepancy
+0.01. The paper prints $N_T$ on panel (a). The reproduction labels it $N_T/N$ to
+match the plotted values. The maximum discrepancy
 across 199 extracted vertices is below $2\times10^{-7}$ in $\log_{10}$ units.
 
 ## Additional check · Qutrit antiflatness
