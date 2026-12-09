@@ -8,14 +8,14 @@ import jax.numpy as jnp
 import numpy as np
 import tensorcircuit as tc
 
-from tencirlab.ising import ising_boundary_correlation, strip_edges
+from tencirlab.ising import ising_boundary_correlation, stripe_edges
 from tencirlab.reproduction_io import add_output_argument, output_directory
 
 REFERENCE = Path(__file__).resolve().parent / "reference" / "author_observables.npz"
 
 
 def quantum_check():
-    horizontal, vertical = strip_edges(2)
+    horizontal, vertical = stripe_edges(2)
     edges = np.concatenate((horizontal.reshape(-1, 2), vertical.reshape(-1, 2)))
     split = horizontal.size // 2
     nodes = 4

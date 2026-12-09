@@ -5,9 +5,10 @@ from functools import partial
 import jax
 import jax.numpy as jnp
 import tensorcircuit as tc
+from jax.scipy.special import entr
 
 
-def strip_edges(size: int) -> tuple[jax.Array, jax.Array]:
+def stripe_edges(size: int) -> tuple[jax.Array, jax.Array]:
     """
     Return the edges of a distance-d Ising strip with d*(d-1) bulk spins.
 
@@ -52,20 +53,21 @@ def _orthogonalize(frame):
     return simulator.get_alpha()
 
 
-@partial(jax.jit, static_argnames=("window",))
+@partial(jax.jit, static_argnames=("window", "allow_zero"))
 def ising_boundary_correlation(
     horizontal: jax.Array,
     vertical: jax.Array,
     *,
     window: int = 4,
+    allow_zero: bool = False,
 ) -> jax.Array:
     """
     Contract the signed boundary correlation of an open Ising strip.
 
     Include the end stars in horizontal, with shape (length + 1, width).
     The vertical bond array has shape (length, width - 1).
-    Interior horizontal couplings must be nonzero.
     Use the JAX backend of TensorCircuit-NG for the Gaussian frame.
+    Set allow_zero for interior transfers that project an empty mode.
     """
     left = jnp.concatenate((jnp.ones(1, horizontal.dtype), jnp.tanh(horizontal[0])))
     identity = jnp.eye(left.size, dtype=horizontal.dtype)
@@ -77,8 +79,22 @@ def ising_boundary_correlation(
         factor = jnp.concatenate(
             (jnp.ones(1, horizontal.dtype), jnp.tanh(horizontal_row))
         )
-        u, v = _split_frame(current)
-        current = jnp.concatenate((u / factor[:, None], v * factor[:, None]))
+
+        def invertible(state):
+            u, v = _split_frame(state)
+            return jnp.concatenate((u / factor[:, None], v * factor[:, None]))
+
+        if allow_zero:
+
+            def projected(state):
+                u, v = _split_frame(state)
+                pairing = jnp.linalg.solve(u.T, v.T).T
+                pairing = pairing * factor[:, None] * factor
+                return jnp.concatenate((identity, (pairing - pairing.T) / 2))
+
+            current = jax.lax.cond(jnp.any(factor == 0), projected, invertible, current)
+        else:
+            current = invertible(current)
         current = jax.lax.cond(
             (index + 1) % window == 0, _orthogonalize, lambda x: x, current
         )
@@ -181,8 +197,8 @@ def sample_ising_spins(
     return samples
 
 
-@partial(jax.jit, static_argnames=("window",))
-def ising_measurement_correlations(
+@partial(jax.jit, static_argnames=("allow_zero", "window"))
+def ising_measurement_observables(
     key: jax.Array,
     spins: jax.Array,
     h_edges: jax.Array,
@@ -190,13 +206,15 @@ def ising_measurement_correlations(
     beta: jax.Array,
     gamma: jax.Array,
     *,
+    allow_zero: bool = False,
     window: int = 4,
 ) -> jax.Array:
     """
-    Sample binary bond outcomes and contract signed posterior boundary correlations.
+    Measure the bonds of each spin configuration and contract the posterior.
 
-    Each bond parity is flipped with probability ``(1 - gamma) / 2``. With edges
-    from ``strip_edges``, returns a 1D array of signed correlations ``C_s``.
+    Each bond parity is flipped with probability (1-gamma)/2. With strip
+    edges from stripe_edges, return rows of entropy, signed boundary
+    correlation, squared correlation and absolute correlation.
     """
     kh, kv = jax.random.split(key)
     h = spins[:, h_edges[..., 0]] * spins[:, h_edges[..., 1]]
@@ -205,4 +223,16 @@ def ising_measurement_correlations(
     v_flip = jax.random.bernoulli(kv, (1 - gamma) / 2, v.shape)
     h = beta + jnp.arctanh(gamma) * jnp.where(h_flip, -h, h)
     v = beta + jnp.arctanh(gamma) * jnp.where(v_flip, -v, v)
-    return jax.vmap(partial(ising_boundary_correlation, window=window))(h, v)
+    correlation = jax.vmap(
+        partial(ising_boundary_correlation, allow_zero=allow_zero, window=window)
+    )(h, v)
+    p = jnp.clip((1 + correlation) / 2, 0, 1)
+    return jnp.stack(
+        (
+            (entr(p) + entr(1 - p)) / jnp.log(2.0),
+            correlation,
+            correlation**2,
+            jnp.abs(correlation),
+        ),
+        axis=-1,
+    )

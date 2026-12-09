@@ -22,9 +22,9 @@ from scipy.optimize import least_squares
 from figures import draw
 from tencirlab.ising import (
     ising_boundary_correlation,
-    ising_measurement_correlations,
+    ising_measurement_observables,
     sample_ising_spins,
-    strip_edges,
+    stripe_edges,
 )
 from tencirlab.reproduction_io import add_output_argument, output_directory
 
@@ -198,16 +198,8 @@ def sweep_plan(target, size, cfg, draws):
     ]
 
 
-def _correlation_moments(correlation):
-    """Stack domain-wall entropy and moments (I_c, C_s, C_s^2, |C_s|)."""
-    c = np.clip(np.asarray(correlation, dtype=np.float64), -1.0, 1.0)
-    p = (1.0 + c) / 2.0
-    entropy = np.asarray((entr(p) + entr(1.0 - p)) / np.log(2.0), dtype=np.float64)
-    return np.stack((entropy, c, c**2, np.abs(c)), axis=-1)
-
-
 def sweep(target, size, chains, draws, burn, thin, chunk, grid, *, offset=0):
-    horizontal, vertical = strip_edges(size)
+    horizontal, vertical = stripe_edges(size)
     edges = jnp.concatenate((horizontal.reshape(-1, 2), vertical.reshape(-1, 2)))
     nodes = size * (size - 1) + 2
     key = jax.random.key(250412385)
@@ -246,28 +238,45 @@ def sweep(target, size, chains, draws, burn, thin, chunk, grid, *, offset=0):
         if gamma == 0:
             couplings_h = jnp.full(horizontal.shape[:-1], beta)
             couplings_v = jnp.full(vertical.shape[:-1], beta)
-            corr = ising_boundary_correlation(couplings_h, couplings_v)
-            mean = np.broadcast_to(_correlation_moments(corr), (chains, 4)).copy()
+            corr = ising_boundary_correlation(
+                couplings_h, couplings_v, allow_zero=beta == 0
+            )
+            p = (1 + corr) / 2
+            mean = np.broadcast_to(
+                np.array(
+                    [(entr(p) + entr(1 - p)) / np.log(2), corr, corr**2, abs(corr)]
+                ),
+                (chains, 4),
+            ).copy()
         else:
-            # Strong couplings or near-zero beta - atanh(gamma) need per-column QR.
-            near_zero = abs(np.tanh(beta - np.arctanh(gamma))) < 0.05
-            window = 1 if (gamma >= 0.68 or near_zero) else 4
+            allow_zero = abs(beta - np.arctanh(gamma)) < 1e-14
+            # Strong non-unitary layers need a smaller interval between QR steps.
+            window = 1 if gamma >= 0.68 else 4
             seed = (
                 jax.random.fold_in(record_key, i) if target == "thermal" else record_key
             )
             values = []
             for k in range(0, spins.shape[0], chunk):
-                corr = ising_measurement_correlations(
+                value = ising_measurement_observables(
                     jax.random.fold_in(seed, k),
                     spins[k : k + chunk],
                     horizontal,
                     vertical,
                     jnp.float64(beta),
                     jnp.float64(gamma),
+                    allow_zero=allow_zero,
                     window=window,
                 )
-                values.append(_correlation_moments(corr))
+                values.append(np.asarray(value))
             samples = np.concatenate(values).reshape((draws, chains, 4))
+            excess = np.max(samples[..., 3]) - 1.0
+            if excess > 2e-6:
+                raise ArithmeticError(
+                    f"Gaussian transfer exceeded the probability bound by {excess:g}"
+                )
+            samples[..., 1] = np.clip(samples[..., 1], -1, 1)
+            samples[..., 2] = samples[..., 1] ** 2
+            samples[..., 3] = np.abs(samples[..., 1])
             mean = samples.mean(axis=0)
         stderr = mean[:, 0].std(ddof=1) / np.sqrt(chains)
         elapsed = perf_counter() - start
