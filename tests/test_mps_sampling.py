@@ -63,6 +63,24 @@ def test_per_shot_local_bases_match_dense_born_rule(dim):
             np.testing.assert_allclose(measured, exact, atol=0.025)
 
 
+def test_float32_roundoff_cannot_select_an_empty_outcome():
+    # This seed draws 1 - 2**-23 at site zero, above its rounded occupied mass.
+    amplitudes = np.array([0.3, 6.1], dtype=np.float32)
+    amplitudes /= np.linalg.norm(amplitudes)
+    first = jnp.pad(jnp.diag(amplitudes), ((0, 1), (0, 0)))[None, :, :]
+    last = jnp.eye(3, dtype=first.dtype)[jnp.array([0, 2]), :, None]
+    identity = jnp.eye(3, dtype=first.dtype)[None]
+    _, samples = mps_sampling.sample_mps_local_bases(
+        (first, last),
+        identity,
+        jax.random.key(123705, impl="threefry2x32"),
+        1,
+        block_size=1,
+    )
+    # The second site also checks the bond vector after the selected outcome.
+    assert tuple(np.asarray(samples[0])) in {(0, 0), (1, 2)}
+
+
 def test_outcome_and_basis_indices_above_255():
     dim = 257
     site = jnp.zeros((1, dim, 1), dtype=jnp.float32).at[0, -1, 0].set(1)

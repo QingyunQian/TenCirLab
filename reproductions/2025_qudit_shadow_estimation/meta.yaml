@@ -4,7 +4,7 @@ url: "https://arxiv.org/abs/2410.13572"
 year: 2025
 authors: ["Chengsi Mao", "Changhao Yi", "Huangjun Zhu"]
 tags: ["qudit", "classical-simulation", "entanglement", "matrix-product-state"]
-features: ["qudit-circuit", "mps-circuit", "expectation"]
+features: ["mps-circuit", "expectation"]
 components:
   - tencirlab.mps_sampling
   - tencirlab.qudit_shadows
