@@ -45,11 +45,11 @@ def curve(ax, data, target, size, color, fit=None):
         yerr=dy,
         color=color,
         fmt="o",
-        ms=4.8 if fit is None else 3.1,
-        mec="#303030",
-        mew=0.22,
-        ecolor="#464646",
-        elinewidth=0.42,
+        ms=4.2 if fit is None else 2.7,
+        mec="#2b2b2b",
+        mew=0.24 if fit is None else 0.18,
+        ecolor="#5c5c5c",
+        elinewidth=0.42 if fit is None else 0.32,
         capsize=0,
         linestyle="none",
     ).lines[0]
@@ -89,11 +89,12 @@ def plot(out, data, target, filename):
         [str(d) for d in sizes[::-1]],
         title=r"$d$",
         loc="lower left",
-        bbox_to_anchor=(0.004, 0.028),
+        bbox_to_anchor=(0.008, 0.028),
         borderaxespad=0,
-        labelspacing=0.18,
+        labelspacing=0.22,
         handlelength=1.1,
         handletextpad=0.4,
+        markerscale=1.28,
         frameon=False,
     )
     legend.get_title().set_fontsize(12)
@@ -121,11 +122,13 @@ def plot(out, data, target, filename):
         inset = ax.inset_axes(
             [0.24, 0.25, 0.22, 0.47] if thermal else [0.765, 0.45, 0.215, 0.49]
         )
-        inset.axvspan(-1.25, 1.75 if thermal else 2, color="#f0f0f0")
+        inset.axvspan(
+            -1.25 if thermal else -2.0, 1.75 if thermal else 2.0, color="#f0f0f0"
+        )
         for d in sizes:
             curve(inset, data, target, d, palette[d], fit=point)
         inset.set_xticks([-2, 0, 2])
-        inset.set_xlim(-3, 3 if thermal else 3.5)
+        inset.set_xlim(-3, 3)
         inset.set_ylim(-0.05, 1.08)
         inset.set_yticks([0, 0.5, 1.0])
         inset.set_yticklabels([])

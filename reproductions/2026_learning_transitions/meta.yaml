@@ -9,7 +9,7 @@ components: [tencirlab.ising]
 status: reproduced
 scales:
   test: {device: cpu, runtime: "12 s", memory: "579 MiB"}
-  default: {device: cpu, runtime: "38 min 35 s (8 CPU cores)", memory: "630 MiB peak RSS"}
+  default: {device: cpu, runtime: "30 min 01 s (8 CPU cores)", memory: "585 MiB peak RSS"}
 card_title: "Figures 2 and 3 · Ising learning thresholds"
 summary: "Open-strip domain-wall entropy reveals the tricritical learning threshold and the thermal Ising transition under weak measurement."
 setup: >-
@@ -19,8 +19,8 @@ setup: >-
   correlation by fermionic Gaussian transfer with native TensorCircuit-NG
   orthogonalization and average its binary entropy across the measurements.
 description: >-
-  Figure 2 gives gamma_T = 0.602(9), nu_gamma = 2.54(23), and
-  eta_gamma = 0.038(29), compared with 0.598(2), 2.66(5), and 0.042(3)
+  Figure 2 gives gamma_T = 0.600(8), nu_gamma = 2.62(20), and
+  eta_gamma = 0.035(23), compared with 0.598(2), 2.66(5), and 0.042(3)
   in the paper. Figure 3 at gamma = 0.30 gives
   beta_c'/beta_c = 0.99934(11) (15.1 sigma from 1.001, 6.0 sigma from
   exact 1.0 under chain bootstrap) and nu_beta = 1.031(3) (5.7 sigma
@@ -31,21 +31,20 @@ description: >-
   nu_gamma = 1.589(25). All fits use fixed shrinking windows whose
   centers (0.60, 1.0, 0.78) and exponents (0.39, 0.86, 0.60) use prior
   knowledge of the published thresholds and approximate 1/nu values.
-  Figure 2 uses high-statistics anchor points inside the fit window
-  together with the full 360-point published betac.jld2 grid
-  (63, 72, 75, 75, and 75 points for d = 8..128) and a complementary
-  100-point broad grid over [0, 0.99] (79, 93, 109, 121, and 131 total
-  points per size). Figure 3 covers the author's focused and broad
-  deformation grids for all four published sizes. The tricritical eta
-  has an uncertainty comparable to its value. The full phase diagram
-  and exponent scans are outside these targets. The largest per-size
-  entropy RMS residuals against the overlapping Zenodo scans are 0.0122
-  for Figure 2 (0.0028–0.0122 across sizes, 0.0087 at d = 128) and
-  0.0079 for Figure 3.
+  Figure 2 evaluates the exact 360-point staggered published betac.jld2
+  grid (63, 72, 75, 75, and 75 points for d = 8..128), sampling the
+  points inside the widest fit window at full statistics and the outer
+  wings at reduced statistics on shared Swendsen-Wang chains. Figure 3
+  covers the author's focused and broad deformation grids for all four
+  published sizes. The tricritical eta has an uncertainty comparable to
+  its value. The full phase diagram and exponent scans are outside these
+  targets. The largest per-size entropy RMS residuals against the
+  overlapping Zenodo scans are 0.0084 for Figure 2 (0.0023–0.0084 across
+  sizes, 0.0084 at d = 128) and 0.0079 for Figure 3.
 paper_scale: >-
   The transfer reaches the published maximum widths d = 128 in Figure 2
   and d = 64 in Figure 3; a single serial invocation of main.py at the
-  default scale finishes in 38 min 35 s on 8 CPU cores with 630 MiB peak
+  default scale finishes in 30 min 01 s on 8 CPU cores with 585 MiB peak
   RSS. In the Zenodo archive, Figure 2 (betac.jld2, beta = beta_c) pools
   200,000 records per field (n_samples = 2,000 x N_sweeps = 100,
   confirmed by 1 + (mean(C_s^2) - mean(C_s)^2) / SEM(C_s)^2 = 200,000 at
@@ -92,16 +91,16 @@ paper_scale: >-
   d = 128 (with window = 1 at gamma >= 0.68 or
   |tanh(beta - atanh(gamma))| < 0.05), while per-field Swendsen-Wang
   updates account for ~43% of Figure 3 runtime. Gaussian frame storage
-  is O(chunk * d^2) (2.0 MiB at d = 128, chunk = 8; peak RSS 630 MiB in
+  is O(chunk * d^2) (2.0 MiB at d = 128, chunk = 8; peak RSS 585 MiB in
   the single-command default run); unchunked int8 spin arrays would take
   3.03 GiB for 200,000 d = 128 draws (192 MiB for 50,000 d = 64 draws),
   so pooling independent 2,000-record batches keeps spin storage at
   31 MiB and peak RSS near ~0.6 GiB. Compared with the archive, the
-  default run reduces total stochastic records by 127x in Figure 2
-  (567,808 vs 72.0M; 814x fewer total at d = 128, 521x per anchor and
-  1,563x per scan field), 41x in Figure 3 (305,344 vs 12.52M; 260x fewer
-  per focused point and 156x fewer per wide point at d = 64), and 43x on
-  the Nishimori cut (215,040 vs 9.15M).
+  default run reduces total stochastic records by 108x in Figure 2
+  (664,448 vs 72.0M; 1,075x fewer total at d = 128, 521x per fit-window
+  field and 1,563x per outer-wing field), 41x in Figure 3 (305,344 vs
+  12.52M; 260x fewer per focused point and 156x fewer per wide point at
+  d = 64), and 43x on the Nishimori cut (215,040 vs 9.15M).
 outputs:
   - {target: "Figure 2 · Finite measurement threshold at the Ising critical temperature", path: outputs/figure2.png}
   - {target: "Figure 3 · Thermal transition at a fixed weak measurement strength", path: outputs/figure3.png}
@@ -114,11 +113,4 @@ references:
       sweep_pd_horizontal.jld2 (beta=0) in LearningTransitions.zip,
       Pütz et al., Zenodo v1,
       https://doi.org/10.5281/zenodo.15227834 (CC BY 4.0).
-budget_note: >-
-  main.py is 404 counted lines because one self-contained driver defines
-  the three scan cuts, published focused and broad tiered grids for both
-  Figures 2 and 3, fixed-window polynomial finite-size collapse fits, and
-  chain-bootstrap sensitivity variations, while all reusable strip-graph,
-  Swendsen-Wang sampling, and Gaussian transfer primitives live in
-  tencirlab.ising.
 contributors: ["QingyunQian"]

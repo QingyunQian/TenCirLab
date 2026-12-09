@@ -107,6 +107,12 @@ def gaussian_check():
         reference = reference_fgs(horizontal, vertical)
     accelerated = ising_boundary_correlation(horizontal, vertical)
     np.testing.assert_allclose(accelerated, reference, atol=2e-12, rtol=0)
+    beta_c = np.log1p(np.sqrt(2.0)) / 2
+    horiz_c, vert_c = stripe_edges(8)
+    clean_c = ising_boundary_correlation(
+        jnp.full(horiz_c.shape[:-1], beta_c), jnp.full(vert_c.shape[:-1], beta_c)
+    )
+    np.testing.assert_allclose(clean_c, np.sqrt(2) - 1, atol=1e-12, rtol=0)
     print("Signed fast transfer agrees with the native TCNG FGS evolution.")
 
 
@@ -125,8 +131,6 @@ def physics_checks(data):
             assert np.all(square <= absolute + 1e-13)
     for size in data["critical_sizes"]:
         value = data[f"critical_{size}_value"]
-        if data[f"critical_{size}_x"][0] == 0:
-            np.testing.assert_allclose(value[0, 1], np.sqrt(2) - 1, rtol=0, atol=1e-10)
         uncertainty = data[f"critical_{size}_sem"][:, 1]
         assert np.all(abs(value[:, 1] - (np.sqrt(2) - 1)) < 6 * uncertainty + 0.004)
 
