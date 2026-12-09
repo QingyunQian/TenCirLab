@@ -50,8 +50,9 @@ SCALES = {
 
 
 def distance(state, angle, diagonal):
-    residual = pe.rotated_bath_moment(state, angle, 2) - jnp.diag(diagonal)
-    return jnp.abs(jnp.linalg.eigvalsh(residual)).sum() / 2
+    return tc.quantum.trace_distance(
+        pe.rotated_bath_moment(state, angle, 2), jnp.diag(diagonal), eps=0.0
+    )
 
 
 @partial(jax.jit, static_argnames=("n", "depths"))

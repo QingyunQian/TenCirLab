@@ -223,12 +223,6 @@ def qubit_moment_references(order: int) -> tuple[jax.Array, jax.Array]:
     )
 
 
-@jax.jit
-def trace_distance(a: ArrayLike, b: ArrayLike) -> jax.Array:
-    """Half the trace norm ||a - b||_1 for Hermitian operators."""
-    return jnp.sum(jnp.abs(jnp.linalg.eigvalsh(jnp.asarray(a) - jnp.asarray(b)))) / 2
-
-
 def _isotropic_bloch(values: jax.Array) -> jax.Array:
     axis2, axis4, pairs4 = (jnp.asarray(idx) for idx in _isotropic_indices())
     s2 = values[..., axis2].sum(axis=-1, keepdims=True)
