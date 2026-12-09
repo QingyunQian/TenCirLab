@@ -207,8 +207,7 @@ def trajectory(key, sites, steps):
         flatness = (p**3).sum() - (p @ p) ** 2
         matrix = psi.reshape(3**per_layer, -1)
         rho = matrix @ matrix.conj().T
-        rho2 = rho @ rho
-        entanglement = (jnp.trace(rho2 @ rho) - jnp.trace(rho2) ** 2).real
+        entanglement = tc.quantum.anti_flatness(rho)
         return psi, jnp.concatenate([moments, jnp.stack([flatness, entanglement])])
 
     return jax.lax.scan(step, state, gates)[1]
