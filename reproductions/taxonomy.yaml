@@ -113,6 +113,9 @@ features:
   contractor:
     label: "Custom Contractor"
     api: "tc.set_contractor, tc.contractor"
+  pauli-propagation:
+    label: "Pauli Propagation"
+    api: "tc.pauliprop.PauliPropagationEngine"
   pauli-operator:
     label: "Pauli Operator"
     api: "tc.quantum.PauliStringSum2COO, tc.quantum.PauliStringSum2Dense"
