@@ -9,9 +9,9 @@ components: [tencirlab.ising, tencirlab.scaling]
 status: reproduced
 budget_note: >-
   The three scan cuts, paired boundary observables, streaming field
-  driver and bootstrap fits are specific to this paper (403 counted
+  driver and bootstrap fits are specific to this paper (417 counted
   lines). The reusable Ising sampler and Gaussian transfer live in
-  tencirlab.ising.
+  tencirlab.ising, and bootstrap resampling in tencirlab.scaling.
 scales:
   test: {device: cpu, runtime: "18 s", memory: "638 MiB peak RSS (shared four-core cold check)"}
   default: {device: cpu, runtime: "30 min 01 s (8 CPU cores, positive-beta baseline)", memory: "585 MiB peak RSS"}
