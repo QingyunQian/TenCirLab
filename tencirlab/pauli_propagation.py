@@ -8,22 +8,22 @@ import jax
 import jax.numpy as jnp
 import tensorcircuit as tc
 
+# Lexicographic codes 4*a + b in the packed basis, ordered by Pauli weight.
+TWO_SITE_CODES = (0, 4, 8, 12, 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15)
+
 
 def two_site_transfers() -> Callable:
     """
     Build TCNG's Heisenberg transfer map for a batch of 4-by-4 unitaries.
 
-    Columns are incoming Paulis, in the engine's order II, XI, YI, ZI, IX,
-    IY, IZ, XX, XY, ..., ZZ. The last entry of an engine state is a sink.
+    Columns are incoming Paulis. Both axes use the packed order
+    II, XI, YI, ZI, IX, IY, IZ, XX, XY, ..., ZZ.
     """
     engine = tc.pauliprop.PauliPropagationEngine(2, 2)
-    basis = jnp.eye(16, 17, dtype=jnp.complex64)
+    order = jnp.asarray(TWO_SITE_CODES)
 
     def transfer(unitary):
-        def propagate(column):
-            return engine.apply_gate(column, "any", (0, 1), {"unitary": unitary})
-
-        return jax.vmap(propagate)(basis)[:, :16].real.T
+        return engine.get_ptm_2q(unitary)[order[:, None], order]
 
     return jax.jit(jax.vmap(transfer))
 
@@ -45,6 +45,7 @@ def low_weight_evolution(n_sites: int, cutoff: int) -> tuple[int, Callable]:
     """
     Build a compiled sweep of directed bonds (i < j) and its coefficient count.
 
+    The observable must be traceless because the identity term is omitted.
     Pack nonidentity supports by weight, then by colex rank, then lexicographic
     X,Y,Z labels. Pass a real coefficient vector, bonds in Heisenberg order,
     and two matrices per bond in two_site_transfers order without II. The

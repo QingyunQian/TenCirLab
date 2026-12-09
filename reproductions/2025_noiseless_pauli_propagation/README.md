@@ -21,9 +21,9 @@ expectation can be very different.
 The inset at $L=4$, weight 2, gives $1.14\times10^{-5}$ compared with
 $5.55\times10^{-6}$ in the figure. This small bin differs by a factor of
 two even though the full histograms agree closely. At the same depth,
-weight 3 contributes $2.37\times10^{-6}$ here and is clipped below the
-paper’s $10^{-6}$ axis floor. The other 16 visible inset points agree
-within 13%.
+our weight-3 point is visible at $2.37\times10^{-6}$, above the
+$10^{-6}$ axis floor. The paper shows no corresponding point above that
+floor. The other 16 visible inset points agree within 13%.
 
 The grey variance curve agrees within 1.6% at every depth. Of the 20 visible
 MSE markers, 18 agree within 12%. The two exceptions are $k=4$ at repetitions
@@ -84,10 +84,10 @@ Figure 2(c). Each block has local ZXZ rotations on both sites, XX, YY and
 ZZ couplings, and another local pair of ZXZ rotations. Propagation reverses
 this order.
 
-Both computations start with `tc.pauliprop.PauliPropagationEngine.apply_gate`.
-Acting on the two-site Pauli basis gives a signed permutation $Q$ for each
-quarter turn. It determines both the continuous-angle action and the path
-probabilities.
+We use `tc.pauliprop.PauliPropagationEngine(2, 2).get_ptm_2q` to compute the
+15 two-site Pauli transfer matrices and reorder both axes by Pauli weight.
+Each quarter turn gives a signed permutation $Q$ that determines both the
+continuous-angle action and the path probabilities.
 
 - **(a)** For independent uniform angles, each anticommuting Pauli stays
   or switches to its partner with equal probability. Commuting Paulis stay
@@ -118,6 +118,20 @@ probabilities.
   [LaTeX source](https://arxiv.org/src/2409.01706v2) and confirmed by the bars.
   Panel (a) uses the actual I/Z overlap, since finite ZXZ sequences retain
   some dependence on the incoming Pauli axis.
+
+## Why the 64-site sweep uses packed coefficients
+
+In `tensorcircuit-nightly 1.11.0.dev20261207`, the global
+`PauliPropagationEngine(64, k)` allocates an int32 neighbor table of shape
+`(dim + 1, 64, 4)`. Its size alone is 1.09 GiB at $k=3$ and 50.17 GiB at
+$k=4$, calculated from the shape before accounting for the basis or workspace.
+`SparsePauliPropagationEngine` keeps a fixed number of terms by magnitude,
+which can discard terms inside the weight cutoff.
+
+Figure 2 truncates by weight alone. For the traceless corner spin,
+`low_weight_evolution` stores all 52,608,720 nonidentity coefficients at
+$k=4$ and computes each bond's indices on demand from the colexicographic
+rank of the occupied sites. The full default run peaked at 1.06 GiB RSS.
 
 ## Running and verifying
 

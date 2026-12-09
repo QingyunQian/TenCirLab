@@ -17,7 +17,11 @@ import tensorcircuit as tc
 from figures import plot
 
 from tencirlab._reproduction_io import add_output_argument, output_directory
-from tencirlab.pauli_propagation import low_weight_evolution, two_site_transfers
+from tencirlab.pauli_propagation import (
+    TWO_SITE_CODES,
+    low_weight_evolution,
+    two_site_transfers,
+)
 
 SCALES = {
     "test": {"side": 3, "batch": 2048, "groups": 8},
@@ -113,7 +117,7 @@ def path_tables(quarter):
     kept = jnp.zeros_like(full).at[:, :7, :7].set(light @ incoming[:, :7, :7])
     # Encode the outgoing pair as 4*a+b. Bit 4 records a weight-two visit,
     # including excursions that returned to weight one inside the block.
-    order = np.array([0, 4, 8, 12, 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15])
+    order = np.asarray(TWO_SITE_CODES)
     masses = np.asarray(jnp.concatenate([kept, full - kept], axis=1))
     # At most 21 binary decisions (two local layers and three couplings).
     counts = np.rint(masses[:, :, order.argsort()] * 2**21).astype(int)
