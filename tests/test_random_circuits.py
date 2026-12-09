@@ -39,3 +39,15 @@ def test_haar_gates():
         assert np.max(np.abs(gates.imag)) > 0.1
         for gate in gates.reshape(-1, dim, dim):
             np.testing.assert_allclose(gate.conj().T @ gate, np.eye(dim), atol=1e-6)
+
+
+def test_charge_haar_gates_with_color():
+    """Colors mix within each of the 4-, 8- and 4-dimensional spin blocks."""
+    gates = charge_haar_gates(jax.random.key(41), (2,), jnp.complex64, colors=2)
+    spin = np.arange(4) // 2
+    charges = np.add.outer(spin, spin).ravel()
+    for gate in np.asarray(gates):
+        np.testing.assert_allclose(gate.conj().T @ gate, np.eye(16), atol=1e-6)
+        np.testing.assert_array_equal(
+            np.abs(gate) > 0, charges[:, None] == charges[None, :]
+        )

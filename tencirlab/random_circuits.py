@@ -14,9 +14,29 @@ def haar_gates(
 
 
 def charge_haar_gates(
-    key: jax.Array, shape: tuple[int, ...], dtype: jnp.dtype
+    key: jax.Array, shape: tuple[int, ...], dtype: jnp.dtype, *, colors: int = 1
 ) -> jax.Array:
-    """Draw independent Haar blocks in the 00, (01, 10), and 11 charge sectors."""
+    """
+    Draw Haar blocks preserving two spins' total charge, with spectator colors.
+
+    Each local index is spin * colors + color. The three blocks have sizes
+    colors**2, 2 * colors**2 and colors**2. See Turkeshi et al., Eq. (9),
+    arXiv:2405.14514, for the corresponding two-copy Haar average.
+    """
+    if colors > 1:
+        size = colors**2
+        edge, center = jax.random.split(key)
+        ends = haar_gates(edge, (*shape, 2), dtype, dim=size)
+        middle = haar_gates(center, shape, dtype, dim=2 * size)
+        blocks = jnp.zeros((*shape, 4 * size, 4 * size), dtype=dtype)
+        blocks = blocks.at[..., :size, :size].set(ends[..., 0, :, :])
+        blocks = blocks.at[..., size:-size, size:-size].set(middle)
+        blocks = blocks.at[..., -size:, -size:].set(ends[..., 1, :, :])
+        # (spin, spin, color, color) -> (spin, color, spin, color)
+        order = (
+            jnp.arange(4 * size).reshape(2, 2, colors, colors).swapaxes(1, 2).ravel()
+        )
+        return blocks[..., order[:, None], order]
     block_key, phase_key = jax.random.split(key)
     block = haar_gates(block_key, shape, dtype, dim=2)
     real = jnp.empty((), dtype=dtype).real.dtype
