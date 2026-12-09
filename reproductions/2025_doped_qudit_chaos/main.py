@@ -205,9 +205,9 @@ def trajectory(key, sites, steps):
         # Direct measurements are orbit averages only for the full two-site twirl.
         p = jnp.abs(psi) ** 2
         flatness = (p**3).sum() - (p @ p) ** 2
-        matrix = psi.reshape(3**per_layer, -1)
-        rho = matrix @ matrix.conj().T
-        entanglement = tc.quantum.anti_flatness(rho)
+        entanglement = tc.quantum.entanglement_anti_flatness(
+            psi, subsystem_to_keep=range(per_layer), dim=3
+        )
         return psi, jnp.concatenate([moments, jnp.stack([flatness, entanglement])])
 
     return jax.lax.scan(step, state, gates)[1]
