@@ -18,6 +18,13 @@ expectation can be very different.
 | (b) | About 10 s for $k=3$, $L=3$ on one laptop CPU thread | 0.467 s for the same size after warm-up on four CPU cores |
 | (c) | Modal weights 1, 41, 46, 47 at $L=1,2,3,4$ | The same four modes. Half the sum of absolute bin differences is 0.0069, 0.0078, 0.0070 and 0.0047. |
 
+The inset at $L=4$, weight 2, gives $1.14\times10^{-5}$ compared with
+$5.55\times10^{-6}$ in the figure. This small bin differs by a factor of
+two even though the full histograms agree closely. At the same depth,
+weight 3 contributes $2.37\times10^{-6}$ here and is clipped below the
+paper’s $10^{-6}$ axis floor. The other 16 visible inset points agree
+within 13%.
+
 The grey variance curve agrees within 1.6% at every depth. Of the 20 visible
 MSE markers, 18 agree within 12%. The two exceptions are $k=4$ at repetitions
 3 and 4. This is why the overall status is **partial** even though the
@@ -33,7 +40,7 @@ per-marker sampling errors.
 The last column is an offline check with 24 million independent paths.
 It sampled each rotation's binary branch and counted final I/Z strings
 without resampling or averaging the last spin axes. A second check propagates
-the surviving second moments deterministically. Orthogonality of paths gives
+the surviving second moments deterministically. Orthogonality of paths gives the following identity by Eq. (B21) in arXiv v2.
 
 $$
 \mathrm{MSE}_3-\mathrm{MSE}_4
@@ -71,7 +78,8 @@ probabilities.
   fixed. We compose these squared transfer matrices and record whether a
   path ever visited a two-site term within a block. Dropping only at block
   boundaries would keep paths that previously exceeded $k$. Equation (A21)
-  gives the MSE from paths that exceed $k$ and end on I/Z strings.
+  of the PRL End Matter, Eq. (H6) in arXiv v2, gives the MSE from paths
+  that exceed $k$ and end on I/Z strings.
   We integrate the last ZXZ rotations conditionally. Between repetitions
   we resample with weight $h(w_{new})/h(w_{old})$ where $h(w)=2^{-w}$,
   carrying the normalization and removing the incoming tilt at measurement.
@@ -86,7 +94,9 @@ probabilities.
   synchronized zero-state readout for each successive prefix of one seeded
   circuit. They exclude setup, angle generation and compilation. Short runs
   ($k=1,2$) report medians of nine trials. Absolute times depend on the
-  hardware and implementation.
+  hardware and implementation. For example, the $k=1$ prefix timings are
+  2.81–16.6 ms here and 0.13–0.73 ms in the figure. For $k=4$ the six
+  repetitions take 71.1 s here and about 2,040 s in the figure.
 - **(c)** A separate set of unweighted paths measures the final weight $w$.
   The inset plots $P(w)3^{-w}$, as specified in the figure's
   [LaTeX source](https://arxiv.org/src/2409.01706v2) and confirmed by the bars.

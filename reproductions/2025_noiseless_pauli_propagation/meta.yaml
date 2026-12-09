@@ -29,7 +29,10 @@ description: >-
   timings, including 0.467 s at k=L=3. The paper reports about 10 s on
   one laptop thread. The shortest k=1 timings here exceed the paper's.
   All four histogram modes in Figure 2(c) match with half-L1 distances
-  below 0.008. The inset uses the source's P(w) / 3^w convention.
+  below 0.008. The inset uses the source's P(w) / 3^w convention. The
+  L=4, w=2 bin gives 1.14e-5 versus 5.55e-6 read from the source. At
+  w=3 the value of 2.37e-6 lies above the source plot’s 1e-6 clipping
+  threshold, where the corresponding marker is absent.
 paper_scale: >-
   The default reaches 64 sites, 112 bonds per repetition, L=1 through 6
   and k=1 through 4. The paper does not specify the number of paths or
