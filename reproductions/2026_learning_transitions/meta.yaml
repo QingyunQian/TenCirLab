@@ -7,9 +7,14 @@ tags: [classical-simulation, many-body-physics, finite-temperature, quantum-erro
 features: [fermionic-gaussian-state, circuit, jit, scan, vmap]
 components: [tencirlab.ising]
 status: reproduced
+budget_note: >-
+  The three scan cuts, paired boundary observables, streaming field
+  driver and bootstrap fits are specific to this paper (403 counted
+  lines). The reusable Ising sampler and Gaussian transfer live in
+  tencirlab.ising.
 scales:
-  test: {device: cpu, runtime: "12 s", memory: "579 MiB"}
-  default: {device: cpu, runtime: "30 min 01 s (8 CPU cores)", memory: "585 MiB peak RSS"}
+  test: {device: cpu, runtime: "18 s", memory: "638 MiB peak RSS (shared four-core cold check)"}
+  default: {device: cpu, runtime: "30 min 01 s (8 CPU cores, positive-beta baseline)", memory: "585 MiB peak RSS"}
 card_title: "Figures 2 and 3 · Ising learning thresholds"
 summary: "Open-strip domain-wall entropy reveals the tricritical learning threshold and the thermal Ising transition under weak measurement."
 setup: >-
@@ -43,9 +48,13 @@ description: >-
   sizes, 0.0084 at d = 128) and 0.0079 for Figure 3.
 paper_scale: >-
   The transfer reaches the published maximum widths d = 128 in Figure 2
-  and d = 64 in Figure 3; a single serial invocation of main.py at the
+  and d = 64 in Figure 3; a single serial invocation of the materialized
   default scale finishes in 30 min 01 s on 8 CPU cores with 585 MiB peak
-  RSS. In the Zenodo archive, Figure 2 (betac.jld2, beta = beta_c) pools
+  RSS. The current archive retains those exact positive-beta statistics
+  (verified identical to 0.0e+00 against streamed sampling at d = 8) and
+  replaces all 64 beta-zero fields with the streamed sampler's gauge
+  (216,384 records, 17 min 58 s summed over four-core stages, 579 MiB
+  maximum process RSS). In the Zenodo archive, Figure 2 (betac.jld2, beta = beta_c) pools
   200,000 records per field (n_samples = 2,000 x N_sweeps = 100,
   confirmed by 1 + (mean(C_s^2) - mean(C_s)^2) / SEM(C_s)^2 = 200,000 at
   every field) across 63, 72, 75, 75, and 75 fields for d = 8..128
@@ -79,23 +88,36 @@ paper_scale: >-
   cut takes ~19.4 CPU h (Bernoulli prior negligible), totaling ~718 CPU h
   (~860 h with independent Figure 2 priors). The full CPU workload far
   exceeds a single-device two-day budget (~4.0–7.4 GFLOP/s effective QR
-  throughput on CPU). On a single GPU, all 200,000 d = 128 int8 spin
-  configurations occupy 3.03 GiB (or 31 MiB per 2,000-record batch),
-  fitting comfortably in device memory without changing the algorithm;
-  fusing the host-side chunk loop into an on-device streaming
-  prior-to-measurement-to-reduction loop (tracked in issue #98) is an
-  optional throughput and memory optimization, and exact GPU wall time
-  awaits benchmarking on GPU hardware.
+  throughput on the CPU baseline). The Gaussian transfer uses its own QR
+  batch Q. The prior streams at most max(Q, min(chains, 64)) records, up
+  to 64 simultaneous independent chain states in the configured sweeps.
+  A same-host four-core pair of fields (QR windows 4/1) at d = 64, 16
+  chains and 32 records per field took 1.294 / 1.418 s warm with
+  materialized/streamed spins and 637.5 / 608.1 MiB peak process RSS. At
+  d = 128, eight chains, batch eight and 16 records per field, the
+  corresponding figures were 11.316 / 11.621 s and 617.3 / 614.0 MiB. At
+  d = 64, batch 16 and one field, 4/64 draws per chain peaked at
+  576.1/609.5 MiB RSS with streaming. At d = 128, batch eight and two
+  fields, XLA estimated 13,608,312 bytes of temporaries and 512 output
+  bytes for the streamed sweep at both 32 and 200,000 records, whereas
+  the materialized prior output grew from 508 KiB to 3.03 GiB. A single
+  A800 processed 199.2/53.4 (d = 64, batch 16), 501.0/126.2 (batch 64),
+  12.27/3.05 (d = 128, batch 8), and 43.13/10.79 (batch 32) Gaussian
+  transfers per second at QR windows 4/1 (63.32 s float64 benchmark
+  including compilation and 960 transfers, 40.63 MiB peak JAX device
+  allocation, 24.19 MiB XLA-estimated temporaries). At batch-32 rates
+  the 44/31-field split implies about 216 A800 hours for d = 128 alone
+  (764 hours at batch 8), excluding sampling, bond generation,
+  reduction, fits and other sizes.
   The dominant bottleneck is dense O(d^3) QR orthogonalization
   (FGSSimulator.orthogonal) and boundary solves across O(d) columns at
   d = 128 (with window = 1 at gamma >= 0.68 or
   |tanh(beta - atanh(gamma))| < 0.05), while per-field Swendsen-Wang
-  updates account for ~43% of Figure 3 runtime. Gaussian frame storage
-  is O(chunk * d^2) (2.0 MiB at d = 128, chunk = 8; peak RSS 585 MiB in
-  the single-command default run); unchunked int8 spin arrays would take
-  3.03 GiB for 200,000 d = 128 draws (192 MiB for 50,000 d = 64 draws),
-  so pooling independent 2,000-record batches keeps spin storage at
-  31 MiB and peak RSS near ~0.6 GiB. Compared with the archive, the
+  updates account for ~43% of Figure 3 runtime in the original
+  profiling. The spin and Gaussian working arrays are O(chunk * d^2),
+  with O(fields * chains) output moments; 200,000 configurations at
+  d = 128 would occupy 3.03 GiB if materialized, while an eight-record
+  tile of int8 spins occupies 127 KiB. Compared with the archive, the
   default run reduces total stochastic records by 108x in Figure 2
   (664,448 vs 72.0M; 1,075x fewer total at d = 128, 521x per fit-window
   field and 1,563x per outer-wing field), 41x in Figure 3 (305,344 vs

@@ -9,6 +9,7 @@ TenCirLab components for the open Ising strip.
 """
 
 from argparse import ArgumentParser
+from functools import partial
 from typing import NamedTuple
 from time import perf_counter
 
@@ -21,7 +22,7 @@ from scipy.optimize import least_squares
 from figures import draw
 from tencirlab.ising import (
     ising_measurement_observables,
-    sample_ising_spins,
+    ising_sample_means,
     stripe_edges,
 )
 from tencirlab._reproduction_io import add_output_argument, output_directory
@@ -91,6 +92,7 @@ COUNTS = {
     "thermal": {8: (64, 64), 16: (64, 64), 32: (64, 64), 64: (32, 48)},
     "nishimori": {8: (64, 64), 16: (64, 64), 32: (64, 64), 64: (32, 64)},
 }
+MAX_CHAIN_BATCH = 64
 BATCHES = {4: 64, 8: 64, 16: 64, 32: 32, 64: 16, 128: 8}
 CRITICAL_SCAN_DRAWS = {4: 8, 8: 16, 16: 16, 32: 12, 64: 8, 128: 8}
 THERMAL_REFINEMENT_DRAWS = {4: 8, 8: 8, 16: 8, 32: 8, 64: 6}
@@ -191,75 +193,130 @@ def sweep_plan(target, size, cfg, draws):
     ]
 
 
-def sweep(target, size, chains, draws, burn, thin, chunk, grid, *, offset=0):
-    horizontal, vertical = stripe_edges(size)
-    edges = jnp.concatenate((horizontal.reshape(-1, 2), vertical.reshape(-1, 2)))
-    nodes = size * (size - 1) + 2
-    key = jax.random.key(250412385)
-    key = jax.random.fold_in(
-        key, 100 * size + ("critical", "thermal", "nishimori").index(target)
+@partial(
+    jax.jit,
+    static_argnames=(
+        "size",
+        "chains",
+        "draws",
+        "burn",
+        "thin",
+        "batch_size",
+        "iid_prior",
+        "allow_zero",
+    ),
+)
+def field_means(
+    prior_key,
+    record_key,
+    beta,
+    gammas,
+    windows,
+    *,
+    size,
+    chains,
+    draws,
+    burn,
+    thin,
+    batch_size,
+    iid_prior,
+    allow_zero,
+):
+    """Average the four boundary moments with paired measurement strengths."""
+    h, v = stripe_edges(size)
+    edges = jnp.concatenate((h.reshape(-1, 2), v.reshape(-1, 2)))
+
+    def measure(first, spins):
+        width = min(batch_size, len(spins))
+        pad = -len(spins) % width
+        tiles = jnp.pad(spins, ((0, pad), (0, 0))).reshape(-1, width, spins.shape[1])
+
+        def transfer(args):
+            i, block = args
+            key = jax.random.fold_in(record_key, first + i * width)
+            return ising_measurement_observables(
+                key,
+                block,
+                h,
+                v,
+                beta,
+                gammas,
+                allow_zero=allow_zero,
+                window=windows,
+            ).swapaxes(0, 1)
+
+        values = jax.lax.map(transfer, (jnp.arange(len(tiles)), tiles))
+        return values.reshape(-1, len(gammas), 4)[: len(spins)]
+
+    means = ising_sample_means(
+        prior_key,
+        beta,
+        edges,
+        measure,
+        nodes=size * (size - 1) + 2,
+        chains=chains,
+        draws=draws,
+        burn=burn,
+        thin=thin,
+        batch_size=max(batch_size, min(chains, MAX_CHAIN_BATCH)),
+        iid_prior=iid_prior,
     )
+    return means.swapaxes(0, 1)
+
+
+def sweep(target, size, chains, draws, burn, thin, chunk, grid, *, offset=0):
+    key = jax.random.fold_in(jax.random.key(250412385), 100 * size + CUTS.index(target))
     teacher_key, record_key = jax.random.split(key)
-    previous_beta = None
-    means = []
-    for i, x in enumerate(grid, start=offset):
+    means = np.empty((len(grid), chains, 4))
+    for fields in np.array_split(
+        np.arange(len(grid)), len(grid) if target == "thermal" else 1
+    ):
         start = perf_counter()
+        first = fields[0]
         beta = (
-            x * BETA_C
+            grid[first] * BETA_C
             if target == "thermal"
             else BETA_C if target == "critical" else 0.0
         )
-        gamma = 0.30 if target == "thermal" else x
-        if beta != previous_beta:
-            seed = jax.random.fold_in(teacher_key, i if target == "thermal" else 0)
-            if beta == 0:
-                bits = jax.random.bernoulli(seed, 0.5, (draws, chains, nodes))
-                spins = 2 * bits.astype(jnp.int8) - 1
-            else:
-                spins = sample_ising_spins(
-                    seed,
-                    jnp.float64(beta),
-                    edges,
-                    nodes=nodes,
-                    chains=chains,
-                    draws=draws,
-                    burn=burn,
-                    thin=thin,
-                )
-            spins = spins.reshape(-1, nodes).block_until_ready()
-            previous_beta = beta
-        allow_zero = abs(beta - np.arctanh(gamma)) < 1e-14
+        gammas = np.full(len(fields), 0.30) if target == "thermal" else grid[fields]
         # Strong couplings or near-zero beta - atanh(gamma) need per-column QR.
-        near_zero = abs(np.tanh(beta - np.arctanh(gamma))) < 0.05
-        window = 1 if (gamma >= 0.68 or near_zero) else 4
-        seed = jax.random.fold_in(record_key, i) if target == "thermal" else record_key
-        values = []
-        for k in range(0, spins.shape[0], chunk):
-            value = ising_measurement_observables(
-                jax.random.fold_in(seed, k),
-                spins[k : k + chunk],
-                horizontal,
-                vertical,
-                jnp.float64(beta),
-                jnp.float64(gamma),
-                allow_zero=allow_zero,
-                window=window,
-            )
-            values.append(np.asarray(value))
-        samples = np.concatenate(values).reshape((draws, chains, 4))
-        samples[..., 1] = np.clip(samples[..., 1], -1, 1)
-        samples[..., 2] = samples[..., 1] ** 2
-        samples[..., 3] = np.abs(samples[..., 1])
-        mean = samples.mean(axis=0)
-        stderr = mean[:, 0].std(ddof=1) / np.sqrt(chains)
-        elapsed = perf_counter() - start
-        print(
-            f"{target} d={size} x={x:.4f} {mean.mean(axis=0).round(6)} "
-            f"se={stderr:.5f} sec={elapsed:.2f}",
-            flush=True,
+        near_zero = abs(np.tanh(beta - np.arctanh(gammas))) < 0.05
+        windows = np.where((gammas >= 0.68) | near_zero, 1, 4)
+        allow_zero = bool(np.any(abs(beta - np.arctanh(gammas)) < 1e-14))
+        prior_key = jax.random.fold_in(
+            teacher_key, first + offset if target == "thermal" else 0
         )
-        means.append(mean)
-    return np.stack(means)
+        noise_key = (
+            jax.random.fold_in(record_key, first + offset)
+            if target == "thermal"
+            else record_key
+        )
+        means[fields] = np.asarray(
+            field_means(
+                prior_key,
+                noise_key,
+                jnp.float64(beta),
+                jnp.asarray(gammas, dtype=jnp.float64),
+                jnp.asarray(windows),
+                size=size,
+                chains=chains,
+                draws=draws,
+                burn=burn,
+                thin=thin,
+                batch_size=chunk,
+                iid_prior=beta == 0,
+                allow_zero=allow_zero,
+            )
+        )
+        for x, average in zip(grid[fields], means[fields]):
+            stderr = average[:, 0].std(ddof=1) / np.sqrt(chains)
+            print(
+                f"{target} d={size} x={x:.4f} {average.mean(axis=0).round(6)} "
+                f"se={stderr:.5f}",
+                flush=True,
+            )
+        print(f"{len(fields)} fields in {perf_counter() - start:.2f} s", flush=True)
+    return means
 
 
 class FitSpec(NamedTuple):
