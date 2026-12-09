@@ -1,4 +1,4 @@
-# 0016. Use site tensors as the public open-boundary MPS representation
+# 0018. Use site tensors as the public open-boundary MPS representation
 
 Date: 2026-12-09. Status: accepted in this change.
 
