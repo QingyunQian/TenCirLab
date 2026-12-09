@@ -60,7 +60,10 @@ python -c "import tensorcircuit as tc; help(tc.<module>)"
 grep -rn "<keyword>" "$(python -c 'import tensorcircuit, os; print(os.path.dirname(tensorcircuit.__file__))')"
 ```
 
-Search TensorNetwork-NG and TenCirPauli the same way when the unit is a tensor-network or Pauli-algebra operation.
+For each relevant unit, record the upstream public API inspected. Check `tencirpauli.charge`
+and the operator methods for charge sectors, `tc.quantum` for quantum operations and
+`tc.quditgates` for qudit gates. For tensor networks, check TensorNetwork-NG and
+`tc.tnalg`, including whether the installed release marks the required API experimental.
 
 Classify each unit:
 
@@ -74,7 +77,7 @@ Classify each unit:
 
 Deciding what becomes a component:
 
-- If a second paper in the same area would plausibly need the unit, it is a component, even if no second paper exists yet. Moving code out of a reproduction later costs more than writing it in the right place now.
+- Name the two reproductions that need the operation. A small general primitive can qualify on its first use when its interface and independent test stand on their own. Keep a one-paper solver in `main.py`, with `budget_note` above 400 counted lines. See [Growth](../../../docs/architecture.md#growth).
 - Prefer extending a component to adding a near-duplicate beside it. Two samplers that differ by one option are one sampler.
 - Name and shape the component after the concept, not after this paper: `metropolis_sample(log_amp, params, key, ...)`, not `sample_for_fig3(...)`.
 - A component takes everything paper-specific as arguments. If you find yourself importing a paper's constants into `tencirlab/`, the boundary is in the wrong place.
