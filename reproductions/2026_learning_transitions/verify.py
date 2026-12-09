@@ -143,6 +143,9 @@ def paper_checks(data, paper):
             author = np.interp(x[common], px, paper[f"{key}_entropy"])
             rms = np.sqrt(np.mean((data[f"{key}_value"][common, 0] - author) ** 2))
             residuals.append(rms)
+            if target == "critical":
+                distance = np.min(abs(x[:, None] - px), axis=0)
+                assert np.max(distance) < 1e-12
             if target == "thermal":
                 wide_x = paper[f"{key}_wide_x"]
                 full_grid = np.concatenate((px, wide_x))

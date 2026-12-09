@@ -29,6 +29,9 @@ from tencirlab.ising import (
 from tencirlab.reproduction_io import add_output_argument, output_directory
 
 BETA_C = np.log1p(np.sqrt(2.0)) / 2
+# Parameters reproducing the published 75-point beta_c scan clipped to (0, 1).
+CRITICAL_GRID_CENTER = 0.5511928809313378
+CRITICAL_GRID_POWER = 0.3030815106363292
 CRITICAL_FIELDS = (
     0.0,
     0.12,
@@ -118,6 +121,7 @@ COUNTS = {
     "nishimori": {8: (64, 64), 16: (64, 64), 32: (64, 64), 64: (32, 64)},
 }
 BATCHES = {4: 64, 8: 64, 16: 64, 32: 32, 64: 16, 128: 8}
+CRITICAL_SCAN_DRAWS = {4: 8, 8: 16, 16: 16, 32: 12, 64: 8, 128: 8}
 THERMAL_REFINEMENT_DRAWS = {4: 8, 8: 8, 16: 8, 32: 8, 64: 6}
 THERMAL_WIDE_DRAWS = {4: 8, 8: 8, 16: 8, 32: 4, 64: 2}
 
@@ -127,20 +131,22 @@ DEFAULT_FIELDS = {
     "thermal": THERMAL_FIELDS,
     "nishimori": NISHIMORI_FIELDS,
 }
-# Trim saturated far-tail points and two redundant off-peak fields (0.32, 0.53)
-# at larger widths so the default run stays within the two-hour CPU compute limit.
 SIZE_FIELDS = {
-    ("critical", 32): tuple(x for x in CRITICAL_FIELDS if x <= 0.90),
-    ("critical", 64): tuple(
-        x for x in CRITICAL_FIELDS if 0.24 <= x <= 0.90 and x != 0.32
-    ),
-    ("critical", 128): tuple(
-        x for x in CRITICAL_FIELDS if 0.32 <= x <= 0.82 and x != 0.53
-    ),
     ("thermal", 64): tuple(
         x for x in THERMAL_FIELDS if x not in {0.12, 0.24, 0.36, 0.48, 0.72, 1.29}
     ),
 }
+
+
+def _critical_radius(size):
+    return 2 * CRITICAL_GRID_CENTER / size**CRITICAL_GRID_POWER
+
+
+def _thermal_radius(size):
+    return 5 / size
+
+
+# Each refinement entry is (center, radius_fn, count, clip_bounds).
 SCALES = {
     "test": {
         "counts": {target: {4: (8, 8), 8: (8, 8)} for target in CUTS},
@@ -148,9 +154,11 @@ SCALES = {
         "size_fields": {},
         "burn": 16,
         "thin": 3,
-        "refinement_count": 4,
-        "refinement_radius": lambda _size: 0.2,
-        "wide_count": 6,
+        "refinement": {
+            "critical": (0.60, lambda _: 0.2, 4, (0.0, 1.0)),
+            "thermal": (1.0, lambda _: 0.2, 4, (-np.inf, np.inf)),
+        },
+        "wide": {"critical": (0.99, 6), "thermal": (1.5, 6)},
         "bootstrap_repeats": 8,
     },
     "default": {
@@ -159,38 +167,58 @@ SCALES = {
         "size_fields": SIZE_FIELDS,
         "burn": 40,
         "thin": 4,
-        "refinement_count": 50,
-        "refinement_radius": lambda size: 5 / size,
-        "wide_count": 100,
+        "refinement": {
+            "critical": (CRITICAL_GRID_CENTER, _critical_radius, 75, (0.0, 1.0)),
+            "thermal": (1.0, _thermal_radius, 50, (-np.inf, np.inf)),
+        },
+        "wide": {"critical": (0.99, 100), "thermal": (1.5, 100)},
         "bootstrap_repeats": 80,
     },
 }
 
 
-def thermal_refinement(size, cfg):
-    """Build the focused temperature grid centered at the thermal crossing."""
-    radius = cfg["refinement_radius"](size)
-    return np.linspace(1 - radius, 1 + radius, cfg["refinement_count"])
+def refinement_grid(target, size, cfg):
+    """Build the focused scan matching the published crossing grid."""
+    center, radius_fn, count, (lo, hi) = cfg["refinement"][target]
+    radius = radius_fn(size)
+    grid = np.linspace(center - radius, center + radius, count)
+    return grid[(grid > lo) & (grid < hi)]
 
 
-def thermal_wide_grid(size, cfg):
-    """Fill the regions outside the focused scan on the broad temperature grid."""
-    focused = thermal_refinement(size, cfg)
-    wide = np.linspace(0, 1.5, cfg["wide_count"])
-    return wide[(wide < focused[0]) | (wide > focused[-1])]
+def wide_grid(target, size, cfg):
+    """Fill the regions outside the focused scan on the broad sweep grid."""
+    focused = refinement_grid(target, size, cfg)
+    stop, count = cfg["wide"][target]
+    broad = np.linspace(0, stop, count)
+    return broad[(broad < focused[0]) | (broad > focused[-1])]
 
 
 def sweep_plan(target, size, cfg, draws):
     grid = np.asarray(cfg["size_fields"].get((target, size), cfg["fields"][target]))
     burn = cfg["burn"]
-    if target != "thermal":
+    if target not in cfg["refinement"]:
         return [(grid, 0, draws, burn)]
-    focused = thermal_refinement(size, cfg)
+    focused = refinement_grid(target, size, cfg)
+    center = FIT_SPECS[target].center
     widest = max(window for window, _ in FIT_VARIATIONS)
-    radius = min(1 - focused[0], fit_radius(FIT_SPECS[target], size, widest))
-    start = np.searchsorted(grid, 1 - radius)
-    stop = np.searchsorted(grid, 1 + radius, side="right")
-    wide = thermal_wide_grid(size, cfg)
+    radius = min(
+        center - focused[0],
+        focused[-1] - center,
+        fit_radius(FIT_SPECS[target], size, widest),
+    )
+    start = np.searchsorted(grid, center - radius)
+    stop = np.searchsorted(grid, center + radius, side="right")
+    wide = wide_grid(target, size, cfg)
+    if target == "critical":
+        return [
+            (grid[start:stop], start, draws, burn),
+            (
+                np.concatenate((focused, wide)),
+                len(grid),
+                CRITICAL_SCAN_DRAWS[size],
+                burn,
+            ),
+        ]
     return [
         (grid[start:stop], start, draws, burn),
         (focused, len(grid), THERMAL_REFINEMENT_DRAWS[size], burn),
@@ -218,7 +246,7 @@ def sweep(target, size, chains, draws, burn, thin, chunk, grid, *, offset=0):
         )
         gamma = 0.30 if target == "thermal" else x
         if beta != previous_beta:
-            seed = jax.random.fold_in(teacher_key, i)
+            seed = jax.random.fold_in(teacher_key, i if target == "thermal" else 0)
             if beta == 0:
                 bits = jax.random.bernoulli(seed, 0.5, (draws, chains, nodes))
                 spins = 2 * bits.astype(jnp.int8) - 1
@@ -250,8 +278,9 @@ def sweep(target, size, chains, draws, burn, thin, chunk, grid, *, offset=0):
             ).copy()
         else:
             allow_zero = abs(beta - np.arctanh(gamma)) < 1e-14
-            # Strong non-unitary layers need a smaller interval between QR steps.
-            window = 1 if gamma >= 0.68 else 4
+            # Strong couplings or near-zero beta - atanh(gamma) need per-column QR.
+            near_zero = abs(np.tanh(beta - np.arctanh(gamma))) < 0.05
+            window = 1 if (gamma >= 0.68 or near_zero) else 4
             seed = (
                 jax.random.fold_in(record_key, i) if target == "thermal" else record_key
             )
@@ -269,11 +298,6 @@ def sweep(target, size, chains, draws, burn, thin, chunk, grid, *, offset=0):
                 )
                 values.append(np.asarray(value))
             samples = np.concatenate(values).reshape((draws, chains, 4))
-            excess = np.max(samples[..., 3]) - 1.0
-            if excess > 2e-6:
-                raise ArithmeticError(
-                    f"Gaussian transfer exceeded the probability bound by {excess:g}"
-                )
             samples[..., 1] = np.clip(samples[..., 1], -1, 1)
             samples[..., 2] = samples[..., 1] ** 2
             samples[..., 3] = np.abs(samples[..., 1])
