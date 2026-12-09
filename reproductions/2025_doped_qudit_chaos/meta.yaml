@@ -11,8 +11,8 @@ components:
   - tencirlab.scaling
 status: reproduced
 scales:
-  test: {device: cpu, runtime: "64 s"}
-  default: {device: cpu, runtime: "5 min 6 s", memory: "1.42 GiB peak RSS"}
+  test: {device: cpu, runtime: "73 s"}
+  default: {device: cpu, runtime: "4 min 57 s", memory: "1.42 GiB peak RSS"}
 card_title: "Figures 1–2 · Magic and chaos in doped Clifford circuits"
 summary: "Qutrit magic saturates near q = 2.71. The six-point OTOC approaches its Haar value at twice this density."
 setup: >-
@@ -32,7 +32,9 @@ description: >-
   and the local dots have a finite early offset. Figure 2 evaluates Eqs. (50–51)
   and the authors' d = 5 expression, with the printed left axis label corrected to N_T/N.
   A separate simulation of Eqs. (39, 46) resolves an early overshoot of the
-  Haar-normalized antiflatness in qutrit brickwork.
+  Haar-normalized antiflatness in qutrit brickwork. Its global comparison uses
+  the coupled third and fourth moments from Eqs. (17–18). At finite size the
+  single exponential proposed after Eq. (22) misses their coupling.
 paper_scale: >-
   The default uses every plotted size up to N = 64 for global magic,
   N = 18 for both replica circuits and N = 24 for the relative OTOC.
@@ -40,9 +42,9 @@ paper_scale: >-
   Increasing the N = 18 bond from 96 to 128 changes the two traces by at most
   0.000073 and 0.000032. The extra state-vector check uses 8192 and 128
   independent trajectories at N = 2 and 6 with 256 bootstrap replicates.
-  A complete run took 306 s on four CPU cores at 1.42 GiB peak RSS, including
-  30.4 s for analytical panels and collapse, 133.7 s for replica MPS and
-  121.2 s for trajectories. The wall time includes compilation, imports,
+  A complete run took 297 s on four CPU cores at 1.42 GiB peak RSS, including
+  18.5 s for analytical panels and collapse, 124.1 s for replica MPS and
+  141.4 s for trajectories. The wall time includes compilation, imports,
   plotting and output. The authors give no runtime or hardware.
 outputs:
   - {target: "Figure 1, global and local stabilizer entropies", path: outputs/figure1.png}

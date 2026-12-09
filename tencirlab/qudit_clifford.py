@@ -1,4 +1,5 @@
-"""Prime-dimensional Clifford gates and three-replica commutant data.
+"""
+Prime-dimensional Clifford gates and three-replica commutant data.
 
 Finite-field subspaces are static NumPy arrays. Numerical kernels use JAX.
 The T gate and stabilizer MUBs also support qubits.

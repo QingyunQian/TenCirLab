@@ -17,7 +17,7 @@ import numpy as np
 import tensorcircuit as tc
 
 import figures
-from tencirlab import _mps, brickwork_mps
+from tencirlab import brickwork_mps
 from tencirlab._reproduction_io import add_output_argument, output_directory
 from tencirlab.qudit_clifford import (
     qudit_magic_t,
@@ -135,7 +135,9 @@ def local_magic(gram, dressed, sites, bond, steps, staircase=False):
     weights = jnp.linalg.solve(gram**2, jnp.ones(len(gram)))
     first = empty.at[0, labels, labels].set(weights)
     second = empty.at[labels, labels, 0].set(1)
-    initial = jnp.tile(jnp.stack([first, second]), (sites // 2, 1, 1, 1))
+    initial = [first, second] * (sites // 2)
+    initial[0] = first[:1]
+    initial[-1] = second[:, :, :1]
     bonds = jnp.arange(sites - 1)
     back = -jnp.ones_like(bonds) if staircase else bonds % 2 - 1
 
@@ -146,13 +148,14 @@ def local_magic(gram, dressed, sites, bond, steps, staircase=False):
         if staircase:
             forward = (bonds == step % (sites - 1)).astype(bonds.dtype)
         else:
+            # For the plotted sizes N = 4k + 2 the central bond is even.
             forward = jnp.where(bonds == sites // 2 - 1, 1, -(bonds % 2))
         state = brickwork_mps.apply_copy_sweep(state, gates, forward)
         purity = brickwork_mps.mps_overlap(boundary, state)
         state = brickwork_mps.apply_copy_sweep(state, gates, back, reverse=True)
         return state, -jnp.log(purity)
 
-    return jax.lax.scan(layer, _mps.site_tensors(initial), jnp.arange(steps))[1]
+    return jax.lax.scan(layer, tuple(initial), jnp.arange(steps))[1]
 
 
 def replica_curves(values, pair, chains):
@@ -243,9 +246,13 @@ def physical_curves(values, samples, steps, replicas):
         values[f"shots{n}"] = shots
         values[f"mean{n}"], values[f"error{n}"] = avg, err
         z3 = global_purity(3, n, counts, values["mu3"])
-        z4 = global_purity(3, n, counts, values["mu3"] - 1 / 9)
+        # The four-replica transfer mixes Omega_4 with Omega_{3,1} at finite D.
+        size = 3**n
+        decay4 = (5 * size**2 - 12 * size - 9) / (9 * (size**2 - 1))
+        z4 = (3 + 4 * z3 + (size - 1) * decay4**counts) / (size + 6)
         values[f"global{n}"] = jnp.stack([z3, z4, *antiflatness(n, z3, z4)])
-        values[f"haar{n}"] = jnp.array(antiflatness(n, 3 / (3**n + 2), 3 / (3**n + 2)))
+        haar = 3 / (size + 2)
+        values[f"haar{n}"] = jnp.array(antiflatness(n, haar, haar))
 
 
 def main():

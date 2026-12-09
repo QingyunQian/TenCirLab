@@ -1,14 +1,14 @@
 """
 Qudit classical shadow estimation, third-moment commutants, and magic-boosted samplers.
 
-Magic gates, complete stabilizer MUB local-shadow estimator tables,
+``tencirlab.qudit_clifford`` supplies the magic gates, stabilizer MUBs and
+stochastic Lagrangian basis used here. The gates, MUBs, local-shadow tables,
 ``symplectic_intersection_probs``, rank-1 shadow norms, depolarized fidelity variances,
 and ``sample_global_fidelity_shots`` support all prime local dimensions ``d >= 2``.
-The stochastic Lagrangian commutant APIs (``stochastic_lagrangian_basis``,
-``clifford_orbit_kappa_hat``, ``prepare_shadow_norm_plan``,
-``shadow_norm_dense_batch``, ``shadow_norm_diagonal_batch``) require odd primes
+The basis, ``clifford_orbit_kappa_hat``, ``prepare_shadow_norm_plan``,
+``shadow_norm_dense_batch`` and ``shadow_norm_diagonal_batch`` require odd primes
 ``d >= 3``. Numerical solves and tensor kernels run in JAX (enable x64 at entry
-points); exact integer ``F_d`` basis and Gram-exponent setup runs in NumPy.
+points). NumPy handles the exact integer ``F_d`` setup.
 """
 
 from functools import partial

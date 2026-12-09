@@ -20,8 +20,8 @@ python verify.py
 
 The default recomputes every published series. The small run keeps both analytical panels,
 uses six sites for both replica circuits, and samples 512 two-qutrit circuits at five depths.
-Only `verify.py` reads the published data. A cold test run took 64 s. The default took
-5 min 6 s on four CPU cores with 1.42 GiB peak RSS, including compilation and plotting.
+Only `verify.py` reads the published data. A cold test run took 73 s. The default took
+4 min 57 s on four CPU cores with 1.42 GiB peak RSS, including compilation and plotting.
 
 ## Figure 1 · Generalized stabilizer entropy
 
@@ -112,12 +112,13 @@ across 199 extracted vertices is below $2\times10^{-7}$ in $\log_{10}$ units.
 
 ![Physical circuits and orbit-averaged antiflatness](outputs/antiflatness.png)
 
-The extra plot tests Eqs. (39) and (46). Each point uses the physical count
-$N_T=2s$. TensorCircuit-NG `QuditCircuit` evolves 8,192 independent two-site and
-128 six-site brickwork circuits. The dashed curves use the global formula with
-one T at a time. Both axes start at the known stabilizer limit. Error bars
-show one standard error from 256 bootstrap draws, resampling whole circuits
-jointly across observables and depths.
+The extra plot tests Eqs. (39) and (46). TensorCircuit-NG `QuditCircuit` evolves
+8,192 independent two-site and 128 six-site brickwork circuits. Each injection
+applies two T gates together on the central pair, so the points use the physical
+count $N_T=2s$. The dashed curves describe a circuit with an independent global
+Clifford between successive single T gates, as in Eq. (12). Error bars show one
+standard error from 256 bootstrap draws, resampling whole circuits jointly
+across observables and depths.
 
 Local Clifford factors randomize both sides of a two-site symplectic
 representative. At $d=3$ the identity, swap, SUM, swapped SUM and invertible
@@ -132,6 +133,36 @@ $$
 \mathcal F=\frac{2(1+z_3-2z_4)}{(D+1)(D+3)},\qquad
 \mathcal A=\frac{D-1}{2}\mathcal F .
 $$
+
+**Finite-size correction to panel (b).** The text following Eq. (22) prescribes
+Eq. (20) with $\xi_3=-1/9$ for $z_4$. This gives the correct first injection,
+but misses the coupling to $z_3$ at subsequent injections. For $D=3^N$ and
+$t=N_T$, the four-replica transfer in Eqs. (17–18) gives
+
+$$
+z_4(t+1)=\frac{(5D^2-12D-9)z_4(t)+4D[z_3(t)+3]}{9(D^2-1)}.
+$$
+
+Starting from $z_3(0)=z_4(0)=1$, the dashed curves use Eq. (20) with
+$\xi_3=0$ for $z_3$ and the solution
+
+$$
+z_4(t)=\frac{3+4z_3(t)+(D-1)\lambda_4^t}{D+6},\qquad
+\lambda_4=\frac{5D^2-12D-9}{9(D^2-1)}.
+$$
+
+`verify.py` independently builds the Pauli sums in Eq. (22). Permuting the
+input and output replicas groups the 80 operators into three classes represented
+by $I,\Omega_{3,1},\Omega_4$. For one-site overlaps $g$ and their T-conjugated
+values $\tilde g$, averaging over permutations gives $G=\langle g^N\rangle$
+and $H=\langle g^{N-1}\tilde g\rangle$. Applying $HG^{-1}$ to $(1,z_3,z_4)^T$
+checks both moments and both normalized orbit averages at every plotted count.
+
+At $N=2$, two gates give $z_4=17/40$ instead of $0.42$.
+At four gates the corrected global ratio
+is $1.01805$, below the paired-injection estimate $1.02743\pm0.00186$.
+The single exponential gives $1.03712$. The largest change in the six-site
+ratio is $0.000286$. This correction affects only the extra global comparison.
 
 For six sites the largest third-moment residual against the replica network
 is 1.10 bootstrap standard errors or less. At two sites the final Clifford
@@ -151,9 +182,10 @@ antiflatness transition.
 
 `outputs/observables.npz` contains the size grids, densities, critical estimates,
 brickwork and staircase entropies, relative OTOCs and trajectory statistics.
-Rows of `meanN` and `errorN` store $z_3,z_4,\mathcal F,\mathcal A$, the two direct
-measurements and their paired differences from the orbit estimators. Seeds
-are $2025+N$. All calculations use double precision.
+Rows of `globalN` store $z_3,z_4,\mathcal F,\mathcal A$ for the single-gate
+ensemble. Rows of `meanN` and `errorN` store the same four quantities for
+brickwork circuits, the two direct measurements and their paired differences
+from the orbit estimators. Seeds are $2025+N$. All calculations use double precision.
 
 `reference/published.npz` contains the four plotted subsets of `magicAlt_N*.csv`
 and `magicStair_N18.csv` from Magni and Turkeshi, plus the vertices of the

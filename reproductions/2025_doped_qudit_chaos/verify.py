@@ -1,6 +1,7 @@
 """Check circuit invariants, direct measurements and all published series."""
 
 import argparse
+import itertools
 from pathlib import Path
 
 import numpy as np
@@ -39,8 +40,50 @@ def dense_six_site(steps):
     return result
 
 
+def four_replica_moments(n, counts):
+    """Contract Eqs. (17–18) on the permutation classes of I and Eq. (22)."""
+    operators = np.zeros((3, 81, 81), dtype=complex)
+    operators[0] = np.eye(81)
+    for a, b in itertools.product(range(3), repeat=2):
+        clock = np.diag(np.exp(2j * np.pi * b * np.arange(3) / 3))
+        p = np.roll(clock, a, axis=0)
+        operators[1] += np.kron(np.kron(p, p), np.kron(p, np.eye(3))) / 3
+        pair = np.kron(p, p.conj().T)
+        operators[2] += np.kron(pair, pair) / 3
+
+    # Each Pauli sum has only zero and unit entries. Permute input and
+    # output copies independently, using the same permutations at every site.
+    operators = np.rint(operators.real)
+    digits = np.indices((3,) * 4).reshape(4, -1)
+    perm = np.array(
+        [
+            np.ravel_multi_index(digits[list(p)], (3,) * 4)
+            for p in itertools.permutations(range(4))
+        ]
+    )
+    phase = np.exp(2j * np.pi * digits.sum(axis=0) / 9)
+    gram, dressed = np.empty((2, 3, 3))
+    for j, operator in enumerate(operators):
+        rows, cols = np.nonzero(operator)
+        common = operators[:, perm[:, None, rows], perm[None, :, cols]]
+        bare = common.sum(axis=-1)
+        rotated = common @ (phase[rows] * phase[cols].conj())
+        gram[:, j] = (bare**n).mean(axis=(1, 2))
+        dressed[:, j] = (bare ** (n - 1) * rotated.real).mean(axis=(1, 2))
+    transfer = np.linalg.solve(gram.T, dressed.T).T
+    moments = [np.linalg.matrix_power(transfer, t) @ np.ones(3) for t in counts]
+    return np.array(moments).T[1:]
+
+
 def check_trajectories(data):
     for n in data["physical"]:
+        theory = data[f"global{n}"]
+        expected = four_replica_moments(n, data["counts"])
+        np.testing.assert_allclose(theory[:2], expected, rtol=0, atol=1e-12)
+        ratio = (1 + expected[0] - 2 * expected[1]) * (3**n + 2) / (3**n - 1)
+        for curve, haar in zip(theory[2:], data[f"haar{n}"]):
+            np.testing.assert_allclose(curve / haar, ratio, rtol=0, atol=1e-12)
+
         avg, err = data[f"mean{n}"], data[f"error{n}"]
         assert np.all(np.isfinite(err)) and np.all(err >= 0)
         np.testing.assert_allclose(
