@@ -46,6 +46,7 @@ A module or subpackage whose name starts with an underscore is internal, not a c
 - Components are plain functions and small classes or dataclasses that work as JAX pytrees where they carry arrays. Randomness is passed explicitly as `jax.random` keys.
 - Library code does not change global state such as `tc.set_backend`, `tc.set_dtype`, or JAX's x64 flag. Reproductions set these at the top of the script.
 - Public functions have a docstring stating the conventions that are not obvious (shapes, ordering, normalization) and the reference for the method.
+- Open-boundary MPS components exchange a tuple of JAX site tensors ordered from left to right. Each site has shape `(left_bond, physical_dimension, right_bond)`, with boundary bonds of size one. Sequential measurement expects a normalized state with its canonical center at site zero. A component may pack sites internally for a fixed-shape scan or batched truncation. See [decision 0018](records/decisions/0018-mps-site-tensors.md).
 - No input validation or defensive branches beyond what the main path needs. Let wrong input fail naturally.
 
 ### Performance
@@ -60,6 +61,25 @@ Components are written to be fast, since mature ones should be able to graduate 
 - Prebuild static structures such as contraction paths and operators outside compiled and differentiated functions.
 - Device-agnostic code with no device branches. Follow TensorCircuit-NG's known GPU practice, for example the QR-based SVD for complex matrices on GPU and disabling TF32 when complex64 results matter.
 - Optimize where it pays: a clear gain on a common path is worth some complexity; a marginal gain or a rare path is not.
+
+### Where `jit` Sits
+
+- A component that reproductions call from eager Python, for example once per parameter value or
+  in a Python loop over steps, carries `@jax.jit` at module level with its Python-valued arguments
+  in `static_argnames`. Without it each operation is dispatched on its own, several times slower
+  per call. A builder that prebuilds static structure from Python values returns a jitted step,
+  compiled once per builder call, as `thermal_mps.thermal_step` and `unitary_lbfgs.unitary_lbfgs` do.
+- A function meant as one step inside a caller's compiled loop may leave compilation to the caller.
+  A `jit` on it stays a nested `jit` in the caller's jaxpr under `scan`, `vmap`, and `grad`, but the
+  outer compilation inlines it; on the composed workload of [decision 0019](records/decisions/0019-where-jit-sits.md)
+  compile time and runtime agreed within measurement noise. Neither form is drift, and an existing
+  decorator is not removed for this reason. A suspected cost of a nested `jit` is measured on the
+  workload in question.
+- Static arguments, not `jit`, limit composition. Make an argument a Python value only when the
+  function needs that value: a size, a loop count, a callable, or a tolerance the solver fixes at
+  compile time. Such an argument cannot be traced, with or without `jit`, so a value that callers
+  sweep under `vmap` or `scan`, or differentiate, stays an array. Pass module-level functions as
+  static callables; a new closure or `partial` on each call compiles again.
 
 ### Tests
 
@@ -79,6 +99,10 @@ interface for its concept, designed as if later reproductions will use it. Movin
 utilities, and one-off wrappers out of `main.py` to shorten the reproduction is not the goal, and a
 reproduction that stays short only because its code was renamed into the package has gained nothing.
 
+- Extract an operation when two reproductions need it. A small, general primitive with a clear
+  independent test can qualify on its first use. Keep a solver specific to one paper in its
+  reproduction and explain its size in `budget_note` when necessary. Reviewers apply this rule
+  to the proposed interface. [Decision 0017](records/decisions/0017-component-extraction.md)
 - Before adding anything, look for the concept already there: extend or merge an existing component
   rather than placing a near-duplicate beside it.
 - Shape the interface after the concept, not after the paper in hand, and keep it consistent with
@@ -90,6 +114,15 @@ reproduction that stays short only because its code was renamed into the package
 
 When the layer seems to need a different structure, reorganize it and record the decision; see
 [records/](records/README.md).
+
+### Computational-basis sectors
+
+For a sector spanned by qubit bitstrings, use a one-dimensional integer basis in
+ascending order with site zero as the most significant bit. Sparse matrix
+coordinates index that ordering. For additive charges use TenCirPauli's public
+sector restriction when the Hamiltonian conserves the charge. A blockade basis
+has its own membership rule, and a translation-orbit basis also needs orbit
+coefficients.
 
 ## Reproductions
 
@@ -151,6 +184,14 @@ The design targets the paper's scale whatever scale is run; see [Paper Scale](..
 - Target around 200 counted lines. A reproduction that needs 300 lines can use them. Above 400, `meta.yaml` must give a `budget_note` explaining why the rest cannot be a component. The note applies only to length. Reviewers use the counted length to guide how closely they look for code that could be reused.
 - Shorten code by moving reusable units into components. Never shorten it by merging unrelated steps, packing logic into dense expressions, or other contortions that make it harder to read.
 - These numbers are provisional and will be recalibrated from the observed distribution.
+
+`scripts/check_meta.py` also reports reuse from each paper's computation code. It lists public
+physics symbols directly referenced by at least two papers and symbols that become shared when
+following component calls. A module reached by just one paper contributes all its counted lines
+to that paper. In shared modules, only definitions reached from that paper alone contribute.
+The effective total adds those lines to the counted lines in `main.py`. This informational report
+uses statically resolvable names, including import aliases. It excludes plotting, verification
+and output-path utilities. The existing 400-line check still uses the reproduction's own code.
 
 ## Dependencies
 

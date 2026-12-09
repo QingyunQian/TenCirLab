@@ -26,6 +26,7 @@ from tencirlab.ising import (
     stripe_edges,
 )
 from tencirlab._reproduction_io import add_output_argument, output_directory
+from tencirlab.scaling import bootstrap_resample
 
 BETA_C = np.log1p(np.sqrt(2.0)) / 2
 # Parameters reproducing the published 75-point beta_c scan clipped to (0, 1).
@@ -339,18 +340,16 @@ def fit_radius(settings, size, window):
 
 
 def _fit_curve(x, d, y, errors, settings, degree):
+    relative_size = d / 8
+    weighted = y / errors
+
     def residual(params):
         critical, nu, power = params
-        rel_size = d / 8
-        scaled_x = (x / critical - 1) * rel_size ** (1 / nu)
-        scale = rel_size**power
-        target = y * scale
-        error = errors * scale
-        columns = np.polynomial.polynomial.polyvander(scaled_x, degree)
-        design = columns / error[:, None]
-        weighted = target / error
-        coeff = np.linalg.lstsq(design, weighted, rcond=None)[0]
-        return design @ coeff - weighted
+        scaled_x = (x / critical - 1) * relative_size ** (1 / nu)
+        error = errors * relative_size**power
+        design = np.vander(scaled_x, N=degree + 1, increasing=True) / error[:, None]
+        coefficients = np.linalg.lstsq(design, weighted, rcond=None)[0]
+        return design @ coefficients - weighted
 
     nu0 = 1.1 if settings.center > 0.90 else 1.9
     result = least_squares(
@@ -362,6 +361,34 @@ def _fit_curve(x, d, y, errors, settings, degree):
     )
     point, nu, power = result.x
     return np.array([point, nu, nu * power])
+
+
+def bootstrap_curves(means, repeats, *, independent, rng, block_size=32):
+    """
+    Draw chains in replicate/size order. Fixed field blocks reuse one compiled
+    reduction across fit windows; shorter chain samples use an out-of-range index.
+    """
+    offsets = np.cumsum([0] + [len(group) for group in means])
+    sections = [slice(first, last) for first, last in zip(offsets[:-1], offsets[1:])]
+    fields = offsets[-1]
+    padded = fields + (-fields % block_size)
+    width = max(group.shape[1] for group in means)
+    values = np.zeros((padded, width))
+    draws = np.zeros((repeats, padded, width), dtype=np.int32)
+    for rows, group in zip(sections, means):
+        chains = group.shape[1]
+        values[rows, :chains] = group
+        draws[:, rows, chains:] = width
+    for sample in draws:
+        for rows, group in zip(sections, means):
+            chains = group.shape[1]
+            shape = group.shape if independent else chains
+            sample[rows, :chains] = rng.integers(chains, size=shape)
+    blocks = [
+        bootstrap_resample(values[i : i + block_size], draws[:, i : i + block_size])
+        for i in range(0, padded, block_size)
+    ]
+    return np.concatenate(blocks, axis=1)[:, :fields]
 
 
 def collapse(rows, target, *, repeats=80, window=1.0, degree=4, seed=7345):
@@ -386,22 +413,13 @@ def collapse(rows, target, *, repeats=80, window=1.0, degree=4, seed=7345):
     x, d, errors = map(np.concatenate, (x, d, errors))
     average = np.concatenate([m.mean(axis=1) for m in means])
     central = _fit_curve(x, d, average, errors, settings, degree)
-    random = np.random.default_rng(seed)
-
-    def replicate():
-        def resample(data):
-            width = data.shape[1]
-            if target == "thermal":
-                idx = random.integers(width, size=data.shape)
-                return np.take_along_axis(data, idx, axis=1).mean(axis=1)
-            return data[:, random.integers(width, size=width)].mean(axis=1)
-
-        sample = np.concatenate([resample(data) for data in means])
-        return _fit_curve(x, d, sample, errors, settings, degree)
-
-    draws = np.array([replicate() for _ in range(repeats)])
-    error = draws.std(axis=0, ddof=1) if repeats else np.zeros(3)
-    return central, error
+    if not repeats:
+        return central, np.zeros(3)
+    samples = bootstrap_curves(
+        means, repeats, independent=target == "thermal", rng=np.random.default_rng(seed)
+    )
+    draws = [_fit_curve(x, d, values, errors, settings, degree) for values in samples]
+    return central, np.std(draws, axis=0, ddof=1)
 
 
 def archive_results(rows, cfg):

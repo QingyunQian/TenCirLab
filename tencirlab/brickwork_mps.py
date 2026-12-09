@@ -1,10 +1,11 @@
 """
 Brickwork circuits applied to a matrix product state at fixed bond dimension.
 
-An MPS of ``N`` sites is a static-shape array ``(N, D, d, D)`` with indices (left
-bond, physical, right bond); unused bond entries are zero, and the open boundaries
-use bond index 0. Gates of a depth-``tau`` brickwork are an array ``(tau, N // 2,
-d*d, d*d)``: layer ``l`` acts on bonds ``(2i + l % 2, 2i + l % 2 + 1)``, so odd layers
+Public MPS tensors are a tuple of (left bond, physical, right bond) site arrays
+with open boundaries. Internally each layer acts on a zero-padded stack so
+all of its gates share one batched SVD. Gates form an array of shape
+``(tau, N // 2, d*d, d*d)``. Layer ``l`` acts on bonds
+``(2i + l % 2, 2i + l % 2 + 1)``, so odd layers
 use the first ``N // 2 - 1`` entries. ``N`` is even. Gate matrices use the order
 (left, right) for both output and input, as in TensorCircuit.
 
@@ -21,40 +22,35 @@ import jax
 import jax.numpy as jnp
 import tensorcircuit as tc
 
+from tencirlab import _mps
 
-def product_mps(states: jax.Array, bond_dim: int) -> jax.Array:
-    """Product state of normalized single-site vectors ``states`` of shape (N, d)."""
+
+def product_mps(states: jax.Array, bond_dim: int) -> tuple[jax.Array, ...]:
+    """Product of normalized (N, d) site vectors with bond capacity bond_dim."""
     n_sites, dim = states.shape
     tensors = jnp.zeros((n_sites, bond_dim, dim, bond_dim), dtype=states.dtype)
-    return tensors.at[:, 0, :, 0].set(states)
+    return _mps.site_tensors(tensors.at[:, 0, :, 0].set(states))
 
 
-def pad_mps(tensors: list[jax.Array], bond_dim: int) -> jax.Array:
-    """Stack MPS tensors of shapes (D_l, d, D_r) into the padded array layout."""
-    return jnp.stack(
-        [
-            jnp.pad(t, ((0, bond_dim - t.shape[0]), (0, 0), (0, bond_dim - t.shape[2])))
-            for t in tensors
-        ]
-    )
-
-
-def compress_mps(tensors: jax.Array, bond_dim: int) -> jax.Array:
+def compress_mps(
+    tensors: tuple[jax.Array, ...], bond_dim: int
+) -> tuple[jax.Array, ...]:
     """
     Normalized SVD compression of an MPS to ``bond_dim``, centered on site 0.
 
     The MPS is brought to left-canonical form and then truncated bond by bond from
     the right, keeping the ``bond_dim`` largest Schmidt values of each cut. The
-    result keeps the padded layout at the new bond dimension.
+    result has open boundaries and its canonical center at site zero.
     """
-    n_sites = tensors.shape[0]
-    sites = [tensors[0, :1], *tensors[1:-1], tensors[-1, :, :, :1]]
-    mps = tc.MPSCircuit(n_sites, tensors=sites, center_position=0)
+    n_sites = len(tensors)
+    mps = tc.MPSCircuit(
+        n_sites, dim=tensors[0].shape[1], tensors=tensors, center_position=0
+    )
     mps.position(n_sites - 1)
     for site in range(n_sites - 2, -1, -1):
         mps.reduce_dimension(site, split={"max_singular_values": bond_dim})
     mps.normalize()
-    return pad_mps(mps.get_tensors(), bond_dim)
+    return tuple(mps.get_tensors())
 
 
 def _pair(
@@ -91,8 +87,8 @@ def _layer(
 
 
 def apply_brickwork(
-    tensors: jax.Array, gates: jax.Array
-) -> tuple[jax.Array, jax.Array]:
+    tensors: tuple[jax.Array, ...], gates: jax.Array
+) -> tuple[tuple[jax.Array, ...], jax.Array]:
     """
     Apply a brickwork to a normalized product MPS, truncating each layer at once.
 
@@ -107,6 +103,11 @@ def apply_brickwork(
     kept norms, exactly, whatever the gauge error. The bond dimension is that of
     the input.
     """
+    state, log_norm = _apply_layers(_mps.pad_mps(tensors), gates)
+    return _mps.site_tensors(state), log_norm
+
+
+def _apply_layers(tensors, gates):
     n_sites, bond = tensors.shape[:2]
     schmidt = jnp.zeros((n_sites + 1, bond), tensors.real.dtype).at[:, 0].set(1)
     depth = gates.shape[0]
@@ -127,9 +128,12 @@ def apply_brickwork(
     return state, log_norm
 
 
-def mps_overlap(bra: jax.Array, ket: jax.Array) -> jax.Array:
+def mps_overlap(bra: tuple[jax.Array, ...], ket: tuple[jax.Array, ...]) -> jax.Array:
     """``<bra|ket>`` for two MPS of any bond dimensions."""
+    return _overlap(_mps.pad_mps(bra), _mps.pad_mps(ket))
 
+
+def _overlap(bra, ket):
     def step(env, sites):
         a, b = sites
         return jnp.einsum("ab,asc,bsd->cd", env, a.conj(), b), None
@@ -140,7 +144,7 @@ def mps_overlap(bra: jax.Array, ket: jax.Array) -> jax.Array:
 
 
 def brickwork_log_fidelity(
-    gates: jax.Array, start: jax.Array, target: jax.Array
+    gates: jax.Array, start: tuple[jax.Array, ...], target: tuple[jax.Array, ...]
 ) -> jax.Array:
     """
     ``-log |<target| T U_tau ... T U_1 |start>|``, truncating by ``T`` after each gate.
@@ -150,8 +154,8 @@ def brickwork_log_fidelity(
     component can cancel part of the overlap. Compare with a larger bond dimension
     to estimate the error of the circuit itself.
     """
-    state, log_norm = apply_brickwork(start, gates)
-    return -jnp.log(jnp.abs(mps_overlap(target, state))) - log_norm
+    state, log_norm = _apply_layers(_mps.pad_mps(start), gates)
+    return -jnp.log(jnp.abs(_overlap(_mps.pad_mps(target), state))) - log_norm
 
 
 def product_layer(states: jax.Array) -> jax.Array:

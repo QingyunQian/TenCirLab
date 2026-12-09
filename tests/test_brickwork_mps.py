@@ -23,14 +23,14 @@ def _dense(tensors):
     return v[..., 0].ravel()
 
 
-def _setup(n_sites=6, depth=3, bond_dim=8):
+def _setup(n_sites=6, depth=3):
     rng = np.random.default_rng(1)
     gates = jnp.asarray(_haar(rng, (depth, n_sites // 2)))
     zero = jnp.tile(jnp.array([1, 0], complex), (n_sites, 1))
     psi = rng.normal(size=2**n_sites) + 1j * rng.normal(size=2**n_sites)
     psi /= np.linalg.norm(psi)
     target = tc.MPSCircuit.wavefunction_to_tensors(jnp.asarray(psi), norm=True)
-    return gates, zero, psi, bm.pad_mps(target, bond_dim)
+    return gates, zero, psi, tuple(target)
 
 
 def test_brickwork_matches_circuit():
@@ -42,6 +42,8 @@ def test_brickwork_matches_circuit():
                 gate = tc.gates.Gate(row[i].reshape(2, 2, 2, 2))
                 c.apply_general_gate(gate, site, site + 1)
         state, log_norm = bm.apply_brickwork(bm.product_mps(zero, 8), gates)
+        assert isinstance(state, tuple)
+        assert state[0].shape[0] == state[-1].shape[2] == 1
         np.testing.assert_allclose(
             _dense(state) * jnp.exp(log_norm), c.state(), atol=1e-7
         )
@@ -50,7 +52,7 @@ def test_brickwork_matches_circuit():
             cost, -np.log(abs(np.vdot(psi, c.state()))), rtol=1e-7
         )
         product = bm.compress_mps(target, 1)
-        warm = bm.product_layer(product[:, 0, :, 0])
+        warm = bm.product_layer(jnp.stack([t[0, :, 0] for t in product]))
         state, _ = bm.apply_brickwork(bm.product_mps(zero, 2), warm)
         np.testing.assert_allclose(abs(bm.mps_overlap(product, state)), 1, atol=1e-12)
 

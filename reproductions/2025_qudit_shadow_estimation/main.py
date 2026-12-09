@@ -18,7 +18,8 @@ import numpy as np
 import tensorcircuit as tc
 
 import figures
-from tencirlab import brickwork_mps, qudit_shadows as qs
+from tencirlab import qudit_shadows as qs
+from tencirlab.mps_sampling import sample_mps_local_bases
 from tencirlab._reproduction_io import add_output_argument, output_directory
 
 jax.config.update("jax_enable_x64", True)
@@ -77,7 +78,7 @@ def aklt_bond_and_mps(n_sites: int):
     raw.extend(jnp.asarray(bulk) for _ in range(n_sites - 2))
     raw.append(jnp.asarray(np.einsum("ldr,rb->ldb", bulk, right)))
     rc = tc.MPSCircuit(n_sites, dim=3, tensors=raw, center_position=None).get_tensors()
-    return sz, h_bond, rc
+    return sz, h_bond, tuple(rc)
 
 
 def run_figure1(cfg):
@@ -101,7 +102,7 @@ def run_figure1(cfg):
 
 @partial(jax.jit, static_argnames=("n_runs", "shots_per_step", "n_steps", "block_size"))
 def _estimate_nn_energy_runs(
-    padded_rc_mps,
+    tensors,
     mub_unitaries,
     bond_table,
     key,
@@ -118,8 +119,8 @@ def _estimate_nn_energy_runs(
     def run_one(run_key):
         def step_fn(cum_sum, s_key):
             def blk_fn(acc, b_key):
-                bases, out = qs.sample_local_mub_mps(
-                    padded_rc_mps,
+                bases, out = sample_mps_local_bases(
+                    tensors,
                     mub_unitaries,
                     b_key,
                     shots=block_size,
@@ -151,7 +152,7 @@ def run_figure3(cfg, key):
     sz_tbl = np.real(np.asarray(qs.local_shadow_lookup_1site(jnp.asarray(sz), mubs)))
     bond_tbl = qs.local_shadow_lookup_2site(jnp.asarray(h_bond), mubs)
 
-    mps_c = tc.MPSCircuit(n_sm, dim=3, tensors=tuple(rc_sm), center_position=0)
+    mps_c = tc.MPSCircuit(n_sm, dim=3, tensors=rc_sm, center_position=0)
     h_gate = tc.gates.Gate(jnp.asarray(h_bond).reshape(3, 3, 3, 3))
     sz_gate = tc.gates.Gate(jnp.asarray(sz))
     exact_e = sum(
@@ -167,22 +168,20 @@ def run_figure3(cfg, key):
     corr_true = (4.0 / 3.0) * ((-3.0) ** (-sites.astype(np.float64)))
 
     k_corr, k_es, k_el = jax.random.split(key, 3)
-    pad_sm = brickwork_mps.pad_mps(rc_sm, 2)
-    pad_lg = brickwork_mps.pad_mps(rc_lg, 2)
     n_corr = cfg["f3_corr"]
-    bases, outcomes = qs.sample_local_mub_mps(
-        pad_sm, mubs, k_corr, shots=n_corr, block_size=min(10000, n_corr)
+    bases, outcomes = sample_mps_local_bases(
+        rc_sm, mubs, k_corr, shots=n_corr, block_size=min(10000, n_corr)
     )
     bases.block_until_ready()
     sz_vals = sz_tbl[np.asarray(bases), np.asarray(outcomes)]
     prods = sz_vals[:, 0:1] * sz_vals[:, 1:]
 
     e_sm = _estimate_nn_energy_runs(
-        pad_sm, mubs, bond_tbl, k_es, runs, step, n_steps, blk
+        rc_sm, mubs, bond_tbl, k_es, runs, step, n_steps, blk
     )
     e_sm.block_until_ready()
     e_lg = _estimate_nn_energy_runs(
-        pad_lg, mubs, bond_tbl, k_el, runs, step, n_steps, blk
+        rc_lg, mubs, bond_tbl, k_el, runs, step, n_steps, blk
     )
     e_lg.block_until_ready()
     return {

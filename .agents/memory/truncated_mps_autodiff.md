@@ -1,7 +1,7 @@
 # Differentiating Through Truncated MPS Evolution
 
 - `tc.backend.svd(..., max_singular_values=k)` under JAX is differentiable through the truncation: its custom VJP uses the full compact SVD, so the discarded singular values enter the backward pass. No separate truncated-SVD rule is needed.
-- Keep every MPS site at a fixed padded shape `(D, d, D)` so that every evolution step compiles once. The padding rows carry zero singular values and do not change values or gradients.
+- Brickwork evolution packs the public tuple of open-boundary site tensors into a fixed `(D, d, D)` shape per site inside the compiled kernel. The padding rows carry zero singular values and preserve both values and gradients.
 - A brickwork evolution is latency-bound: a moving-center sweep is a chain of `N tau` tiny SVDs, and a GPU runs it slower than a CPU. Truncate each layer at once in Vidal form (`vmap` over disjoint pairs with Schmidt-weighted SVDs) so the chain is `tau` long; on optimized circuits at χ=16 the approximate gauge after truncation changed ε by 3e-9 relative, while at χ=2 with strong truncation it changed ε by 4e-3.
 - Accumulate `log` of the kept norm per gate and renormalize the updated tensors; the product of raw norms underflows long before the cost does.
 - Riemannian L-BFGS on unitary gates: storing tangent vectors in the Lie algebra (`U^dagger dU`, skew-Hermitian) makes vector transport the identity, which keeps the two-loop recursion trivial and stable.

@@ -72,12 +72,14 @@ def tunable_mps(n_sites, corr_length):
     bulk = np.zeros((2, 2, 2), complex)  # (left, physical, right)
     bulk[:, 0, :] = [[0, 0], [1, 1]]
     bulk[:, 1, :] = [[1, g], [0, 0]]
-    tensors = np.broadcast_to(bulk, (n_sites, 2, 2, 2)).copy()
-    tensors[0] = 0
-    tensors[0, 0] = bulk.sum(0)  # open boundary vectors (1, 1) on both ends
-    tensors[-1] = 0
-    tensors[-1, :, :, 0] = bulk.sum(2)
-    return bm.compress_mps(jnp.asarray(tensors), 2)
+    bulk = jnp.asarray(bulk)
+    # Contract the open boundary vectors (1, 1) on both ends.
+    tensors = (
+        (bulk.sum(0, keepdims=True),)
+        + (bulk,) * (n_sites - 2)
+        + (bulk.sum(2, keepdims=True),)
+    )
+    return bm.compress_mps(tensors, 2)
 
 
 def prepare(
@@ -99,9 +101,12 @@ def prepare(
     a factor saturation; saturation=1 never stops early.
     """
     target = tunable_mps(n_sites, corr_length)
-    start = bm.product_mps(jnp.tile(jnp.array([1, 0], complex), (n_sites, 1)), bond_dim)
-    wide = bm.product_mps(start[:, 0, :, 0], 2 * bond_dim)
-    gates = bm.product_layer(bm.compress_mps(target, 1)[:, 0, :, 0])
+    zero = jnp.tile(jnp.array([1, 0], complex), (n_sites, 1))
+    start = bm.product_mps(zero, bond_dim)
+    wide = bm.product_mps(zero, 2 * bond_dim)
+    gates = bm.product_layer(
+        jnp.stack([t[0, :, 0] for t in bm.compress_mps(target, 1)])
+    )
     key = jax.random.PRNGKey(seed)
     history = []
     for depth in range(1, max_depth + 1):

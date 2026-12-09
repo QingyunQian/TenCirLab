@@ -2,7 +2,14 @@
 Import-direction, component, and local-path checks in scripts/check_meta.py.
 """
 
-from check_meta import home_path_lines, import_errors, is_component, tencirlab_imports
+from check_meta import (
+    counted_code_lines,
+    home_path_lines,
+    import_errors,
+    is_component,
+    tencirlab_imports,
+)
+from component_reuse import reuse_report
 
 
 def test_import_errors(tmp_path):
@@ -59,3 +66,39 @@ def test_is_component():
     assert is_component("tencirlab.vmc.samplers")
     assert not is_component("tencirlab._reproduction_io")
     assert not is_component("tencirlab.vmc._layout")
+
+
+def test_reuse_report(tmp_path):
+    package = tmp_path / "tencirlab"
+    package.mkdir()
+    modules = {}
+    for name, source in {
+        "shared": "def direct():\n    return 1\ndef via():\n    return 2\n"
+        "def exclusive():\n    return 3\ndef unused():\n    return 4\n",
+        "_internal": "from .shared import via\ndef invoke():\n    return via()\n",
+        "wrapper": "from ._internal import invoke as nested\n"
+        "def call():\n    return nested()\n",
+        "facade": "from .shared import direct as exported\n"
+        "from . import _internal as sub\n",
+    }.items():
+        path = package / f"{name}.py"
+        path.write_text(source)
+        modules[f"tencirlab.{name}"] = path
+    a, b = (tmp_path / name for name in ("paper_a", "paper_b"))
+    a.mkdir()
+    b.mkdir()
+    (a / "main.py").write_text(
+        "from tencirlab.facade import exported\nimport tencirlab.wrapper as w\n"
+        "from tencirlab.shared import exclusive, unused\n"
+        "exported()\nw.call()\nw.call()\nexclusive()\n"
+    )
+    (b / "main.py").write_text(
+        "import tencirlab.facade as f\nf.exported()\nf.sub.invoke()\n"
+    )
+    (b / "verify.py").write_text(
+        "from tencirlab.shared import exclusive\nexclusive()\n"
+    )
+    result = reuse_report([a, b], modules, counted_code_lines)
+    # The sole consumer owns the three-line wrapper module and two lines of shared.py.
+    shared = ["tencirlab.shared.direct"], ["tencirlab.shared.via"]
+    assert result == {a: (*shared, 5), b: (*shared, 0)}

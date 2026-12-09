@@ -5,7 +5,7 @@ year: 2026
 authors: ["Malte Pütz", "Samuel J. Garratt", "Hidetoshi Nishimori", "Simon Trebst", "Guo-Yi Zhu"]
 tags: [classical-simulation, many-body-physics, finite-temperature, quantum-error-correction]
 features: [fermionic-gaussian-state, circuit, jit, scan, vmap]
-components: [tencirlab.ising]
+components: [tencirlab.ising, tencirlab.scaling]
 status: reproduced
 budget_note: >-
   The three scan cuts, paired boundary observables, streaming field
