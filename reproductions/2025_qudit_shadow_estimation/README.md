@@ -49,11 +49,8 @@ $\mathbb{F}_d$ setup in NumPy) provides:
 1. **Magic gates, complete stabilizer MUBs, and local MPS shadows**:
    `qudit_magic_t`, `qudit_mub_unitaries` (reusing `tc.quditgates.h_matrix_func`
    for the Fourier gate), lookup-table estimators `local_shadow_lookup_1site` /
-   `local_shadow_lookup_2site`, and right-canonical sequential local-MUB MPS
-   sampling (`sample_local_mub_mps`; the paper-specific cumulative AKLT energy
-   reduction lives in `main.py`). Because every local unitary preserves
-   right-canonicality, per-shot random product bases need no right-environment
-   recomputation.
+   `local_shadow_lookup_2site`. The paper-specific cumulative AKLT energy
+   reduction lives in `main.py`.
 2. **Exact third-moment stochastic Lagrangian commutant (odd primes $d \ge 3$)**:
    `stochastic_lagrangian_basis` enumerates all $2(d + 1)$ subspaces of
    $\Sigma_{3,3}(d)$ in $O(d)$ integer $\mathbb{F}_d$ setup; `clifford_orbit_kappa_hat`
@@ -71,10 +68,12 @@ $\mathbb{F}_d$ setup in NumPy) provides:
    all $(d^2 + 1)(d + 1)$ projective lines in $\mathbb{F}_d^4$ for $k = 2$).
 
 AKLT MPS canonicalization at site 0 reuses
-`tc.MPSCircuit(..., center_position=None).get_tensors()`, exact ground energy and
-two-point correlations are checked with `tc.MPSCircuit`, and padded MPS tensors
-reuse `tencirlab.brickwork_mps.pad_mps`. Fixed computational-basis MPS sampling is
-cross-checked against `tencirlab.mps_sampling.sample_mps` in `tests/test_qudit_shadows.py`.
+`tc.MPSCircuit(..., center_position=None).get_tensors()`. The open-boundary site
+tensors and the MUB unitaries feed `tencirlab.mps_sampling.sample_mps_local_bases`.
+Every local unitary preserves right-canonicality, so each conditional draw only
+needs the left bond vector. Exact energies and correlations are checked with
+`tc.MPSCircuit`. The identity-basis distribution is cross-checked against
+`tencirlab.mps_sampling.sample_mps` in `tests/test_qudit_shadows.py`.
 
 ## Key Numerical Results (Default / Full Paper Scale)
 

@@ -32,7 +32,7 @@ def verify():
 
         # Connected <Z_i Z_{i+r}> in the middle of an N=60 chain decays as exp(-r/xi).
         mps = tunable_mps(60, xi)
-        mpsc = tc.MPSCircuit(60, tensors=[mps[0][:1], *mps[1:-1], mps[-1][..., :1]])
+        mpsc = tc.MPSCircuit(60, tensors=mps)
         pauli_z = tc.gates.Gate(np.diag([1.0, -1.0]))
         z = [float(mpsc.expectation((pauli_z, [i])).real) for i in (20, 26, 28)]
         zz = [
@@ -49,7 +49,9 @@ def verify():
     start = bm.product_mps(zero, 4)
     gates = jnp.concatenate(
         [
-            bm.product_layer(bm.compress_mps(target, 1)[:, 0, :, 0]),
+            bm.product_layer(
+                jnp.stack([t[0, :, 0] for t in bm.compress_mps(target, 1)])
+            ),
             jnp.broadcast_to(jnp.eye(4, dtype=complex), (2, N // 2, 4, 4)),
         ]
     )
