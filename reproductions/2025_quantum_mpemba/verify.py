@@ -10,22 +10,24 @@ from tencirlab._reproduction_io import add_output_argument, output_directory
 
 
 def check_sector(d):
-    """Apply the six-site gates directly, including the bond through the seam."""
-    state = d["initial"].reshape((2,) * 6)
+    """Apply the ring gates directly, including the bond through the seam."""
+    n = 2 * d["gates"].shape[1]
+    state = d["initial"].reshape((2,) * n)
     for layer, start in zip(d["gates"], (1, 0)):
         for j, gate in enumerate(layer):
             left = start + 2 * j
-            axes = (left, (left + 1) % 6)
+            axes = (left, (left + 1) % n)
             pair = np.moveaxis(state, axes, (0, 1))
             result = gate @ pair.reshape(4, -1)
             state = np.moveaxis(result.reshape(pair.shape), (0, 1), axes)
     state = state.ravel()
     for key in ("dense", "sector_state"):
         np.testing.assert_allclose(d[key], state, atol=1e-12, rtol=0)
-    charge = np.array([i.bit_count() for i in range(64)])
+    charge = np.array([i.bit_count() for i in range(state.size)])
     weights = np.bincount(charge, weights=abs(d["initial"]) ** 2)
     np.testing.assert_allclose(d["sector_weights"], weights, atol=1e-12)
-    middle = (state * (charge == 3)).reshape(8, 8) / np.sqrt(weights[3])
+    half = n // 2
+    middle = (state * (charge == half)).reshape(1 << half, -1) / np.sqrt(weights[half])
     singular = np.linalg.svd(middle, compute_uv=False)
     np.testing.assert_allclose(
         d["sector_entropy"], -np.log(np.sum(singular**4)), atol=1e-12
@@ -59,7 +61,7 @@ def check_observables(d):
         np.testing.assert_allclose(
             values[:, 0], np.sin(angles) ** 2 / (4 * q), atol=1e-12
         )
-    for name, cut in (("taf", 3), ("color_tf", 3), ("color_taf", 2)):
+    for name, n, cut in zip(("taf", "color_tf", "color_taf"), d["sites"], (3, 3, 2)):
         p, dephased = d[name + "_samples"].astype(float).transpose(2, 3, 1, 0)
         assert np.all((0 < dephased) & (dephased <= p + 2e-6) & (p <= 1 + 2e-5))
         means = np.stack(
@@ -67,7 +69,9 @@ def check_observables(d):
         )
         np.testing.assert_allclose(d[name][:, :, 1:], means, atol=1e-12)
         for curve in d[name]:
-            np.testing.assert_allclose(curve[:, 0], initial(tilts, cut), atol=1e-12)
+            np.testing.assert_allclose(
+                curve[:, 0], initial(tilts, min(cut, int(n) // 2)), atol=1e-12
+            )
         assert (d[name + "_error"][..., 1:] > 0).all()
     for name in d.files:
         assert np.isfinite(d[name]).all()

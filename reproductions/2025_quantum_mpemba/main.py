@@ -19,7 +19,11 @@ from figures import plot
 from tencirlab._reproduction_io import add_output_argument, output_directory
 from tencirlab.brickwork_mps import brickwork_string_overlaps
 from tencirlab.entanglement import sector_renyi_entropies
-from tencirlab.random_circuits import charge_haar_gates, brickwork_layer
+from tencirlab.random_circuits import (
+    charge_haar_gates,
+    charge_haar_twirl,
+    brickwork_layer,
+)
 from tencirlab.scaling import bootstrap_resample
 
 ANGLES = (0.6, 0.8, 1.2)
@@ -34,8 +38,10 @@ SCALES = {
         "bond": 12,
         "subsystem": 3,
         "operator_sites": 12,
-        "sites": (8, 6, 6),
-        "draws": (16, 8, 8),
+        "sites": (4, 4, 4),
+        "draws": (8, 8, 8),
+        "batch": (8, 8, 8),
+        "control_sites": 4,
     },
     "default": {
         "chains": CHAINS,
@@ -43,6 +49,8 @@ SCALES = {
         "subsystem": 16,
         "operator_sites": 80,
         "sites": (20, 12, 8),
+        "batch": (8, 1, 32),
+        "control_sites": 6,
         "draws": (2048, 562, 1024),
     },
     "paper": {
@@ -51,39 +59,16 @@ SCALES = {
         "subsystem": 16,
         "operator_sites": 80,
         "sites": (20, 12, 8),
+        "batch": (8, 1, 32),
+        "control_sites": 6,
         "draws": (10000, 1000, 10000),
     },
 }
 
 
-def twirl(q):
-    """Vectors for the two permutations in each pair of spin sectors, Eqs. (9–10)."""
-    eye = np.eye(6 if q == 1 else 8)
-    direct = q * eye[:4]
-    swap = direct.copy()
-    if q == 1:
-        swap[1:3] = eye[4:]
-    else:
-        # Equal spins have overlap q between permutations and norm squared q².
-        common = np.diag([1, 0, 0, 1])
-        swap = common @ eye[:4] + np.sqrt(q**2 * np.eye(4) - common) @ eye[4:]
-    spins = np.array([[0, 0], [0, 1], [1, 0], [1, 1]])
-    totals = spins[:, None] + spins[None, :]
-    rows = []
-    for vectors in (direct, swap):
-        for r in range(3):
-            for b in range(3):
-                if q == 1 and vectors is swap and r == b and r != 1:
-                    continue
-                mask = (totals == [r, b]).all(axis=-1)
-                rows.append((vectors.T @ mask @ vectors).ravel())
-    u = np.linalg.qr(np.array(rows).T)[0]
-    return u @ u.T, direct, swap
-
-
 def replica(n, q, theta, width, count, bond, *, alternating=False, operator=False):
     """Contract the exact two-copy Haar projector at fixed MPS bond dimension."""
-    gate, identity, swap = twirl(q)
+    gate, identity, swap = map(np.asarray, charge_haar_twirl(q))
     p = np.array([np.cos(theta / 2) ** 2, np.sin(theta / 2) ** 2])
     a = np.outer(p, p).ravel()
     # A product of charge weights commutes with the Haar projector. Balance the
@@ -299,8 +284,8 @@ def conserving_gate(circuit, i, j, gate):
 
 @jax.jit
 def sector_control(initial, pair):
-    """Reassemble all seven charge sectors coherently after one ring period."""
-    n = 6
+    """Reassemble all charge sectors coherently after one ring period."""
+    n = 2 * pair.shape[1]
     charge = np.array([i.bit_count() for i in range(1 << n)])
     sectors = []
     for k in range(n + 1):
@@ -316,14 +301,14 @@ def sector_control(initial, pair):
     basis = jnp.asarray(np.flatnonzero(charge == n // 2))
     conditional = vectors[n // 2, basis] / jnp.sqrt(weights[n // 2])
     entropy = sector_renyi_entropies(
-        conditional[:, None], basis, n, [(0, 1, 2)], batch_size=None
+        conditional[:, None], basis, n, [tuple(range(n // 2))], batch_size=None
     )
     return jnp.sum(vectors, axis=0), weights, entropy[0, 0]
 
 
-def calibration():
-    pair = charge_haar_gates(jax.random.key(14514), (2, 3), jnp.complex128)
-    initial = jnp.array(tilted(6, 1, 0.8, True), dtype=jnp.complex128)
+def calibration(n):
+    pair = charge_haar_gates(jax.random.key(14514), (2, n // 2), jnp.complex128)
+    initial = jnp.array(tilted(n, 1, 0.8, True), dtype=jnp.complex128)
     state, weights, entropy = sector_control(initial, pair)
     return {
         "sector_state": state,
@@ -352,30 +337,26 @@ def summarize(samples, key):
     return asymmetry(moments.mean(-1)), draws.std(0, ddof=1)
 
 
+def panels(cfg):
+    # The test circuits share a half-chain cut so both color panels reuse one JIT.
+    specs = (("taf", 1, 3, True), ("color_tf", 2, 3, False), ("color_taf", 2, 2, True))
+    for (name, q, cut, af), n in zip(specs, cfg["sites"]):
+        yield name, n, q, min(cut, n // 2), af
+
+
 def physical_samples(cfg):
     data = {}
     with tc.runtime_dtype("complex64"):
-        for key, (n, count), q, cut, af, batch in zip(
-            ("taf", "color_tf", "color_taf"),
-            zip(cfg["sites"], cfg["draws"]),
-            (1, 2, 2),
-            (3, 3, 2),
-            (True, False, True),
-            (8, 1, 32),
+        for (name, n, q, cut, af), batch, count in zip(
+            panels(cfg), cfg["batch"], cfg["draws"]
         ):
-            args = sample_problem(n, q, cut, af, 11, min(batch, count), count)
-            data[key + "_samples"] = np.asarray(sample(*args))
+            args = sample_problem(n, q, cut, af, 11, batch, count)
+            data[name + "_samples"] = np.asarray(sample(*args))
     return data
 
 
 def finish(data, cfg, out):
-    for name, n, q, cut, af in zip(
-        ("taf", "color_tf", "color_taf"),
-        cfg["sites"],
-        (1, 2, 2),
-        (3, 3, 2),
-        (True, False, True),
-    ):
+    for name, n, q, cut, af in panels(cfg):
         avg, err = summarize(
             jnp.asarray(data[name + "_samples"]), jax.random.key(900 + n)
         )
@@ -406,7 +387,7 @@ def main():
     # The long chains use many small SVDs. Reserve the accelerator for state vectors.
     cpu = jax.devices("cpu")[0]
     with jax.default_device(cpu):
-        data = calibration()
+        data = calibration(cfg["control_sites"])
         data.update(spin_dynamics(cfg))
         data.update(operator_dynamics(cfg))
         data.update(supplemental(cfg))

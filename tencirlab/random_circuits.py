@@ -17,7 +17,7 @@ def charge_haar_gates(
     key: jax.Array, shape: tuple[int, ...], dtype: jnp.dtype, *, colors: int = 1
 ) -> jax.Array:
     """
-    Draw Haar blocks preserving two spins' total charge, with spectator colors.
+    Draw Haar blocks preserving two spins' total charge, with unconstrained colors.
 
     Each local index is spin * colors + color. The three blocks have sizes
     colors**2, 2 * colors**2 and colors**2. See Turkeshi et al., Eq. (9),
@@ -45,6 +45,35 @@ def charge_haar_gates(
     )
     gates = jnp.zeros((*shape, 4, 4), dtype=dtype).at[..., 1:3, 1:3].set(block)
     return gates.at[..., 0, 0].set(phases[..., 0]).at[..., 3, 3].set(phases[..., 1])
+
+
+@partial(jax.jit, static_argnames=("colors",))
+def charge_haar_twirl(colors: int = 1) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """
+    Two-copy Haar projector for charge_haar_gates and its local pairing vectors.
+
+    Return the two-site projector, identity pairings and swap pairings.
+    Each pairing array has rows indexed by the two replica spins 00, 01, 10,
+    11, in an orthonormal local space of dimension 6 for one color and 8
+    otherwise. Each vector has norm colors. Equal-spin rows have overlap
+    colors between pairings. See arXiv:2405.14514, Eqs. (9–10).
+    """
+    eye = jnp.eye(6 if colors == 1 else 8)
+    direct = colors * eye[:4]
+    if colors == 1:
+        swap = direct.at[1:3].set(eye[4:])
+    else:
+        common = jnp.diag(jnp.array([1, 0, 0, 1]))
+        swap = common @ eye[:4] + jnp.sqrt(colors**2 * jnp.eye(4) - common) @ eye[4:]
+
+    # Base three encodes both two-site charges without carries.
+    labels = jnp.array([0, 1, 3, 4])
+    masks = (labels[:, None] + labels[None, :]) == jnp.arange(9)[:, None, None]
+    # With one color the fully polarized sectors have only one pairing.
+    exchanged = masks[1:-1] if colors == 1 else masks
+    rows = jnp.concatenate([direct.T @ masks @ direct, swap.T @ exchanged @ swap])
+    basis, _ = jnp.linalg.qr(rows.reshape(len(rows), -1).T)
+    return basis @ basis.T, direct, swap
 
 
 @partial(jax.jit, static_argnames=("parity", "batched"))

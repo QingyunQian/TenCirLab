@@ -9,9 +9,9 @@ components: [tencirlab.brickwork_mps, tencirlab.entanglement, tencirlab.random_c
 contributors: ["QingyunQian"]
 status: reproduced
 scales:
-  test: {device: cpu, runtime: "113 s on four shared CPU cores", memory: "670 MiB peak RSS"}
-  default: {device: gpu, runtime: "about 24 min for parallel CPU stages and 18 min 17 s on one GPU", memory: "1.53 GiB peak JAX allocation on GPU, 666 MiB peak RSS per CPU worker"}
-  paper: {device: gpu, runtime: "Estimated 44 min of GPU sampling plus compilation and the same CPU stages", memory: "About 1.53 GiB in JAX on GPU at fixed batch size"}
+  test: {device: cpu, runtime: "65 s cold on four shared CPU cores", memory: "617 MiB peak RSS"}
+  default: {device: gpu, runtime: "Estimated 2 h 5 min sequentially, including 18 min 17 s on one GPU", memory: "1.53 GiB peak JAX allocation on GPU, 666 MiB peak RSS per CPU worker"}
+  paper: {device: gpu, runtime: "Estimated 2 h 32 min sequentially, including 44 min of GPU sampling", memory: "About 1.53 GiB in JAX on GPU at fixed batch size"}
 card_title: "Quantum Mpemba effect in charge-conserving circuits"
 summary: "A more strongly tilted ferromagnet can restore symmetry sooner. Its crossing time grows quadratically with subsystem size."
 setup: >-
@@ -30,7 +30,10 @@ description: >-
   is 0.00540 in 1(a) and 0.00257 and 0.00287 for the two averages in 1(b).
   Across 128 crossing times in 1(c) the largest discrepancy is 8 periods.
   Natural-log RMS errors are 0.00991 in 1(d) and 0.0101 in the visible
-  range of 3. The S2 comparisons use digitized curves. S3 has an RMS difference of 0.00227.
+  range of 3. The curves use the archive ladder-operator normalization.
+  Figure 3 starts with the projected two-copy value, reduced by a factor
+  of two from the bare spin value. The S2 comparisons use digitized curves.
+  S3 has an RMS difference of 0.00227.
   Fixed bond dimensions replace adaptive truncation. The sampled panels
   use 2,048, 562 and 1,024 circuits. The two larger tilts in S2(c)
   exchange order only at the final point by 1.9 paired standard errors.
@@ -47,7 +50,10 @@ paper_scale: >-
   At fixed batch sizes, 10,000, 1,000 and 10,000 circuits take about 44 min
   on one GPU plus compilation. The middle count follows the S2(a) caption.
   The other two use the general sampling threshold in the supplement.
-  The estimate keeps the stated fixed MPS cutoffs.
+  The measured times of the retained CPU traces sum to 6,332 s under
+  contention. Using this conservative serial estimate plus calibration,
+  reduction and plotting gives about 2 h 5 min for the sequential default
+  command and 2 h 32 min for the paper command at the same MPS cutoffs.
 references:
   - path: reference/published.npz
     source: >-

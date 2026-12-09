@@ -5,7 +5,12 @@ import jax.numpy as jnp
 import numpy as np
 import tensorcircuit as tc
 
-from tencirlab.random_circuits import brickwork_layer, charge_haar_gates, haar_gates
+from tencirlab.random_circuits import (
+    brickwork_layer,
+    charge_haar_gates,
+    charge_haar_twirl,
+    haar_gates,
+)
 
 
 def test_charge_conserving_brickwork():
@@ -51,3 +56,18 @@ def test_charge_haar_gates_with_color():
         np.testing.assert_array_equal(
             np.abs(gate) > 0, charges[:, None] == charges[None, :]
         )
+
+
+def test_two_copy_haar_purity():
+    """A Haar state at charge one has two orthogonal q-by-q Schmidt blocks."""
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        for q in (1, 2):
+            gate, direct, swap = map(np.asarray, charge_haar_twirl(q))
+            up, down = (direct + swap)[[0, 3]] / (q * (q + 1))
+            state = gate @ np.kron(up, down)
+            trace = direct.sum(0)
+            np.testing.assert_allclose(np.kron(trace, trace) @ state, 1, atol=1e-12)
+            # The fourth moment of a complex unit vector in D=2q² dimensions
+            # gives 4q³ / (D(D+1)) after tracing out one site.
+            purity = np.kron(swap.sum(0), trace) @ state
+            np.testing.assert_allclose(purity, 2 * q / (2 * q**2 + 1), atol=1e-12)

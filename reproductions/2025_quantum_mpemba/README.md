@@ -71,6 +71,9 @@ as well as standard errors from 256 paired bootstrap resamples via
 point the difference between tilts 1.2 and 0.8 is
 $-1.54\times10^{-5}$ with paired standard error $8.24\times10^{-6}$.
 This single reversal is too small to establish a systematic crossing.
+As an independent check of the boundary and gate conventions, the six
+one-period annealed averages in S2(a,c) agree with separate two-copy
+calculations on the same open chains within 2.2 bootstrap standard errors.
 
 `charge_haar_gates` draws Haar blocks of dimensions $q^2,2q^2,q^2$ for
 the charge of two spins, with local basis index $q\,s+c$ for spin $s$
@@ -79,7 +82,7 @@ For $q=1$, `brickwork_layer` evolves all sectors together. A separate
 six-site check decomposes each gate into two diagonal gates and an iSWAP,
 runs all seven `tc.U1Circuit` sectors and adds their amplitudes coherently.
 The largest error against direct tensor multiplication is $2.3\times10^{-16}$
-or less. A single total-charge sector alone would remove the coherence
+or less. A single total-charge sector would remove the coherence
 we want to measure. In the charge-three sector, `sector_renyi_entropies`
 gives 1.356314 for the conditional half-chain entropy, checked against a
 Schmidt decomposition. This conditional entropy is a control observable.
@@ -100,12 +103,19 @@ The MPS uses float64 and fixed bond dimensions. The paper uses an adaptive
 $10^{-15}$ SVD cutoff. The TF runs use $\chi=16$. An independent $N=96$,
 $N_A=16$ check increasing $\chi$ from 16 to 22 moved the two crossings from
 151 and 95 to 149 and 93. The largest RMS change over the first 255 samples
-was 0.00532 across the three tilts. For S3, increasing $\chi$ from 16 to
+was 0.00531 across the three tilts. For S3, increasing $\chi$ from 16 to
 32 reduced RMS against the figure from 0.00710 to 0.00227. We retain 32.
 
-The central spin-raising signal uses the archive normalization
-$\sin^2(\theta)/(4q)$ at the initial point. Figure 1(d) uses $\chi=20$.
-The dashed curves fit $(\theta^2/4)\exp(-r\sqrt{t})$ to the last 11
+For the central spin-raising signal we follow the plotted data. The
+orthonormal operator basis in the text uses $S^+=(X+iY)/\sqrt{2}$,
+giving $\sin^2(\theta)/2$ initially and a $\theta^2/2$ prefactor in Eq. (5).
+The Figure 1(d) archive uses $(X+iY)/2$, halving the squared signal.
+For Figure 3 the two-copy probe in the color-pairing subspace has
+initial value $\sin^2(\theta)/(4q)$, as in the archive. The extra $1/q$
+at the initial point comes from projecting the probe onto that subspace.
+The unprojected spin-only initial expectation is independent of color.
+
+Figure 1(d) uses $\chi=20$. The dashed curves fit $(\theta^2/4)\exp(-r\sqrt{t})$ to the last 11
 samples in the original signal, giving $r=0.0613,0.2408,0.5319,0.9351$
 in increasing tilt order. With two colors, Figure 3 uses $\chi=24$
 through $\theta=0.2$, 36 for $0.4,0.6$ and 48 for $0.8$. At the largest
@@ -136,6 +146,14 @@ increases the sampled counts to 10,000, 1,000 and 10,000 while keeping
 the same bond dimensions. S2(a) explicitly gives 1,000, while the
 supplement's general methods section gives at least 10,000. The measured
 throughput implies about 44 min of GPU sampling for those counts.
+
+For the sequential command, summing the measured durations of the
+retained MPS traces gives 6,332 s (about 106 min). These include time
+spent sharing cores. Allowing another 1–2 min for calibration, reduction
+and plots gives estimates of about 2 h 5 min for the default command and
+2 h 32 min for the paper command, including sampling. These estimates
+use the same fixed bond dimensions. The test scale uses four-site physical
+circuits and a four-site sector check to reduce compilation time.
 
 ## Reference data
 
