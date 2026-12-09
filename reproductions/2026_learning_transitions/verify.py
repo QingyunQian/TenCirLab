@@ -9,7 +9,7 @@ import numpy as np
 import tensorcircuit as tc
 
 from tencirlab.ising import ising_boundary_correlation, stripe_edges
-from tencirlab.reproduction_io import add_output_argument, output_directory
+from tencirlab._reproduction_io import add_output_argument, output_directory
 
 REFERENCE = Path(__file__).resolve().parent / "reference" / "author_observables.npz"
 

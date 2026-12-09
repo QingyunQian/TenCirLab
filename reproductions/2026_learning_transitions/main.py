@@ -26,7 +26,7 @@ from tencirlab.ising import (
     sample_ising_spins,
     stripe_edges,
 )
-from tencirlab.reproduction_io import add_output_argument, output_directory
+from tencirlab._reproduction_io import add_output_argument, output_directory
 
 BETA_C = np.log1p(np.sqrt(2.0)) / 2
 # Parameters reproducing the published 75-point beta_c scan clipped to (0, 1).
