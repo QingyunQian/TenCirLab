@@ -69,7 +69,7 @@ def _references(tree, scope, definitions, exports):
 def _component_graph(modules, code_lines):
     scopes, definitions, exports, line_sets = {}, {}, {}, {}
     for module, path in modules.items():
-        if module == "tencirlab.reproduction_io":
+        if module == "tencirlab._reproduction_io":
             continue
         tree = ast.parse(path.read_text())
         package = module if path.name == "__init__.py" else module.rpartition(".")[0]

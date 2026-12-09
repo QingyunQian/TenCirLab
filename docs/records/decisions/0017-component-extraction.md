@@ -1,4 +1,4 @@
-# 0015. Attribute single-paper component code when reviewing extraction
+# 0017. Attribute single-paper component code when reviewing extraction
 
 Date: 2026-12-09. Status: accepted in this change.
 

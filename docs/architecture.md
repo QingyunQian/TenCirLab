@@ -83,7 +83,7 @@ reproduction that stays short only because its code was renamed into the package
 - Extract an operation when two reproductions need it. A small, general primitive with a clear
   independent test can qualify on its first use. Keep a solver specific to one paper in its
   reproduction and explain its size in `budget_note` when necessary. Reviewers apply this rule
-  to the proposed interface. [Decision 0015](records/decisions/0015-component-extraction.md)
+  to the proposed interface. [Decision 0017](records/decisions/0017-component-extraction.md)
 - Before adding anything, look for the concept already there: extend or merge an existing component
   rather than placing a near-duplicate beside it.
 - Shape the interface after the concept, not after the paper in hand, and keep it consistent with
