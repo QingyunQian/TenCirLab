@@ -11,8 +11,8 @@ components:
   - tencirlab.spectral
 status: "reproduced"
 scales:
-  test: {device: cpu, runtime: "30.5 s", memory: "504 MiB peak RSS"}
-  default: {device: cpu, runtime: "6 min 23 s", memory: "995 MiB peak RSS"}
+  test: {device: cpu, runtime: "36.1 s (4 CPU cores, 1 BLAS thread)", memory: "519 MiB peak RSS"}
+  default: {device: cpu, runtime: "7 min 8 s (4 CPU cores, 1 BLAS thread)", memory: "974 MiB peak RSS"}
 card_title: "Figure 2 · Inverse-free shift-invert checks"
 summary: "Circuit checks recover the predicted descent and step-size dependence. The exact folded flow needs far more Euler steps."
 setup: >-
@@ -36,9 +36,9 @@ paper_scale: >-
   The variational panels compile each layer as paired rotations in the magnetization sector and use
   batched JAX forward differentiation. The largest batch holds six state tangents with 252 rows and 40 columns.
   The sector solves use a dense real symmetric eigendecomposition, with cubic time and quadratic storage in the sector dimension.
-  Warm times at dimensions 70, 252, 924 and 3432 were 0.0006, 0.0086, 0.277 and 24.5 s per draw.
+  Warm times at dimensions 70, 252, 924 and 3432 were 0.0015, 0.0114, 0.3132 and 27.45 s per draw.
   One array of the largest sector's matrix or eigenvector shape takes 89.9 MiB.
-  The full run took 6 min 23 s and 995 MiB peak process RSS including compilation
+  The full run took 7 min 8 s and 974 MiB peak process RSS including compilation
   on four CPU cores with a single BLAS thread.
   The paper reports neither hardware nor elapsed time for Figure 2.
 outputs:
