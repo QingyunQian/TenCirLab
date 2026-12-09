@@ -50,18 +50,20 @@ def exchange_words(size):
 
 
 def heisenberg_sector(size):
-    basis = tc.quantum.u1_inds(size, size // 2)
-    words = exchange_words(size)
-    exchange = tc.quantum.PauliStringSum2COO(
-        words, [0.25] * len(words), numpy=True
-    ).real.tocsr()[basis][:, basis]
+    sector = tcp.U1Sector(size, size // 2)
+    basis = sector.basis_words_packed()[:, 0]
+    operator = tcp.PauliOperator.from_terms(
+        size, [(word, 0.25) for word in exchange_words(size)]
+    )
+    exchange = operator.restrict_charge(sector, storage="eager").csr().to_scipy().real
     diagonal = jnp.asarray(exchange.diagonal())
     coords = exchange.tocoo()
     off = coords.row != coords.col
     rows, cols = jnp.asarray(coords.row[off]), jnp.asarray(coords.col[off])
     couplings = jnp.asarray(coords.data[off])
     hopping = BCOO((couplings, jnp.column_stack((rows, cols))), shape=exchange.shape)
-    spins = 0.5 - ((jnp.asarray(basis)[:, None] >> jnp.arange(size - 1, -1, -1)) & 1)
+    shifts = jnp.arange(size, dtype=basis.dtype)[::-1]
+    spins = 0.5 - ((jnp.asarray(basis)[:, None] >> shifts) & 1)
     return basis, spins, diagonal, hopping, rows, cols
 
 
