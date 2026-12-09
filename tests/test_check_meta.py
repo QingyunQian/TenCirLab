@@ -75,10 +75,11 @@ def test_reuse_report(tmp_path):
     for name, source in {
         "shared": "def direct():\n    return 1\ndef via():\n    return 2\n"
         "def exclusive():\n    return 3\ndef unused():\n    return 4\n",
-        "wrapper": "from .shared import via as nested\n"
+        "_internal": "from .shared import via\ndef invoke():\n    return via()\n",
+        "wrapper": "from ._internal import invoke as nested\n"
         "def call():\n    return nested()\n",
         "facade": "from .shared import direct as exported\n"
-        "from . import shared as sub\n",
+        "from . import _internal as sub\n",
     }.items():
         path = package / f"{name}.py"
         path.write_text(source)
@@ -92,7 +93,7 @@ def test_reuse_report(tmp_path):
         "exported()\nw.call()\nw.call()\nexclusive()\n"
     )
     (b / "main.py").write_text(
-        "import tencirlab.facade as f\nf.sub.direct()\nf.sub.via()\n"
+        "import tencirlab.facade as f\nf.exported()\nf.sub.invoke()\n"
     )
     (b / "verify.py").write_text(
         "from tencirlab.shared import exclusive\nexclusive()\n"

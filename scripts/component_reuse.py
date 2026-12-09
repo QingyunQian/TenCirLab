@@ -129,7 +129,7 @@ def reuse_report(folders, modules, code_lines):
             for name, papers in owners.items()
             if folder in papers
             and len(papers) > 1
-            and not name.rpartition(".")[2].startswith("_")
+            and not any(part.startswith("_") for part in name.split("."))
         }
         exclusive = sum(
             len(line_sets[m])

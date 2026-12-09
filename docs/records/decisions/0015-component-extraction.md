@@ -1,6 +1,6 @@
 # 0015. Attribute single-paper component code when reviewing extraction
 
-Date: 2026-12-09. Status: proposed.
+Date: 2026-12-09. Status: accepted in this change.
 
 Counting only the reproduction's lines can make moving a solver into the package look like a
 reduction in paper-specific code. Issue #94 proposed either allowing additional paper-local
