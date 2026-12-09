@@ -16,6 +16,7 @@ dependencies = [
     "jax",
     "numpy",
     "scipy",
+    "highspy>=1.13.1",
     "matplotlib",
     "stim>=1.15",
 ]
