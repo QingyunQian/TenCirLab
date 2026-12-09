@@ -34,13 +34,26 @@ per-marker sampling errors.
 
 | $L$ | Figure 2(a), $k=4$ | Path estimate ± one standard error | Direct sampling check |
 | --- | --- | --- | --- |
-| 3 | $2.24\times10^{-5}$ | $(1.276\pm0.021)\times10^{-5}$ | $1.20\times10^{-5}$ |
-| 4 | $5.31\times10^{-6}$ | $(2.323\pm0.043)\times10^{-6}$ | $2.46\times10^{-6}$ |
+| 3 | $2.24\times10^{-5}$ | $(1.276\pm0.021)\times10^{-5}$ | $1.258\times10^{-5}$ |
+| 4 | $5.31\times10^{-6}$ | $(2.323\pm0.043)\times10^{-6}$ | $2.208\times10^{-6}$ |
 
-The last column is an offline check with 24 million independent paths.
-It sampled each rotation's binary branch and counted final I/Z strings
-without resampling or averaging the last spin axes. A second check propagates
-the surviving second moments deterministically. Orthogonality of paths gives the following identity by Eq. (B21) in arXiv v2.
+The two absolute differences amount to 1.61% and 3.79% of the corresponding
+zero-estimator variances in the paper. Relative to the much smaller $k=4$
+errors themselves, the estimates are 43% and 56% lower.
+
+The last column comes from an independent check with 24 million paths.
+For each bond we sampled the binary branches of the 15 elementary rotations
+in the same ZXZ convention as the main run, without resampling or averaging
+the last spin axes. Only 302 and 53 paths crossed the cutoff and ended on
+I/Z strings. The exact binomial 95% intervals for this check alone are
+$[1.120,1.409]\times10^{-5}$ and $[1.654,2.889]\times10^{-6}$.
+Moving the cutoff to the end of each SU(4) block on the same paths lowers
+the estimates further to $6.79\times10^{-6}$ and $1.17\times10^{-6}$.
+Weighting discarded paths by $3^{-w}$ as in the inset gives
+$1.262\times10^{-5}$ and $2.368\times10^{-6}$.
+
+A second check propagates the surviving second moments deterministically.
+Orthogonality of paths gives the following identity by Eq. (B21) in arXiv v2.
 
 $$
 \mathrm{MSE}_3-\mathrm{MSE}_4
@@ -64,9 +77,12 @@ and [KAK gate convention](https://github.com/SparqleSim/PauliPropagation.jl/blob
 of the authors' library. The paper calls the gates random SU(4). We take
 the 15 elementary angles independently uniform over one period, consistent
 with the [full-period error estimator](https://github.com/SparqleSim/PauliPropagation.jl/blob/26d7f2d33c0ee986c876727901f7e196b08c55e8/src/numericalcertificates.jl#L4-L24).
-This parameter measure differs from Haar measure on SU(4). Each block has
-local ZXZ rotations on both sites, XX, YY and ZZ couplings, and another
-local pair of ZXZ rotations. Propagation reverses this order.
+This parameter measure differs from Haar measure on SU(4). In a separate
+two-million-path check, Haar gates give a mean weight of 28.81 after one
+repetition, compared with 21.31 for the default KAK run and about 21.30 in
+Figure 2(c). Each block has local ZXZ rotations on both sites, XX, YY and
+ZZ couplings, and another local pair of ZXZ rotations. Propagation reverses
+this order.
 
 Both computations start with `tc.pauliprop.PauliPropagationEngine.apply_gate`.
 Acting on the two-site Pauli basis gives a signed permutation $Q$ for each

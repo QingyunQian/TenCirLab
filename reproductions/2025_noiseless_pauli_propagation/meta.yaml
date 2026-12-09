@@ -25,6 +25,9 @@ description: >-
   Two of the 20 visible MSE markers remain discrepant. At k=4 and L=3,4
   we obtain 1.276e-5 and 2.323e-6 against 2.24e-5 and 5.31e-6. Deterministic
   second moments support the sampled reduction in MSE from k=3 to 4.
+  An independent ZXZ check with 24 million paths gave 1.258e-5 and
+  2.208e-6. Delaying truncation until the end of each SU(4) block
+  lowers both estimates further.
   The discrepancy remains unresolved. Figure 2(b) reports new warmed CPU
   timings, including 0.467 s at k=L=3. The paper reports about 10 s on
   one laptop thread. The shortest k=1 timings here exceed the paper's.
