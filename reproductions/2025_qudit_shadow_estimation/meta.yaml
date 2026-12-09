@@ -7,6 +7,7 @@ tags: ["qudit", "classical-simulation", "entanglement", "matrix-product-state"]
 features: ["mps-circuit", "expectation"]
 components:
   - tencirlab.mps_sampling
+  - tencirlab.qudit_clifford
   - tencirlab.qudit_shadows
 status: "partial"
 scales:

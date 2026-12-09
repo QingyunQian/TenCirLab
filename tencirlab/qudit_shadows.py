@@ -12,7 +12,6 @@ points); exact integer ``F_d`` basis and Gram-exponent setup runs in NumPy.
 """
 
 from functools import partial
-import itertools
 from typing import Any
 
 import jax
@@ -20,35 +19,16 @@ import jax.numpy as jnp
 import numpy as np
 import tensorcircuit as tc
 
+from tencirlab.qudit_clifford import (
+    qudit_magic_t,
+    qudit_mub_unitaries,
+    rref_mod,
+    stochastic_lagrangian_basis,
+)
+
 
 def _fourier(d: int) -> jax.Array:
     return tc.quditgates.h_matrix_func(d)
-
-
-def qudit_magic_t(d: int, coeff: int = 1) -> jax.Array:
-    """Return the diagonal third-hierarchy magic gate ``T = sum_b w^{c b^3} |b><b|``."""
-    if d == 2:
-        return jnp.diag(jnp.array([1.0, np.exp(0.25j * np.pi)], dtype=jnp.complex128))
-    mod = 9 if d == 3 else d
-    exp = (coeff * (np.arange(d, dtype=np.int64) ** 3)) % mod
-    return jnp.diag(jnp.exp(2j * jnp.pi * jnp.asarray(exp, dtype=jnp.float64) / mod))
-
-
-def qudit_mub_unitaries(d: int) -> jax.Array:
-    """Return ``(d + 1, d, d)`` Clifford unitaries mapping onto a complete MUB set."""
-    eye = jnp.eye(d, dtype=jnp.complex128)
-    fourier = _fourier(d)
-    if d == 2:
-        sd = jnp.diag(jnp.array([1.0, -1j], dtype=jnp.complex128))
-        return jnp.stack([eye, fourier, fourier @ sd], axis=0)
-    inv2 = pow(2, -1, d)
-    x = np.arange(d, dtype=np.int64)
-    rots = [eye]
-    for j in range(d):
-        exp = (-inv2 * j * x * x) % d
-        diag = jnp.exp(2j * jnp.pi * jnp.asarray(exp, dtype=jnp.float64) / d)
-        rots.append(fourier * diag[None, :])
-    return jnp.stack(rots, axis=0)
 
 
 def local_shadow_lookup_1site(
@@ -74,28 +54,9 @@ def local_shadow_lookup_2site(
     )
 
 
-def _rref_mod(mat: np.ndarray, d: int) -> np.ndarray:
-    """Reduced row echelon form over prime field ``F_d``, dropping zero rows."""
-    m = np.array(mat, dtype=np.int64) % d
-    rows, cols = m.shape
-    r = 0
-    for c in range(cols):
-        piv = next((i for i in range(r, rows) if m[i, c] != 0), None)
-        if piv is None:
-            continue
-        if piv != r:
-            m[[r, piv]] = m[[piv, r]]
-        m[r] = (m[r] * pow(int(m[r, c]), -1, d)) % d
-        for i in range(rows):
-            if i != r and m[i, c] != 0:
-                m[i] = (m[i] - m[i, c] * m[r]) % d
-        r += 1
-    return m[:r]
-
-
 def _nullspace_rows_mod(mat: np.ndarray, d: int) -> np.ndarray:
     """Return RREF basis of left-nullspace ``{c : c @ mat = 0 mod d}``."""
-    rref = _rref_mod(mat.T, d)
+    rref = rref_mod(mat.T, d)
     rows, cols = rref.shape
     piv_cols = [int(np.flatnonzero(rref[i])[0]) for i in range(rows)]
     piv_set = set(piv_cols)
@@ -108,42 +69,7 @@ def _nullspace_rows_mod(mat: np.ndarray, d: int) -> np.ndarray:
         basis.append(vec)
     if not basis:
         return np.zeros((0, cols), dtype=np.int64)
-    return _rref_mod(np.asarray(basis, dtype=np.int64), d)
-
-
-def stochastic_lagrangian_basis(d: int) -> np.ndarray:
-    """Enumerate ``2(d + 1)`` subspaces ``Sigma_{3,3}(d)`` for odd prime ``d >= 3``."""
-    out: list[np.ndarray] = []
-    eye3 = np.eye(3, dtype=np.int64)
-    if d == 3:
-        for perm in itertools.permutations(range(3)):
-            out.append(np.hstack([eye3[list(perm)], eye3]))
-        out.append(
-            np.array([[1, 1, 1, 0, 0, 0], [0, 0, 0, 1, 1, 1], [0, 1, 2, 0, 1, 2]])
-        )
-        out.append(
-            np.array([[1, 1, 1, 0, 0, 0], [0, 0, 0, 1, 1, 1], [0, 1, 2, 0, 2, 1]])
-        )
-        return np.stack([_rref_mod(b, d) for b in out], axis=0)
-
-    u_mat = np.array([[1, 1, 1], [1, -1, 1], [1, 0, -2]], dtype=np.int64) % d
-    u_inv = (np.diag([pow(3, -1, d), pow(2, -1, d), pow(6, -1, d)]) @ u_mat.T) % d
-    for a in range(d):
-        for b in range(d):
-            if (a * a + 3 * b * b) % d == 1:
-                for s in (1, -1):
-                    blk = np.array([[1, 0, 0], [0, a, -3 * s * b], [0, b, s * a]]) % d
-                    out.append(np.hstack([(u_mat @ blk @ u_inv) % d, eye3]))
-    if d % 3 == 1:
-        rt = next(x for x in range(2, d) if (x * x + x + 1) % d == 0)
-        defs = [np.array([1, rt, (rt * rt) % d]), np.array([1, (rt * rt) % d, rt])]
-        z3 = np.zeros(3, dtype=np.int64)
-        for di in defs:
-            for dj in defs:
-                out.append(
-                    np.vstack([np.ones(6, dtype=int), np.r_[di, z3], np.r_[z3, dj]])
-                )
-    return np.stack([_rref_mod(b, d) for b in out], axis=0)
+    return rref_mod(np.asarray(basis, dtype=np.int64), d)
 
 
 def _magic_state_lagrangian_traces(
@@ -153,9 +79,7 @@ def _magic_state_lagrangian_traces(
     grid = np.arange(d, dtype=np.int64)
     c3 = np.stack(np.meshgrid(grid, grid, grid, indexing="ij"), axis=-1).reshape(-1, 3)
     vecs = jnp.asarray(np.einsum("rc,mck->mrk", c3, basis) % d, dtype=jnp.int32)
-    mod = 9 if d == 3 else d
-    exp = jnp.asarray((magic_coeff * (grid**3)) % mod, dtype=jnp.float64)
-    psi_t = jnp.exp(-2j * jnp.pi * exp / mod) / jnp.sqrt(float(d))
+    psi_t = jnp.diag(qudit_magic_t(d, magic_coeff)).conj() / jnp.sqrt(float(d))
     ax = psi_t[vecs[:, :, 0]] * psi_t[vecs[:, :, 1]] * psi_t[vecs[:, :, 2]]
     ay = psi_t[vecs[:, :, 3]] * psi_t[vecs[:, :, 4]] * psi_t[vecs[:, :, 5]]
     return jnp.sum(jnp.conj(ax) * ay, axis=1).real
@@ -176,7 +100,7 @@ def clifford_orbit_kappa_hat(
     g_exp = np.zeros((m, m), dtype=np.int64)
     for i in range(m):
         for j in range(i, m):
-            rk = _rref_mod(np.vstack([basis[i], basis[j]]), d).shape[0]
+            rk = rref_mod(np.vstack([basis[i], basis[j]]), d).shape[0]
             g_exp[i, j] = g_exp[j, i] = 6 - rk
 
     tr_t = _magic_state_lagrangian_traces(basis, d, magic_coeff=magic_coeff)
@@ -315,11 +239,11 @@ def prepare_shadow_norm_plan(d: int, n: int) -> dict[str, Any]:
             continue
 
         e_t, e_v, e_u = k1[0], k2[0], k3[0]
-        if _rref_mod(np.vstack([e_u, e_v, e_t]), d).shape[0] == 3:
+        if rref_mod(np.vstack([e_u, e_v, e_t]), d).shape[0] == 3:
             if idx in seen_gemm:
                 continue
             # For Hermitian O, B <-> C swap [0,2,1,3,5,4] leaves R_T(O) identical
-            j_idx = key_to_idx[_rref_mod(bmat[:, [0, 2, 1, 3, 5, 4]], d).tobytes()]
+            j_idx = key_to_idx[rref_mod(bmat[:, [0, 2, 1, 3, 5, 4]], d).tobytes()]
             seen_gemm.update((idx, j_idx))
             gemm_pairs.append((idx, j_idx))
             vu, vv_b, vt = (e_u @ bmat) % d, (e_v @ bmat) % d, (e_t @ bmat) % d
@@ -333,7 +257,7 @@ def prepare_shadow_norm_plan(d: int, n: int) -> dict[str, Any]:
             if idx in seen_fft:
                 continue
             # [3,5,4,0,2,1] maps R_T(O) -> R_T(O)^dag (2 fixed points + (d-3)/2 pairs)
-            j_idx = key_to_idx[_rref_mod(bmat[:, [3, 5, 4, 0, 2, 1]], d).tobytes()]
+            j_idx = key_to_idx[rref_mod(bmat[:, [3, 5, 4, 0, 2, 1]], d).tobytes()]
             seen_fft.update((idx, j_idx))
             fft_pairs.append((idx, j_idx))
             rel = _nullspace_rows_mod(np.vstack([e_u, e_v, e_t]), d)[0]
@@ -341,7 +265,7 @@ def prepare_shadow_norm_plan(d: int, n: int) -> dict[str, Any]:
             e_s = next(
                 vec
                 for vec in np.eye(3, dtype=np.int64)
-                if _rref_mod(np.vstack([eu_s, ev_s, vec]), d).shape[0] == 3
+                if rref_mod(np.vstack([eu_s, ev_s, vec]), d).shape[0] == 3
             )
             vs, vu, vv_b = (e_s @ bmat) % d, (eu_s @ bmat) % d, (ev_s @ bmat) % d
             m2 = (uu[:, :, None] * vs[[4, 1]] + vv[:, :, None] * vu[[4, 1]]) % d

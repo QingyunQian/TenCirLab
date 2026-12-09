@@ -1,0 +1,60 @@
+title: "Quantum Complexity and Chaos in Many-Qudit Doped Clifford Circuits"
+arxiv_id: "2506.02127"
+url: "https://arxiv.org/abs/2506.02127"
+year: 2025
+authors: ["Beatrice Magni", "Xhek Turkeshi"]
+tags: [qudit, random-circuit, tensor-network, entanglement]
+features: [qudit-circuit, jit, vmap, scan]
+components:
+  - tencirlab.brickwork_mps
+  - tencirlab.qudit_clifford
+  - tencirlab.scaling
+status: reproduced
+scales:
+  test: {device: cpu, runtime: "55 s"}
+  default: {device: cpu, runtime: "5 min 31 s", memory: "1.41 GiB peak RSS"}
+card_title: "Figures 1–2 · Magic and chaos in doped Clifford circuits"
+summary: "Qutrit magic saturates near q = 2.71. The six-point OTOC approaches its Haar value at twice this density."
+setup: >-
+  Compute third-replica overlaps over finite fields for d = 3, 5 and 11.
+  Contract the qutrit Clifford average with a moving-center MPS using eight
+  diagonal SVD blocks, a fixed central T pair in brickwork and a moving pair
+  in staircase sweeps. Use the gate order and time coordinates of the authors'
+  Zenodo calculation. Independently evolve qudit state vectors with TensorCircuit-NG,
+  measure both Pauli moments and bootstrap whole trajectories.
+description: >-
+  Reproduces all four panels on the published size grids. Leave-one-size-out
+  collapse of the global magic densities gives critical ratios 2.7096, 1.7564
+  and 1.4066. The 129 local values agree with the archived data to RMS
+  0.0000026, 0.000021 and 0.0051 for N = 6, 10 and 18 brickwork and 0.0045
+  for the N = 18 staircase. The largest difference is 0.030 at the onset of
+  the flat portion of the archived N = 18 curve. The global dashed line
+  and the local dots have a finite early offset. Figure 2 evaluates Eqs. (50–51)
+  and the authors' d = 5 expression, with density on both horizontal axes.
+  A separate simulation of Eqs. (39, 46) resolves an early overshoot of the
+  Haar-normalized antiflatness in qutrit brickwork.
+paper_scale: >-
+  The default uses every plotted size up to N = 64 for global magic,
+  N = 18 for both replica circuits and N = 24 for the relative OTOC.
+  Brickwork bond dimensions are 64, 96 and 128, and the staircase uses 128.
+  Increasing the N = 18 bond from 96 to 128 changes the two traces by at most
+  0.000073 and 0.000032. The extra state-vector check uses 8192 and 128
+  independent trajectories at N = 2 and 6 with 256 bootstrap replicates.
+  A complete run took 331 s on four CPU cores at 1.41 GiB peak RSS, including
+  23.8 s for analytical panels and collapse, 158.1 s for replica MPS and
+  132.2 s for trajectories. The wall time includes compilation, imports,
+  plotting and output. The authors give no runtime or hardware.
+outputs:
+  - {target: "Figure 1, global and local stabilizer entropies", path: outputs/figure1.png}
+  - {target: "Figure 2, relative six-point OTOC", path: outputs/figure2.png}
+  - {target: "Eqs. (39, 46), qutrit orbit antiflatness", path: outputs/antiflatness.png}
+  - {target: "Numerical curves, fits and sampling errors", path: outputs/observables.npz}
+references:
+  - path: reference/published.npz
+    source: >-
+      B. Magni and X. Turkeshi, https://doi.org/10.5281/zenodo.17201805,
+      DataDoped/magicAlt_N{6,10,18}.csv and magicStair_N18.csv, restricted
+      to Figure 1(b). Figure 1(a) and Figure 2 vector vertices extracted
+      from https://arxiv.org/src/2506.02127v5, with the latter in log10 units.
+      Both sources are CC BY 4.0.
+contributors: ["QingyunQian"]
