@@ -286,10 +286,9 @@ def conserving_gate(circuit, i, j, gate):
 def sector_control(initial, pair):
     """Reassemble all charge sectors coherently after one ring period."""
     n = 2 * pair.shape[1]
-    charge = np.array([i.bit_count() for i in range(1 << n)])
+    bases = [jnp.asarray(tc.quantum.u1_inds(n, k)) for k in range(n + 1)]
     sectors = []
-    for k in range(n + 1):
-        indices = jnp.asarray(np.flatnonzero(charge == k))
+    for k, indices in enumerate(bases):
         circuit = tc.U1Circuit(n, k=k, inputs=initial[indices])
         for start, gates in zip((1, 0), pair):
             for j, gate in enumerate(gates):
@@ -298,7 +297,7 @@ def sector_control(initial, pair):
         sectors.append(circuit.to_dense())
     vectors = jnp.stack(sectors)
     weights = jnp.sum(abs(vectors) ** 2, axis=1)
-    basis = jnp.asarray(np.flatnonzero(charge == n // 2))
+    basis = bases[n // 2]
     conditional = vectors[n // 2, basis] / jnp.sqrt(weights[n // 2])
     entropy = sector_renyi_entropies(
         conditional[:, None], basis, n, [tuple(range(n // 2))], batch_size=None
