@@ -1,0 +1,90 @@
+title: Observation of Prethermal Dynamical Phase Transitions and Resonant Melting
+arxiv_id: "2510.11706"
+url: "https://arxiv.org/abs/2510.11706"
+year: 2026
+authors: [Siva Darbha, Alexey Khudorozhkov, Pedro L. S. Lopes, Fangli Liu, Ermal Rrapaj, Jan Balewski, Majd Hamdan, Pavel E. Dolgirev, Alexander Schuckert, Katherine Klymko, Sheng-Tao Wang, Mikhail D. Lukin, Daan Camps, Milan Kornjača]
+tags: [many-body-physics, finite-temperature, matrix-product-state]
+features: [analog, jit, scan]
+components:
+  - tencirlab.brickwork_mps
+  - tencirlab.dynamics
+  - tencirlab.rydberg
+  - tencirlab.spectral
+status: partial
+scales:
+  test: {device: cpu, runtime: "38 s on two CPU cores", memory: "589 MiB peak RSS"}
+  default: {device: cpu, runtime: "1 h 13 min 41 s on eight CPU cores", memory: "7.83 GiB peak RSS"}
+  paper: {device: gpu, runtime: "52-site traces at two detunings used 4.918 GPU h and 10.12 CPU trajectory wall-hours on the retained path, plus periodic-chain calculations"}
+card_title: "Figure 2 · Prethermalization and resonant melting"
+summary: "A quenched Rydberg chain follows the blockade ensemble until resonant clusters of excitations melt the prethermal state."
+setup: >-
+  Quench the all-ground state with a 2.5 MHz drive, long-range van der Waals
+  interactions on circular rings and a variable detuning. Use translation and
+  reflection symmetry for the vacuum quench and TCNG's matrix-free Chebyshev
+  action for the phase map. Trace all cyclic sectors for the two thermal
+  predictions at zero mean energy and use restarted Lanczos evolution for
+  the two largest rings. Evolve a separate 52-site
+  open chain by second-order TEBD with nearest and next-nearest interactions
+  and 0.01 microsecond time steps.
+description: >-
+  The 1D quench captures the phase diagram, resonance positions and high-bond
+  convergence. Three quantitative discrepancies keep the overall status partial.
+  The 16-site long-time ZZ and island-density curves agree with the source
+  data to RMS 1.56e-5 and 2.19e-6, respectively. The full and blockaded
+  canonical predictions agree at all 11 and 51 published points to within
+  1.30e-14 and 2.33e-15. All 6,565 cells of Figure 2(a) agree to RMS
+  0.000105 when averaged over the last 5 of 10 microseconds. The four
+  instantaneous traces have RMS 0.00539 at the listed times. All 24 size-dependent minima in four detuning
+  windows match in ED 9(b). Its 606 values have RMS 0.00329, with a local
+  resonance minimum of 0.20513 versus 0.15925 at 16 sites and detuning 3.7
+  (absolute difference 0.04588, or 28.8% of the source value). In ED 9(d),
+  33 of 35 sampled means lie within two combined standard errors. The fitted decay rates differ by
+  0.24 to 14.0 percent, within 1.74 combined first-order slope standard errors
+  for the same log-linear fit. At detuning 2 and Rb/a=1.36 the finite-shot mean
+  is 0.02259 versus 0.03620, a 5.15 combined-standard-error difference.
+  All 14 histories in ED 10(a) span four microseconds and are closest
+  to the published trajectory at the matching bond dimension. At cap 512 the
+  full-trace RMS errors are 0.00250 and 0.00183. At cap 8 they are 0.04716
+  and 0.02991, with maximum pointwise differences of 0.15487 and 0.09597.
+  The default cover uses all 65 radii and 101 detunings. The blue diamonds
+  and error bars in Figure 2(d) are the authors’ experimental measurements.
+paper_scale: >-
+  The full CPU default, including compilation and rendering, took 1 h 13 min 41 s on eight cores with one BLAS thread per worker. Its measured peak RSS was 7.83 GiB.
+  The full periodic-chain benchmark comprises 65 radii by 101 detunings,
+  rings of 10 through 20 sites, and time averages reaching 100 microseconds.
+  The two exact Gibbs traces for 16 sites took 19 min 2 s including small-ring
+  validation on eight CPU cores, with up to 1.06 GiB per process.
+  ED 10(a) uses a 52-site open chain at two detunings, seven bond ceilings
+  from 8 to 512, and 400 second-order steps per trajectory. The ten CPU
+  histories at caps 8 through 128 took 1.398 trajectory wall-hours in sum.
+  The high-precision GPU stages retained in the final histories took 4.918
+  card-hours. Including interrupted attempts and precision diagnostics, all
+  formal jobs used 8.136 card-hours. An independent benchmark took 107 s.
+  Including the low-cap histories and the mixed-device continuations, the
+  contributing CPU stages totaled 10.12 trajectory wall-hours across jobs.
+  On shared cards cap 512 measured 82.4 and 29.8 s per late step at detunings
+  0 and 0.5. The peak measured process GPU memory was 2,526 MiB. A cap-512
+  complex64 MPS and one even-bond SVD batch each take 208 MiB.
+budget_note: >-
+  Periodic vacuum evolution and all-sector thermal traces need different
+  Hilbert spaces. The same example also specifies the isolated-island
+  observables, finite-shot protocol and open-chain range-two Strang circuit.
+  The geometry, Krylov readout and repeated MPS evolution live in reusable
+  components. The remaining code records this paper's parameters and panel
+  definitions.
+outputs:
+  - {target: "Figure 2(a right, b bottom, d) · Quench and thermal predictions", path: outputs/figure2.png}
+  - {target: "Figure 3(b bottom) · Resonant island densities", path: outputs/figure3.png}
+  - {target: "Extended Data 9(a–d) · Observables, finite-size resonances, time averages and finite-shot suppression", path: outputs/extended9.png}
+  - {target: "Extended Data 10(a) · Bond-dimension convergence at two detunings", path: outputs/extended10.png}
+  - {target: "Computed observables, axes and sampling errors", path: outputs/observables.npz}
+references:
+  - path: reference/published.npz
+    source: >-
+      Darbha et al., Nature 659, 324–330 (2026),
+      https://doi.org/10.1038/s41586-026-11225-9.
+      Selected one-dimensional Source Data for Figures 2 and 3 and Extended
+      Data Figure 9 and panel (a) of Extended Data Figure 10 from four workbooks, including only
+      the reported one-dimensional experiment in Figure 2(d). Direct
+      workbook links and averaging conventions are in README.md.
+contributors: [QingyunQian]

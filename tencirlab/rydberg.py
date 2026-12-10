@@ -48,15 +48,26 @@ def spin_flip_indices(states: jax.Array, sites: int) -> tuple[jax.Array, jax.Arr
     return occupation, jnp.where(found, destination, states.size)
 
 
-@jax.jit
+@partial(jax.jit, static_argnames=("vector_coordinates",))
 def van_der_waals(
-    positions: jax.Array, reference_distance: float, reference_coupling: float
+    positions: jax.Array,
+    reference_distance: float,
+    reference_coupling: float,
+    *,
+    vector_coordinates: bool = False,
 ) -> jax.Array:
-    """Return pair couplings for a chain or batch of chains with final site axis."""
-    distance = jnp.abs(positions[..., :, None] - positions[..., None, :])
-    diagonal = jnp.eye(positions.shape[-1], dtype=bool)
-    ratio = reference_distance / jnp.where(diagonal, 1, distance)
-    return jnp.where(diagonal, 0, reference_coupling * ratio**6)
+    """Pair couplings for (..., N) scalars or (..., N, D) coordinate vectors."""
+    count = positions.shape[-2 if vector_coordinates else -1]
+    diagonal = jnp.eye(count, dtype=bool)
+    if vector_coordinates:
+        delta = positions[..., :, None, :] - positions[..., None, :, :]
+        distance = jnp.sqrt(jnp.where(diagonal, 1, jnp.sum(delta**2, axis=-1)))
+    else:
+        delta = positions[..., :, None] - positions[..., None, :]
+        distance = jnp.where(diagonal, 1, jnp.abs(delta))
+    return jnp.where(
+        diagonal, 0, reference_coupling * (reference_distance / distance) ** 6
+    )
 
 
 def sinusoidal_detuning(time: jax.Array, parameters: jax.Array) -> jax.Array:

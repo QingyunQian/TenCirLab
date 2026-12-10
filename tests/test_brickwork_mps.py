@@ -57,6 +57,24 @@ def test_brickwork_matches_circuit():
         np.testing.assert_allclose(abs(bm.mps_overlap(product, state)), 1, atol=1e-12)
 
 
+def test_periodic_observations_keep_truncated_schmidt_weights():
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        gates, zero, _, target = _setup(depth=2)
+        start = bm.product_mps(zero, 2)
+
+        def observe(tensors):
+            return jnp.abs(bm.mps_overlap(target, tensors)) ** 2
+
+        values, spectrum = bm.brickwork_observations(start, gates, 3, observe)
+        expected = [observe(start)]
+        for periods in range(1, 4):
+            tensors, _ = bm.apply_brickwork(start, jnp.tile(gates, (periods, 1, 1, 1)))
+            expected.append(observe(tensors))
+        np.testing.assert_allclose(values, expected, atol=1e-12)
+        np.testing.assert_array_equal(spectrum[0], [1, 0])
+        assert spectrum.shape == (4, 2) and jnp.all(spectrum[1:, -1] > 0)
+
+
 def test_truncated_gradient_and_lbfgs():
     with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
         gates, zero, _, target = _setup()

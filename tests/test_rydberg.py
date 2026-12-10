@@ -31,6 +31,14 @@ def test_van_der_waals_for_batched_chains():
     np.testing.assert_allclose(actual, [expected, expected / 64], atol=0, rtol=1e-6)
 
 
+def test_van_der_waals_for_planar_coordinates():
+    triangle = np.array([[0, 0], [3, 0], [3, 4]], dtype=np.float32)
+    expected = np.array([[0, 3**-6, 5**-6], [3**-6, 0, 4**-6], [5**-6, 4**-6, 0]])
+    points = np.stack((triangle, triangle + 7))
+    actual = van_der_waals(points, 1, 1, vector_coordinates=True)
+    np.testing.assert_allclose(actual, [expected, expected], rtol=1e-6)
+
+
 def test_facilitation_and_blockade():
     occupation = np.array(
         [

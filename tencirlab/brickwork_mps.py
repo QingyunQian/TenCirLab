@@ -10,8 +10,9 @@ use the first ``N // 2 - 1`` entries. ``N`` is even. Gate matrices use the order
 (left, right) for both output and input, as in TensorCircuit.
 
 Each gate is followed by a truncated SVD that keeps ``bond_dim`` singular values
-without renormalizing the state; the discarded weight enters the logarithm of the
-norm, which is accumulated separately so that the stored tensors stay normalized.
+and extracts a local normalization factor. The logarithms of these factors are
+accumulated separately. Simultaneous truncation can leave the stored MPS norm
+slightly different from one.
 All gates of a layer are truncated together, so one evolution is a chain of
 ``tau`` batched SVDs rather than ``tau (N - 1)`` sequential ones.
 The dense brickwork evolution supports differentiation through the truncations
@@ -20,6 +21,7 @@ as used by R. Cioli and D. A. Korbany, arXiv:2612.04521. The separate
 always carry the same label.
 """
 
+from collections.abc import Callable
 from functools import partial
 
 import jax
@@ -111,25 +113,65 @@ def apply_brickwork(
     return _mps.site_tensors(state), log_norm
 
 
-def _apply_layers(tensors, gates):
+def _product_weights(tensors):
     n_sites, bond = tensors.shape[:2]
-    schmidt = jnp.zeros((n_sites + 1, bond), tensors.real.dtype).at[:, 0].set(1)
-    depth = gates.shape[0]
+    return jnp.zeros((n_sites + 1, bond), tensors.real.dtype).at[:, 0].set(1)
 
+
+def _period(tensors, schmidt, gates):
     def two_layers(carry, pair):
-        state, schmidt, log_norm = carry
-        state, schmidt, even = _layer(state, schmidt, pair[0], 0)
-        state, schmidt, odd = _layer(state, schmidt, pair[1], 1)
-        return (state, schmidt, log_norm + even + odd), None
+        state, weights, log_norm, spectrum = carry
+        state, weights, even = _layer(state, weights, pair[0], 0)
+        spectrum = jnp.maximum(spectrum, weights.max(axis=0))
+        state, weights, odd = _layer(state, weights, pair[1], 1)
+        spectrum = jnp.maximum(spectrum, weights.max(axis=0))
+        return (state, weights, log_norm + even + odd, spectrum), None
 
+    depth = gates.shape[0]
     pairs = gates[: depth - depth % 2].reshape(-1, 2, *gates.shape[1:])
-    (state, schmidt, log_norm), _ = jax.lax.scan(
-        two_layers, (tensors, schmidt, jnp.zeros((), tensors.real.dtype)), pairs
-    )
+    init = (tensors, schmidt, jnp.zeros((), tensors.real.dtype), schmidt.max(axis=0))
+    (state, weights, log_norm, spectrum), _ = jax.lax.scan(two_layers, init, pairs)
     if depth % 2:
-        state, _, last = _layer(state, schmidt, gates[-1], 0)
+        state, weights, last = _layer(state, weights, gates[-1], 0)
         log_norm = log_norm + last
+        spectrum = jnp.maximum(spectrum, weights.max(axis=0))
+    return state, weights, log_norm, spectrum
+
+
+def _apply_layers(tensors, gates):
+    state, _, log_norm, _ = _period(tensors, _product_weights(tensors), gates)
     return state, log_norm
+
+
+def brickwork_observations(
+    start: tuple[jax.Array, ...],
+    gates: jax.Array,
+    periods: int,
+    observe: Callable[[tuple[jax.Array, ...]], jax.Array],
+) -> tuple[jax.Array, jax.Array]:
+    """
+    Repeat a brickwork period from a normalized product MPS, returning readouts.
+
+    Each period starts on even bonds and carries forward all Schmidt weights.
+    The two arrays include the initial state. The first stacks `observe` applied
+    to the stored site tensors. An expectation callback divides by the contracted
+    MPS norm when reporting a normalized observable. The second array gives the
+    elementwise maximum of the
+    retained, normalized weighted-SVD spectra over all bonds and layers of the
+    period. After simultaneous truncations these are approximate Schmidt values.
+    The last column diagnoses saturation of the working bond capacity.
+    """
+    state = _mps.pad_mps(start)
+    weights = _product_weights(state)
+
+    def step(carry, _):
+        tensors, schmidt, _, spectrum = _period(*carry, gates)
+        return (tensors, schmidt), (observe(_mps.site_tensors(tensors)), spectrum)
+
+    _, (values, spectra) = jax.lax.scan(step, (state, weights), None, length=periods)
+    values = jnp.concatenate((observe(start)[None], values))
+    spectra = jnp.concatenate((weights.max(axis=0)[None], spectra))
+    return values, spectra
 
 
 def _copy_bond(left, right, gate):
