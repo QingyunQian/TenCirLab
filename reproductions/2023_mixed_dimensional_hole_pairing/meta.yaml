@@ -6,7 +6,7 @@ authors: ["Sarah Hirthe", "Thomas Chalopin", "Dominik Bourgund", "Petar Bojović
 tags: [many-body-physics, finite-temperature, matrix-product-state]
 features: [mps-circuit, jit]
 components: [tencirlab.mps_sampling, tencirlab.thermal_mps]
-status: partial
+status: reproduced
 scales:
   test: {device: cpu, runtime: "46 s", memory: "672 MiB peak RSS"}
   default: {device: cpu, runtime: "41 min 7 s", memory: "1033 MiB peak RSS"}
