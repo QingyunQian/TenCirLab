@@ -1,6 +1,6 @@
 # Fermionic PEPS–tVMC corner quench
 
-Figure 2(a,b) of Wu and Nys compares exact and fermionic PEPS densities after releasing a corner potential on an open Hofstadter lattice. This migration of TensorCircuit-NG PR #134 uses the same reduced benchmark as that PR, with 24 fermions on a 6×6 lattice, `D=4`, and snapshots at `t=0, 2, 4, 8`. The paper uses 12×12 sites, boundary-MPS contraction, and evolves to `t=12`. The smaller lattice spans two magnetic unit cells and serves as an exact-density benchmark after the quench. [Paper](https://arxiv.org/abs/2512.06768) · [Migration source](https://github.com/tensorcircuit/tensorcircuit-ng/pull/134)
+Figure 2(a,b) of Wu and Nys compares exact and fermionic PEPS densities after releasing a corner potential on an open Hofstadter lattice. This migration of TensorCircuit-NG PR #134 uses the same reduced benchmark as that PR, with 24 fermions on a 6×6 lattice, `D=4`, and snapshots at `t=0, 2, 4, 8`. The paper uses 12×12 sites, boundary-MPS contraction, and evolves to `t=12`. The smaller lattice spans two magnetic unit cells and serves as an exact-density benchmark after the quench. [*PRX Quantum* **7**, 033035 (2026)](https://doi.org/10.1103/tggc-8fjx) · [arXiv:2512.06768](https://arxiv.org/abs/2512.06768) · [Migration source](https://github.com/tensorcircuit/tensorcircuit-ng/pull/134)
 
 ## Run
 

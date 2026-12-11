@@ -1,6 +1,7 @@
 title: "Classically Estimating Observables of Noiseless Quantum Circuits"
 arxiv_id: "2409.01706"
-url: "https://arxiv.org/abs/2409.01706"
+journal: "Phys. Rev. Lett. 135, 170602 (2025)"
+url: "https://doi.org/10.1103/lh6x-7rc3"
 year: 2025
 authors: ["Armando Angrisani", "Alexander Schmidhuber", "Manuel S. Rudolph", "M. Cerezo", "Zoë Holmes", "Hsin-Yuan Huang"]
 tags: [classical-simulation, random-circuit]

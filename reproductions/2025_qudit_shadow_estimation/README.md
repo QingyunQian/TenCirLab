@@ -1,7 +1,7 @@
 # Qudit Shadow Estimation Based on the Clifford Group and the Power of a Single Magic Gate
 
 Reproduction of Chengsi Mao, Changhao Yi, and Huangjun Zhu,
-*Phys. Rev. Lett.* **134**, 160801 (2025)
+[*Phys. Rev. Lett.* **134**, 160801 (2025)](https://doi.org/10.1103/PhysRevLett.134.160801)
 ([arXiv:2410.13572](https://arxiv.org/abs/2410.13572)).
 
 ## Target Scope & Status (`partial`)
