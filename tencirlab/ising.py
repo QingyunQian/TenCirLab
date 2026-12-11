@@ -1,5 +1,6 @@
 """Open Ising strips and Gaussian transfer of their boundary correlations."""
 
+from collections.abc import Callable
 from functools import partial
 
 import jax
@@ -53,12 +54,12 @@ def _orthogonalize(frame):
     return simulator.get_alpha()
 
 
-@partial(jax.jit, static_argnames=("window", "allow_zero"))
+@partial(jax.jit, static_argnames=("allow_zero",))
 def ising_boundary_correlation(
     horizontal: jax.Array,
     vertical: jax.Array,
     *,
-    window: int = 4,
+    window: int | jax.Array = 4,
     allow_zero: bool = False,
 ) -> jax.Array:
     """
@@ -152,12 +153,30 @@ def swendsen_wang_step(
     """
     bond_key, spin_key = jax.random.split(key)
     left, right = edges.T
-    occupied = (spins[left] == spins[right]) & jax.random.bernoulli(
-        bond_key, bond_rate, (edges.shape[0],)
-    )
-    labels = _components(edges, occupied, spins.size)
-    signs = 2 * jax.random.bernoulli(spin_key, 0.5, spins.shape).astype(spins.dtype) - 1
-    return signs[labels]
+    active = jax.random.bernoulli(bond_key, bond_rate, (len(edges),))
+    occupied = (spins[left] == spins[right]) & active
+    signs = jax.random.bernoulli(spin_key, 0.5, spins.shape).astype(spins.dtype)
+    return (2 * signs - 1)[_components(edges, occupied, spins.size)]
+
+
+def _initial_chains(key, chains, nodes):
+    initial, key = jax.random.split(key)
+    spins = 2 * jax.random.bernoulli(initial, 0.5, (chains, nodes)).astype(jnp.int8) - 1
+    return key, spins
+
+
+def _spin_sweeps(state, edges, rate, steps):
+    def sweep(_, carry):
+        key, spins = carry
+        key, seeds = jax.random.split(key)
+
+        # Map keys individually. Under vmap, RBG draws the entire batch from key zero.
+        def update(pair):
+            return swendsen_wang_step(pair[0], pair[1], edges, rate)
+
+        return key, jax.lax.map(update, (jax.random.split(seeds, len(spins)), spins))
+
+    return jax.lax.fori_loop(0, steps, sweep, state)
 
 
 @partial(jax.jit, static_argnames=("nodes", "chains", "draws", "burn", "thin"))
@@ -178,26 +197,40 @@ def sample_ising_spins(
     Thermalize independent chains for burn sweeps and record a draw every
     thin sweeps. The shape is (draws, chains, nodes), with spins -1 or +1.
     """
-    initial, key = jax.random.split(key)
-    spins = 2 * jax.random.bernoulli(initial, 0.5, (chains, nodes)).astype(jnp.int8) - 1
     rate = -jnp.expm1(-2 * beta)
-    update = jax.vmap(swendsen_wang_step, in_axes=(0, 0, None, None))
+    ready = _spin_sweeps(_initial_chains(key, chains, nodes), edges, rate, burn)
 
-    def update_once(_, carry):
-        key, spins = carry
-        key, seeds = jax.random.split(key)
-        return key, update(jax.random.split(seeds, chains), spins, edges, rate)
+    def collect(state, _):
+        state = _spin_sweeps(state, edges, rate, thin)
+        return state, state[1]
 
-    def collect(carry, _):
-        carry = jax.lax.fori_loop(0, thin, update_once, carry)
-        return carry, carry[1]
-
-    ready = jax.lax.fori_loop(0, burn, update_once, (key, spins))
-    _, samples = jax.lax.scan(collect, ready, None, length=draws)
-    return samples
+    return jax.lax.scan(collect, ready, None, length=draws)[1]
 
 
-@partial(jax.jit, static_argnames=("allow_zero", "window"))
+def _bond_uniforms(key, count, h_edges, v_edges, dtype):
+    kh, kv = jax.random.split(key)
+    return (
+        jax.random.uniform(kh, (count, *h_edges.shape[:-1]), dtype=dtype),
+        jax.random.uniform(kv, (count, *v_edges.shape[:-1]), dtype=dtype),
+    )
+
+
+def _posterior_observables(h, v, uniforms, beta, gamma, window, allow_zero):
+    flip_h, flip_v = uniforms
+    p_flip = (1 - gamma) / 2
+    coupling = jnp.arctanh(gamma)
+    h = beta + coupling * jnp.where(flip_h < p_flip, -h, h)
+    v = beta + coupling * jnp.where(flip_v < p_flip, -v, v)
+    correlation = jax.vmap(
+        partial(ising_boundary_correlation, allow_zero=allow_zero, window=window)
+    )(h, v)
+    clipped = jnp.clip(correlation, -1.0, 1.0)
+    prob = (1.0 + clipped) / 2.0
+    entropy = (entr(prob) + entr(1.0 - prob)) / jnp.log(2.0)
+    return jnp.stack((entropy, clipped, clipped**2, jnp.abs(clipped)), axis=-1)
+
+
+@partial(jax.jit, static_argnames=("allow_zero",))
 def ising_measurement_observables(
     key: jax.Array,
     spins: jax.Array,
@@ -207,32 +240,91 @@ def ising_measurement_observables(
     gamma: jax.Array,
     *,
     allow_zero: bool = False,
-    window: int = 4,
+    window: int | jax.Array = 4,
 ) -> jax.Array:
     """
     Measure the bonds of each spin configuration and contract the posterior.
 
     Each bond parity is flipped with probability (1-gamma)/2. With strip
     edges from stripe_edges, return rows of entropy, signed boundary
-    correlation, squared correlation and absolute correlation.
+    correlation, squared correlation and absolute correlation. An array of
+    strengths shares the bond uniforms and adds a leading field axis.
     """
-    kh, kv = jax.random.split(key)
     h = spins[:, h_edges[..., 0]] * spins[:, h_edges[..., 1]]
     v = spins[:, v_edges[..., 0]] * spins[:, v_edges[..., 1]]
-    h_flip = jax.random.bernoulli(kh, (1 - gamma) / 2, h.shape)
-    v_flip = jax.random.bernoulli(kv, (1 - gamma) / 2, v.shape)
-    h = beta + jnp.arctanh(gamma) * jnp.where(h_flip, -h, h)
-    v = beta + jnp.arctanh(gamma) * jnp.where(v_flip, -v, v)
-    correlation = jax.vmap(
-        partial(ising_boundary_correlation, allow_zero=allow_zero, window=window)
-    )(h, v)
-    p = jnp.clip((1 + correlation) / 2, 0, 1)
-    return jnp.stack(
-        (
-            (entr(p) + entr(1 - p)) / jnp.log(2.0),
-            correlation,
-            correlation**2,
-            jnp.abs(correlation),
-        ),
-        axis=-1,
+    uniforms = _bond_uniforms(key, len(spins), h_edges, v_edges, gamma.dtype)
+    if gamma.ndim == 0:
+        return _posterior_observables(h, v, uniforms, beta, gamma, window, allow_zero)
+    return jax.lax.map(
+        lambda field: _posterior_observables(h, v, uniforms, beta, *field, allow_zero),
+        (gamma, jnp.broadcast_to(window, gamma.shape)),
     )
+
+
+def ising_sample_means(
+    key: jax.Array,
+    beta: jax.Array,
+    edges: jax.Array,
+    measure: Callable[[jax.Array, jax.Array], jax.Array],
+    *,
+    nodes: int,
+    chains: int,
+    draws: int,
+    burn: int,
+    thin: int,
+    batch_size: int,
+    iid_prior: bool = False,
+) -> jax.Array:
+    """
+    Average a block observable over retained samples of each independent Ising chain.
+
+    measure(first_record, spins) observes each configuration independently.
+    The trailing rows can be padding. Record indices are draw-major. The
+    result starts with the chain axis. Set iid_prior for the independent-spin
+    model at beta zero. JIT the surrounding simulation to stage the full scan.
+    """
+    chain_count = min(chains, batch_size)
+    draw_count = min(draws, batch_size // chain_count)
+    count = draw_count * chain_count
+    tiles = (chains + chain_count - 1) // chain_count
+    blocks = (draws + draw_count - 1) // draw_count
+    rate = -jnp.expm1(-2 * beta)
+    output = jax.eval_shape(measure, 0, jax.ShapeDtypeStruct((count, nodes), jnp.int8))
+    features = output.shape[1:]
+
+    def tile(number):
+        tile_key = key if tiles == 1 else jax.random.fold_in(key, number)
+        state = None
+        if not iid_prior:
+            state = _spin_sweeps(
+                _initial_chains(tile_key, chain_count, nodes), edges, rate, burn
+            )
+
+        def draw(current, _):
+            current = _spin_sweeps(current, edges, rate, thin)
+            return current, current[1]
+
+        def block(carry, _):
+            first_draw, current, sums = carry
+            if iid_prior:
+                seed = jax.random.fold_in(tile_key, first_draw)
+                bits = jax.random.bernoulli(seed, 0.5, (count, nodes))
+                spins = 2 * bits.astype(jnp.int8) - 1
+            else:
+                current, spins = jax.lax.scan(draw, current, None, length=draw_count)
+                spins = spins.reshape(count, nodes)
+            values = measure(first_draw * chains + number * chain_count, spins)
+            values = values.reshape(draw_count, chain_count, *features)
+            valid = (first_draw + jnp.arange(draw_count) < draws).reshape(
+                (draw_count, 1, *(1 for _ in features))
+            )
+            sums = sums + jnp.sum(jnp.where(valid, values, 0), axis=0)
+            return (first_draw + draw_count, current, sums), None
+
+        sums = jnp.zeros(
+            (chain_count, *features), jnp.result_type(output.dtype, jnp.float32)
+        )
+        (_, _, sums), _ = jax.lax.scan(block, (0, state, sums), None, length=blocks)
+        return sums / draws
+
+    return jax.lax.map(tile, jnp.arange(tiles)).reshape(-1, *features)[:chains]
