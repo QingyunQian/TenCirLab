@@ -1,0 +1,59 @@
+title: "Classically Estimating Observables of Noiseless Quantum Circuits"
+arxiv_id: "2409.01706"
+url: "https://arxiv.org/abs/2409.01706"
+year: 2025
+authors: ["Armando Angrisani", "Alexander Schmidhuber", "Manuel S. Rudolph", "M. Cerezo", "Zoë Holmes", "Hsin-Yuan Huang"]
+tags: [classical-simulation, random-circuit]
+features: [pauli-propagation, jit, vmap, scan]
+components: [tencirlab.pauli_propagation]
+status: partial
+scales:
+  test: {device: cpu, runtime: "29.7 s on four CPU cores", memory: "538 MiB peak RSS"}
+  default: {device: cpu, runtime: "5 min 32 s on four CPU cores", memory: "1.06 GiB peak RSS"}
+card_title: "Figure 2 · Low-weight Pauli propagation on 64 qubits"
+summary: "On an 8 × 8 grid, the Pauli weight spreads to dozens of sites while cutoff three keeps mean squared error below 0.001."
+setup: >-
+  Estimate the corner Z on zero input through one to six open-grid SU(4)
+  staircases. Use the authors' 15-rotation KAK convention with independent
+  full-period angles. TCNG Pauli propagation gives each generator's signed
+  action. Compose its continuous rotations to time a single circuit and its
+  squared transitions to estimate discarded path mass. Project after each
+  elementary rotation. The weight histogram uses unweighted paths.
+description: >-
+  At k=3 the largest MSE is 9.874e-4 (standard error 3.70e-6). At three
+  repetitions it is 5.345e-5 against 5.70e-5 read from Figure 2(a).
+  Two of the 20 visible MSE markers remain discrepant. At k=4 and L=3,4
+  we obtain 1.276e-5 and 2.323e-6 against 2.24e-5 and 5.31e-6. Deterministic
+  second moments support the sampled reduction in MSE from k=3 to 4.
+  An independent ZXZ check with 24 million paths gave 1.258e-5 and
+  2.208e-6. Delaying truncation until the end of each SU(4) block
+  lowers both estimates further.
+  The discrepancy remains unresolved. Figure 2(b) reports new warmed CPU
+  timings, including 0.467 s at k=L=3. The paper reports about 10 s on
+  one laptop thread. The shortest k=1 timings here exceed the paper's.
+  All four histogram modes in Figure 2(c) match with half-L1 distances
+  below 0.008. The inset uses the source's P(w) / 3^w convention. The
+  L=4, w=2 bin gives 1.14e-5 versus 5.55e-6 read from the source. At
+  w=3 the value of 2.37e-6 lies above the source plot’s 1e-6 clipping
+  threshold, where the corresponding marker is absent.
+paper_scale: >-
+  The default reaches 64 sites, 112 bonds per repetition, L=1 through 6
+  and k=1 through 4. The paper does not specify the number of paths or
+  numerical precision. We use float32 coefficients and 256 independent
+  batches of 16,384 paths each for the MSE and again for the histograms.
+  The 9-site test took 29.7 s and 538 MiB. The full run took 5 min 32 s and
+  1.06 GiB on four CPU cores including compilation, with 139 s for MSE
+  sampling and 78 s for histograms. The compressed vectors contain
+  1,143,264 nonidentity coefficients at k=3 and 52,608,720 at k=4.
+  A warmed six-repetition evaluation took 0.946 s and 71.1 s respectively.
+outputs:
+  - {target: "Figure 2(a–c) · Mean square error, CPU time and Pauli weights", path: outputs/figure2.png}
+  - {target: "Path estimates, standard errors, prefix timings and expectations", path: outputs/observables.npz}
+references:
+  - path: reference/figure_readings.npz
+    source: >-
+      Visible markers and histogram heights extracted from Figure 2(a–c)
+      in figures/numerics_2d_staircase_withvar.pdf in the source of
+      Angrisani et al., arXiv:2409.01706v2, https://arxiv.org/src/2409.01706v2.
+      NaN denotes points clipped by a logarithmic axis.
+contributors: ["QingyunQian"]

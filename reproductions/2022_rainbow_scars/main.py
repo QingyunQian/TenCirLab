@@ -191,15 +191,15 @@ def translation_spectrum(pairs):
 
 def tower_spectra(pairs):
     sites = 2 * pairs
-    counts = np.array([i.bit_count() for i in range(1 << sites)])
+    sectors = [np.asarray(tc.quantum.u1_inds(sites, k)) for k in range(sites + 1)]
+    parities = [np.sort(np.concatenate(sectors[p::2])) for p in (0, 1)]
     bell = np.asarray(rainbow(pairs)).real
     symmetric = real_sparse(xyz_hamiltonian(sites, 1.0, 1.0))
     broken = real_sparse(xyz_hamiltonian(sites, 1.0, 1.25))
     spectra = []
-    for matrix, labels in ((symmetric, counts), (broken, counts % 2)):
+    for matrix, groups in ((symmetric, sectors), (broken, parities)):
         energies, overlaps = [], []
-        for sector in np.unique(labels):
-            basis = np.flatnonzero(labels == sector)
+        for basis in groups:
             sub = matrix[basis][:, basis].toarray()
             projected = bell[basis]
             norm = np.linalg.norm(projected)
@@ -214,7 +214,7 @@ def tower_spectra(pairs):
             energies.append(energy)
             overlaps.append(weight)
         spectra.extend((np.concatenate(energies), np.concatenate(overlaps)))
-    basis = np.flatnonzero(counts == pairs)
+    basis = sectors[pairs]
     matrix = real_sparse(xyz_hamiltonian(sites, 1.5, 1.5))[basis][:, basis].toarray()
     energy, vectors = eigh(matrix, driver="evd")
     projected = bell[basis]
