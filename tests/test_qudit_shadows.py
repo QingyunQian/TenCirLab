@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import tensorcircuit as tc
 
-from tencirlab import mps_sampling, qudit_shadows as qs
+from tencirlab import mps_sampling, qudit_clifford as qc, qudit_shadows as qs
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -47,7 +47,7 @@ def _dense_ref_shadow_norm_n2(d: int, n_magic: int, op: np.ndarray) -> float:
 
 @pytest.mark.parametrize("d", [2, 3, 5])
 def test_mub_unitaries_and_local_shadow_unbiasedness(d: int) -> None:
-    mubs = np.asarray(qs.qudit_mub_unitaries(d))
+    mubs = np.asarray(qc.qudit_mub_unitaries(d))
     assert mubs.shape == (d + 1, d, d)
     for u in mubs:
         np.testing.assert_allclose(u @ u.conj().T, np.eye(d), atol=1e-13)
@@ -66,7 +66,7 @@ def test_mub_unitaries_and_local_shadow_unbiasedness(d: int) -> None:
     else:
         circ = tc.QuditCircuit(2, dim=d)
         circ.h(0)
-        circ.any(0, unitary=qs.qudit_magic_t(d))
+        circ.any(0, unitary=qc.qudit_magic_t(d))
         circ.csum(0, 1)
     psi = np.asarray(circ.state())
     rho = np.outer(psi, psi.conj())
@@ -159,7 +159,7 @@ def test_local_mub_mps_sampler_matches_exact_and_sample_mps() -> None:
 
 @pytest.mark.parametrize("d", [3, 5, 7, 11, 13, 17, 19])
 def test_stochastic_lagrangian_and_stabilizer_shadow_norm(d: int) -> None:
-    basis = qs.stochastic_lagrangian_basis(d)
+    basis = qc.stochastic_lagrangian_basis(d)
     assert basis.shape == (2 * (d + 1), 3, 6)
     # All subspaces are distinct
     assert len({b.tobytes() for b in basis}) == 2 * (d + 1)
@@ -220,7 +220,7 @@ def test_stabilizer_shadow_norm_matches_bruteforce_cl1() -> None:
         assert len(cl1) == expected_order
         o0 = np.diag([1.0] + [0.0] * (d - 1)).astype(np.complex128) - np.eye(d) / d
         h_mat = np.asarray(tc.quditgates.h_matrix_func(d), dtype=np.complex128)
-        t_gate = np.asarray(qs.qudit_magic_t(d), dtype=np.complex128)
+        t_gate = np.asarray(qc.qudit_magic_t(d), dtype=np.complex128)
         for k in (0, 1):
             layer = h_mat @ t_gate if k == 1 else np.eye(d, dtype=np.complex128)
             q_mat = np.zeros((d, d), dtype=np.complex128)

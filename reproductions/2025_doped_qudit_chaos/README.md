@@ -101,8 +101,13 @@ $$
 1+\frac{D}{24}\left[(D^2-3D-10)\lambda_+^t-(D^2+3D-10)\lambda_-^t\right].
 $$
 
-The implementation factors the difference with hyperbolic functions so that
-nearly equal powers remain distinguishable up to $N=24$. The horizontal
+The archived `plot_otoc.ipynb` ([Zenodo](https://doi.org/10.5281/zenodo.17201805))
+switches to its large-$N$ approximation for $N=16, 20, 24$. This implementation
+evaluates the exact two-eigenvalue expression at all sizes, factoring the
+difference with hyperbolic functions so that nearly equal powers remain
+distinguishable up to $N=24$ (on the stored grids for $N=16, 20, 24$, the
+leading large-$D$ form $1 + D^2(t-1)(2/5)^t/4$ differs by at most
+$5.4\times10^{-15}$ in $\log_{10}$ units). The horizontal
 coordinate in both panels is the density $q$, starting at $2/N$ in steps of
 0.01. The paper prints $N_T$ on panel (a). The reproduction labels it $N_T/N$ to
 match the plotted values. The maximum discrepancy
