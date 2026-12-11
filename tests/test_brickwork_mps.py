@@ -108,3 +108,41 @@ def test_lbfgs_backtracks_from_nan():
         state = step(init(gates))
         np.testing.assert_allclose(state.unitaries, gates)
         np.testing.assert_allclose(step(state).value, init(gates).value)
+
+
+def test_brickwork_string_overlaps():
+    """Check both boundaries, complex bra conjugation and a nonunitary map."""
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        rng = np.random.default_rng(17)
+        states = rng.normal(size=(4, 2))
+        gate = np.eye(4) + 0.2j * rng.normal(size=(4, 4))
+        outside = np.array([1.0, 0.4])
+        probes = np.array([[0.2, 1j], [0.8, -0.6]])
+        ratios = bm.brickwork_string_overlaps(
+            states,
+            gate,
+            outside,
+            probes,
+            start=1,
+            width=3,
+            steps=2,
+            bond_dim=4,
+            first_parity=1,
+        )
+        odd = np.kron(np.eye(2), np.kron(gate, np.eye(2)))
+        period = np.kron(gate, gate) @ odd
+        state = np.kron(np.kron(*states[:2]), np.kron(*states[2:]))
+
+        def overlap(row):
+            return np.vdot(np.kron(np.kron(*row[:2]), np.kron(*row[2:])), state)
+
+        for result in ratios:
+            expected = []
+            for length in range(1, 4):
+                row = [
+                    [outside] + [bra] * length + [outside] * (3 - length)
+                    for bra in probes
+                ]
+                expected.append([overlap(bra) / overlap([outside] * 4) for bra in row])
+            np.testing.assert_allclose(result, expected, atol=1e-11)
+            state = period @ state

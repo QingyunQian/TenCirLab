@@ -18,6 +18,8 @@ Every function is differentiable through the truncations, as used for variationa
 state preparation by R. Cioli and D. A. Korbany, arXiv:2612.04521.
 """
 
+from functools import partial
+
 import jax
 import jax.numpy as jnp
 import tensorcircuit as tc
@@ -183,3 +185,76 @@ def product_layer(states: jax.Array) -> jax.Array:
     unitaries = q * phases[:, None, :]
     pairs = jnp.einsum("iab,icd->iacbd", unitaries[0::2], unitaries[1::2])
     return pairs.reshape(1, states.shape[0] // 2, dim * dim, dim * dim)
+
+
+def _string_overlaps(state, background, probes, start, width):
+    """Contract all consecutive lengths with common left and right environments."""
+    env = jnp.zeros(state.shape[1], jnp.result_type(state, background)).at[0].set(1)
+    outside = jnp.einsum("lasb,s->lab", state, background.conj())
+
+    def propagate(x, matrix):
+        y = matrix @ x
+        y = y / jnp.linalg.norm(y)
+        return y, y
+
+    left, _ = jax.lax.scan(propagate, env, outside[:start].swapaxes(1, 2))
+    _, right = jax.lax.scan(propagate, env, outside[start + 1 :], reverse=True)
+    right = jnp.concatenate([right, env[None]])[:width]
+    bras = jnp.concatenate([background[None], probes]).conj()
+
+    def insert(x, pair):
+        site, rest = pair
+        x = jnp.einsum("ka,asb,ks->kb", x, site, bras)
+        values = x @ rest
+        return x, values[1:] / values[0]
+
+    initial = jnp.broadcast_to(
+        left.astype(jnp.result_type(bras, left)), (len(bras), len(left))
+    )
+    return jax.lax.scan(insert, initial, (state[start : start + width], right))[1]
+
+
+@partial(
+    jax.jit, static_argnames=("start", "width", "steps", "bond_dim", "first_parity")
+)
+def brickwork_string_overlaps(
+    states: jax.Array,
+    gate: jax.Array,
+    background: jax.Array,
+    probes: jax.Array,
+    *,
+    start: int,
+    width: int,
+    steps: int,
+    bond_dim: int,
+    first_parity: int = 0,
+) -> jax.Array:
+    """
+    Measure product strings in an open, spatially homogeneous brickwork circuit.
+
+    Evolve the product of the rows of states using the two-site map gate on
+    both parities. Replace the background bra by each probe on 1 through
+    width consecutive sites beginning at start. Divide by the all-background
+    overlap to cancel the common scale of a nonunitary evolution. The result
+    has shape (steps + 1, width, probes), including the input. As in
+    apply_brickwork, the parallel Schmidt truncation is approximate.
+    """
+    states = jnp.asarray(states, dtype=jnp.result_type(states, gate))
+    n, d = states.shape
+    tensors = (
+        jnp.zeros((n, bond_dim, d, bond_dim), states.dtype).at[:, 0, :, 0].set(states)
+    )
+    schmidt = jnp.zeros((n + 1, bond_dim), states.real.dtype).at[:, 0].set(1)
+    gates = jnp.broadcast_to(gate, (n // 2, *gate.shape))
+
+    def measure(state):
+        return _string_overlaps(state, background, probes, start, width)
+
+    def period(carry, _):
+        x, w = carry
+        x, w, _ = _layer(x, w, gates, first_parity)
+        x, w, _ = _layer(x, w, gates, 1 - first_parity)
+        return (x, w), measure(x)
+
+    _, rows = jax.lax.scan(period, (tensors, schmidt), None, length=steps)
+    return jnp.concatenate([measure(tensors)[None], rows])
