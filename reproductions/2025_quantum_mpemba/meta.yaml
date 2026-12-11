@@ -1,0 +1,70 @@
+title: "Quantum Mpemba Effect in Random Circuits"
+arxiv_id: "2405.14514"
+url: "https://arxiv.org/abs/2405.14514"
+year: 2025
+authors: ["Xhek Turkeshi", "Pasquale Calabrese", "Andrea De Luca"]
+tags: [many-body-physics, random-circuit, entanglement, qudit]
+features: [u1-circuit, qudit-circuit, jit, vmap, scan]
+components: [tencirlab.brickwork_mps, tencirlab.entanglement, tencirlab.random_circuits, tencirlab.scaling]
+contributors: ["QingyunQian"]
+status: reproduced
+scales:
+  test: {device: cpu, runtime: "65 s cold on four shared CPU cores", memory: "617 MiB peak RSS"}
+  default: {device: gpu, runtime: "Estimated 2 h 5 min sequentially, including 18 min 17 s on one GPU", memory: "1.53 GiB peak JAX allocation on GPU, 666 MiB peak RSS per CPU worker"}
+  paper: {device: gpu, runtime: "Estimated 2 h 32 min sequentially, including 44 min of GPU sampling", memory: "About 1.53 GiB in JAX on GPU at fixed batch size"}
+card_title: "Quantum Mpemba effect in charge-conserving circuits"
+summary: "A more strongly tilted ferromagnet can restore symmetry sooner. Its crossing time grows quadratically with subsystem size."
+setup: >-
+  Average the two-copy charge-preserving Haar gate analytically and evolve
+  its six- or eight-dimensional local representation with a brickwork MPS.
+  Measure boundary swap strings with discrete charge projection and a
+  central spin-raising operator. Sample independent qubit and four-level
+  circuits for the quenched and annealed averages, using the same gates
+  across tilts. Check the ring update by coherently recombining all seven
+  sectors of a six-spin U1Circuit and checking the half-chain Rényi entropy
+  conditional on total charge three.
+description: >-
+  Figures 1(a–d), 3(a,b), S2(a–c) and S3 use the published chain lengths
+  and subsystem sizes. At N = 512 and N_A = 16 the crossings occur at
+  151 and 95 periods (archive 151 and 94). The asymmetry RMS difference
+  is 0.00540 in 1(a) and 0.00257 and 0.00287 for the two averages in 1(b).
+  Across 128 crossing times in 1(c) the largest discrepancy is 8 periods.
+  Natural-log RMS errors are 0.00991 in 1(d) and 0.0101 in the visible
+  range of 3. The curves use the archive ladder-operator normalization.
+  Figure 3 starts with the projected two-copy value, reduced by a factor
+  of two from the bare spin value. The S2 comparisons use digitized curves.
+  S3 has an RMS difference of 0.00227.
+  Fixed bond dimensions replace adaptive truncation. The sampled panels
+  use 2,048, 562 and 1,024 circuits. The two larger tilts in S2(c)
+  exchange order only at the final point by 1.9 paired standard errors.
+  Figure 2 illustrates the analytical argument and has no numerical target.
+paper_scale: >-
+  The longest two-copy calculation uses N = 1,024, 405 samples in time
+  and bond dimension 16. The 0.6 tilt took 635 s at N = 512 and 1,137 s
+  at N = 1,024 on four shared CPU cores with concurrent workers.
+  The four-level operator calculation uses up to bond dimension 48.
+  The default CPU stages ran in parallel over about 24 min with up to 666 MiB peak RSS
+  per worker. The GPU stages took 1,097 s including compilation, with
+  peak JAX allocation 1.53 GiB. Warm batches of 16, 2 and 64 circuits at
+  N = 20, 12 and 8 took 1.26, 3.32 and 1.25 s, including all three tilts.
+  At fixed batch sizes, 10,000, 1,000 and 10,000 circuits take about 44 min
+  on one GPU plus compilation. The middle count follows the S2(a) caption.
+  The other two use the general sampling threshold in the supplement.
+  The measured times of the retained CPU traces sum to 6,332 s under
+  contention. Using this conservative serial estimate plus calibration,
+  reduction and plotting gives about 2 h 5 min for the sequential default
+  command and 2 h 32 min for the paper command at the same MPS cutoffs.
+references:
+  - path: reference/published.npz
+    source: >-
+      Figure 1 and 3 columns selected and differenced from Xhek Turkeshi,
+      Data and Code for "Quantum Mpemba Effect in Random Circuits" (2025),
+      https://doi.org/10.5281/zenodo.15710877 (CC BY 4.0).
+      S2 and S3 coordinates digitized from Turkeshi, Calabrese and De Luca,
+      https://arxiv.org/pdf/2405.14514v2, pp. 15–16.
+outputs:
+  - {target: "Figure 1(a–d) · Entanglement asymmetry, crossing times and operator spreading", path: outputs/figure1.png}
+  - {target: "Figure 3(a,b) · Spin-raising signal at small and large tilts with two colors", path: outputs/figure3.png}
+  - {target: "Figure S2(a–c) · Four-level circuits and the large-chain prediction", path: outputs/figureS2.png}
+  - {target: "Figure S3 · Tilted antiferromagnets at 256 spins", path: outputs/figureS3.png}
+  - {target: "Time series, circuit purities, bootstrap errors, crossing times, fits and charge-sector checks", path: outputs/observables.npz}

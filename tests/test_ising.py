@@ -3,11 +3,13 @@
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 import tensorcircuit as tc
 
 from tencirlab.ising import (
     ising_boundary_correlation,
     ising_measurement_observables,
+    ising_sample_means,
     sample_ising_spins,
     stripe_edges,
     swendsen_wang_step,
@@ -94,3 +96,111 @@ def test_zero_strength_recovers_prior_boundary_moments():
         np.testing.assert_allclose(
             observed, np.broadcast_to(expected, (2, 4)), atol=1e-12
         )
+
+
+@pytest.mark.parametrize(
+    ("dtype", "impl", "iid", "chains", "batch"),
+    [
+        ("complex64", "threefry2x32", True, 3, 8),
+        ("complex64", "rbg", False, 5, 3),
+        ("complex128", "threefry2x32", False, 3, 8),
+        ("complex128", "rbg", True, 5, 3),
+    ],
+)
+def test_ising_sample_means_against_explicit_chains(dtype, impl, iid, chains, batch):
+    with tc.runtime_backend("jax"), tc.runtime_dtype(dtype):
+        nodes, draws, burn, thin = 5, 5, 2, 2
+        beta = jnp.asarray(0.0 if iid else 0.37)
+        edges = jnp.stack((jnp.arange(nodes - 1), jnp.arange(1, nodes)), axis=1)
+        key = jax.random.key(221, impl=impl)
+        rate = -jnp.expm1(-2 * beta)
+
+        def measure(first, spins):
+            # Record numbers also check draw-major placement across the last tile.
+            records = first + jnp.arange(len(spins))
+            return jnp.stack((spins[:, 0], spins[:, -1], records), axis=-1)
+
+        actual = jax.jit(
+            lambda k: ising_sample_means(
+                k,
+                beta,
+                edges,
+                measure,
+                nodes=nodes,
+                chains=chains,
+                draws=draws,
+                burn=burn,
+                thin=thin,
+                batch_size=batch,
+                iid_prior=iid,
+            )
+        )(key)
+        tile_size = min(chains, batch)
+        block_draws = min(draws, batch // tile_size)
+        tiles = []
+        for tile, first in enumerate(range(0, chains, tile_size)):
+            seed = key if tile_size == chains else jax.random.fold_in(key, tile)
+            if iid:
+                parts = [
+                    jax.random.bernoulli(
+                        jax.random.fold_in(seed, d),
+                        0.5,
+                        (block_draws, tile_size, nodes),
+                    )
+                    for d in range(0, draws, block_draws)
+                ]
+                samples = 2 * np.concatenate(parts)[:draws].astype(np.int8) - 1
+            else:
+                initial, seed = jax.random.split(seed)
+                spins = (
+                    2
+                    * jax.random.bernoulli(initial, 0.5, (tile_size, nodes)).astype(
+                        jnp.int8
+                    )
+                    - 1
+                )
+                retained = []
+                for sweep in range(burn + thin * draws):
+                    seed, steps = jax.random.split(seed)
+                    spins = jnp.stack(
+                        [
+                            swendsen_wang_step(k, s, edges, rate)
+                            for k, s in zip(jax.random.split(steps, tile_size), spins)
+                        ]
+                    )
+                    if sweep >= burn and (sweep - burn + 1) % thin == 0:
+                        retained.append(np.asarray(spins))
+                samples = np.stack(retained)
+            records = np.arange(draws)[:, None] * chains + first + np.arange(tile_size)
+            tiles.append(
+                np.stack((samples[..., 0], samples[..., -1], records), axis=-1).mean(0)
+            )
+        np.testing.assert_allclose(actual, np.concatenate(tiles)[:chains], atol=1e-6)
+        assert actual.dtype == jnp.float32
+
+
+@pytest.mark.parametrize(
+    ("dtype", "impl", "tolerance"),
+    [("complex64", "rbg", 3e-6), ("complex128", "threefry2x32", 1e-12)],
+)
+def test_measurement_fields_share_bond_noise(dtype, impl, tolerance):
+    with tc.runtime_backend("jax"), tc.runtime_dtype(dtype):
+        h, v = stripe_edges(3)
+        spins = (
+            2
+            * jax.random.bernoulli(jax.random.key(18, impl=impl), 0.5, (5, 8)).astype(
+                jnp.int8
+            )
+            - 1
+        )
+        key = jax.random.key(31, impl=impl)
+        strengths, windows = jnp.array([0.30, 0.39, 0.7]), jnp.array([4, 1, 1])
+        combined = ising_measurement_observables(
+            key, spins, h, v, 0.37, strengths, window=windows
+        )
+        separate = [
+            ising_measurement_observables(key, spins, h, v, 0.37, g, window=w)
+            for g, w in zip(strengths, windows)
+        ]
+        np.testing.assert_allclose(combined, separate, atol=tolerance, rtol=0)
+        assert combined.dtype == strengths.dtype

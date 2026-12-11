@@ -80,6 +80,9 @@ features:
   circuit:
     label: "Circuit Simulation"
     api: "tc.Circuit"
+  u1-circuit:
+    label: "U(1) Circuit"
+    api: "tc.U1Circuit"
   qudit-circuit:
     label: "Qudit Circuit"
     api: "tc.QuditCircuit"
