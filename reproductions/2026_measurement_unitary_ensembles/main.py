@@ -355,10 +355,11 @@ def kernels(n):
 
     @jax.jit
     def pe_distance(state, gates, masks, uniforms):
-        delta = (
-            projected_moment(history(state, gates, masks, uniforms), 4) - jnp.eye(5) / 5
+        return tc.quantum.trace_distance(
+            projected_moment(history(state, gates, masks, uniforms), 4),
+            jnp.eye(5) / 5,
+            eps=0.0,
         )
-        return jnp.sum(jnp.abs(jnp.linalg.eigvalsh(delta))) / 2
 
     return prepare, pe_distance, history
 

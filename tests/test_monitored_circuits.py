@@ -1,8 +1,11 @@
 """Check a monitored Bell pair and its conditional fourth moment."""
 
+from functools import partial
+
 import jax
 import jax.numpy as jnp
 import numpy as np
+import tensorcircuit as tc
 
 from tencirlab.measurement_instruments import (
     bloch_operators,
@@ -11,7 +14,6 @@ from tencirlab.measurement_instruments import (
     fourth_moment_bounds,
     measurement_routes,
     qubit_moment_references,
-    trace_distance,
 )
 from tencirlab.monitored_circuits import evolve
 
@@ -52,7 +54,8 @@ def test_unmeasured_pure_probe_retains_bloch_moments():
 
 
 def test_fourth_moment_bounds_and_references():
-    with jax.enable_x64():
+    trace_distance = partial(tc.quantum.trace_distance, eps=0.0)
+    with jax.enable_x64(), tc.runtime_backend("jax"):
         basis = dicke_basis(4)
         assert isinstance(basis, jax.Array)
         np.testing.assert_allclose(basis.T @ basis, np.eye(5), atol=1e-12)

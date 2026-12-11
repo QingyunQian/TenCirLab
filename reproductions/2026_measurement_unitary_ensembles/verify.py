@@ -3,6 +3,7 @@
 import argparse
 from collections import defaultdict
 import csv
+from functools import partial
 from itertools import product
 import json
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import tensorcircuit as tc
 
-from main import (  # pylint: disable=no-name-in-module
+from main import (
     SCALES,
     SEED,
     SIZE_RATES,
@@ -30,13 +31,13 @@ from tencirlab.measurement_instruments import (
     fourth_moment_bounds,
     measurement_routes,
     qubit_moment_references,
-    trace_distance,
 )
 from tencirlab.monitored_circuits import evolve, two_qubit_cliffords
 from tencirlab.projected_ensembles import projected_moment
 from tencirlab._reproduction_io import add_output_argument, output_directory
 
 HERE = Path(__file__).resolve().parent
+trace_distance = partial(tc.quantum.trace_distance, eps=0.0)
 
 
 def tensor_power(matrix, k):

@@ -23,7 +23,7 @@ README.md  AGENTS.md  CLAUDE.md  LICENSE  NOTICE  pyproject.toml
 tencirlab/            the package
 reproductions/        one folder per paper, plus README.md and taxonomy.yaml
 tests/                component tests
-scripts/              metadata check, reproduction runner, website generator
+scripts/              metadata check, lint and reproduction runners, website generator
 docs/                 vision, autonomy, architecture, records/, and site/ (website configuration)
 .agents/skills/       agent workflows
 .agents/memory/       durable lessons, indexed by .agents/memory/index.md
@@ -134,6 +134,7 @@ A reproduction folder tracks only the files listed below. `scripts/check_meta.py
 - `meta.yaml` and an optional `README.md`.
 - The default scale writes to `outputs/`. The computation never reads these files for resuming, caching, or input to another stage. `figures.py` may read them for plotting, and `verify.py` may check them.
 - The optional `reference/` directory holds citable external data such as a table from the paper, points digitized from a published figure, or public data. Declare every file and its `source` under `references` in `meta.yaml`. Only `verify.py` and `figures.py` may read these files for comparison. Data from our own runs, including a migrated original's outputs, cannot be stored as references or metadata.
+- Each file in `outputs/` and `reference/` is at most 2 MiB (2,097,152 bytes) ([decision 0020](records/decisions/0020-reference-file-size.md)).
 
 ```yaml
 references:
@@ -179,7 +180,7 @@ The design targets the paper's scale whatever scale is run; see [Paper Scale](..
 
 ### Size Budget
 
-- Count the lines in `main.py`, excluding blank lines, comments, and docstrings. For temporarily exempt folders, count every `.py` file except `verify.py` and `figures.py`. `scripts/check_meta.py` prints the counted and plotting lines of every reproduction.
+- Count the lines in `main.py`, excluding blank lines, comments, and docstrings. For temporarily exempt folders, count every `.py` file except `verify.py` and `figures.py`. `scripts/check_meta.py` prints the counted, plotting, and verification lines of every reproduction. The `verify.py` count has no limit; reviewers use it to notice analysis drifting there.
 - The plotting file is `figures.py`, one per reproduction (see [Figures](#figures)). Making a figure look like the paper's takes lines, so it has no limit; `scripts/check_meta.py` reports its lines separately. Keep computation out of it: simulation and any analysis whose results are saved belong in counted code, while a short fit that only draws a guide line on a figure may stay.
 - Target around 200 counted lines. A reproduction that needs 300 lines can use them. Above 400, `meta.yaml` must give a `budget_note` explaining why the rest cannot be a component. The note applies only to length. Reviewers use the counted length to guide how closely they look for code that could be reused.
 - Shorten code by moving reusable units into components. Never shorten it by merging unrelated steps, packing logic into dense expressions, or other contortions that make it harder to read.
@@ -203,7 +204,7 @@ and output-path utilities. The existing 400-line check still uses the reproducti
 
 | Job | Trigger | Runs |
 |---|---|---|
-| `ci` | every pull request and push to `main` | `black --check`, `pylint`, `pytest tests/`, metadata check, size budget, folder contents, import direction, local home-directory paths in tracked files, and at `--scale test`, cold, every reproduction whose folder changed or that imports a changed `tencirlab/` module, directly or through other modules (all of them when `tencirlab/__init__.py`, `scripts/`, or the dependencies change), with its `verify.py` |
+| `ci` | every pull request and push to `main` | `black --check`, `pylint` (`scripts/lint.py`: one run for `tencirlab/`, `tests/`, and `scripts/`, and one per reproduction), `pytest tests/`, metadata check, size budget, folder contents, import direction, local home-directory paths in tracked files, and at `--scale test`, cold, every reproduction whose folder changed or that imports a changed `tencirlab/` module, directly or through other modules (all of them when `tencirlab/__init__.py`, `scripts/`, or the dependencies change), with its `verify.py` |
 | `nightly` | schedule | every reproduction at `--scale test`, cold, and every `verify.py`, against that day's `tensorcircuit-nightly`; opens an issue on failure |
 | `site` | every pull request (build only) and push to `main` | build the website with `--strict`; publish it on push to `main` |
 | full rerun | weekly, on a maintainer GPU machine, from `main` only | every reproduction at `default` scale, compared against the stored numerical outputs |
@@ -221,7 +222,7 @@ The website, [tensorcircuit.github.io/TenCirLab](https://tensorcircuit.github.io
 - **About**: the project documents (`docs/`, `reproductions/README.md`, `AGENTS.md`, contributing).
 - **Trends** (number of reproductions, reproduction size, and component reuse over time) are added once there is a history worth plotting.
 
-It uses MkDocs Material, as TenCirPauli does, with mkdocstrings for the component reference and a little JavaScript for the gallery filters. Every page is generated at build time by the MkDocs hook `scripts/website.py` from `meta.yaml`, `taxonomy.yaml`, the reproduction folders, `tencirlab/`, and `docs/`; the configuration, home-page text, and styles are in `docs/site/`. Nothing generated is stored in Git, so a merged reproduction appears on the site without further work. The text fields of `meta.yaml` are rendered as Markdown. To preview:
+It uses MkDocs Material, as TenCirPauli does, with mkdocstrings for the component reference and a little JavaScript for the gallery filters. Every page is generated at build time by the MkDocs hook `scripts/website.py` from `meta.yaml`, `taxonomy.yaml`, the reproduction folders, `tencirlab/`, and `docs/`; the configuration, home-page text, and styles are in `docs/site/`. Nothing generated is stored in Git, so a merged reproduction appears on the site without further work. The text fields of `meta.yaml` are rendered as Markdown. Formulas in `$...$` and `$$...$$` are typeset with MathJax, served from the site ([decision 0022](records/decisions/0022-math-on-the-website.md)); inside a table row, write a vertical bar as `\lvert` or `\rvert`. To preview:
 
 ```bash
 pip install -r docs/site/requirements.txt

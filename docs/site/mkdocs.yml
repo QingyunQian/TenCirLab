@@ -17,6 +17,7 @@ validation:
 
 theme:
   name: material
+  custom_dir: overrides
   font: false
   icon:
     logo: material/atom
@@ -48,6 +49,10 @@ theme:
 
 plugins:
   - search
+  # Serves MathJax (overrides/main.html) from the site: downloaded at build
+  # time, so readers make no third-party requests.
+  - privacy:
+      assets_include: ["cdn.jsdelivr.net/*"]
   - mkdocstrings:
       handlers:
         python:
@@ -68,6 +73,8 @@ markdown_extensions:
   - attr_list
   - md_in_html
   - tables
+  - pymdownx.arithmatex:
+      generic: true
   - pymdownx.details
   - pymdownx.highlight
   - pymdownx.superfences
