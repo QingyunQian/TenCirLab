@@ -139,6 +139,7 @@ def _period(tensors, schmidt, gates):
 
 
 def _apply_layers(tensors, gates):
+    tensors = tensors.astype(jnp.result_type(tensors, gates))
     state, _, log_norm, _ = _period(tensors, _product_weights(tensors), gates)
     return state, log_norm
 
@@ -162,6 +163,7 @@ def brickwork_observations(
     The last column diagnoses saturation of the working bond capacity.
     """
     state = _mps.pad_mps(start)
+    state = state.astype(jnp.result_type(state, gates))
     weights = _product_weights(state)
 
     def step(carry, _):
@@ -169,7 +171,7 @@ def brickwork_observations(
         return (tensors, schmidt), (observe(_mps.site_tensors(tensors)), spectrum)
 
     _, (values, spectra) = jax.lax.scan(step, (state, weights), None, length=periods)
-    values = jnp.concatenate((observe(start)[None], values))
+    values = jnp.concatenate((observe(_mps.site_tensors(state))[None], values))
     spectra = jnp.concatenate((weights.max(axis=0)[None], spectra))
     return values, spectra
 
@@ -247,7 +249,11 @@ def _overlap(bra, ket):
         a, b = sites
         return jnp.einsum("ab,asc,bsd->cd", env, a.conj(), b), None
 
-    env = jnp.zeros((bra.shape[1], ket.shape[1]), ket.dtype).at[0, 0].set(1)
+    env = (
+        jnp.zeros((bra.shape[1], ket.shape[1]), jnp.result_type(bra, ket))
+        .at[0, 0]
+        .set(1)
+    )
     env, _ = jax.lax.scan(step, env, (bra, ket))
     return env[0, 0]
 

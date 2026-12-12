@@ -20,6 +20,15 @@ def test_slater_born_distribution():
 
     amplitudes = jax.vmap(slater_amplitude, (None, 0))(orbitals, jnp.asarray(states))
     np.testing.assert_allclose(amplitudes, expected, atol=1e-6)
+    for dtype in (jnp.uint8, jnp.bool_):
+        typed = jax.vmap(slater_amplitude, (None, 0))(
+            orbitals, jnp.asarray(states, dtype=dtype)
+        )
+        np.testing.assert_allclose(typed, expected, atol=1e-6)
+    wrong = jnp.array([[0, 0, 0, 0], [1, 0, 0, 0], [1, 1, 1, 0]], dtype=jnp.uint8)
+    np.testing.assert_allclose(
+        jax.vmap(slater_amplitude, (None, 0))(orbitals, wrong), 0, atol=0
+    )
     draw = jax.jit(jax.vmap(slater_sample, (None, 0)))
     samples = np.asarray(draw(orbitals, jax.random.split(jax.random.key(7), 16_384)))
     np.testing.assert_array_equal(samples.sum(axis=1), 2)

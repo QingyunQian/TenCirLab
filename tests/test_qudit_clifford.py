@@ -73,3 +73,13 @@ def test_qutrit_purities():
     expected = np.array([np.sum(overlaps**3).real, np.sum(abs(overlaps) ** 4)]) / 9
     actual = qc.qutrit_stabilizer_purities(jnp.asarray(psi.reshape(3, 3)))
     np.testing.assert_allclose(actual, expected, atol=1e-13)
+
+
+def test_qubit_magic_t_respects_coeff():
+    t = np.diag([1.0, np.exp(0.25j * np.pi)])
+    np.testing.assert_allclose(qc.qudit_magic_t(2, coeff=0), np.eye(2), atol=1e-15)
+    np.testing.assert_allclose(qc.qudit_magic_t(2, coeff=1), t, atol=1e-15)
+    np.testing.assert_allclose(qc.qudit_magic_t(2, coeff=-1), t.conj().T, atol=1e-15)
+    np.testing.assert_allclose(
+        qc.qudit_magic_t(2, coeff=2), np.diag([1.0, 1j]), atol=1e-15
+    )
