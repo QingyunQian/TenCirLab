@@ -250,8 +250,23 @@ def verify_output(values, published_default=False):
         np.testing.assert_array_equal(
             np.isfinite(values["size_zz"]).sum(axis=1), [101] * 5 + [32]
         )
+    for key in (
+        "map_zz",
+        "trace_zz",
+        "cut_zz",
+        "thermal_blockade",
+        "thermal_full",
+        "island",
+        "ed9_obs",
+        "short_zz",
+        "long_zz",
+        "diag_zz",
+        "loss_nn",
+        "loss_sem",
+        "tebd_trace",
+    ):
+        assert np.isfinite(values[key]).all(), f"non-finite values in {key}"
     assert np.all(values["loss_sem"] >= 0)
-    assert np.isfinite(values["map_zz"]).all()
     # Published partial runs retain their own axes and missing-data masks.
     reference = Path(__file__).resolve().parent / "reference" / "published.npz"
     if reference.is_file():
@@ -280,10 +295,14 @@ def verify_output(values, published_default=False):
                             np.mean(np.diff(history, axis=0) ** 2, axis=-1)
                         )
                         assert np.all(np.diff(spacing, axis=0) < 0)
+        if published_default:
+            assert len(residuals) == 28, len(residuals)
         for key, (count, total, rms, worst) in residuals.items():
             print(f"{key:24s} {count:4d}/{total:<4d} RMS {rms:.6g} max {worst:.6g}")
-            if not count:
-                continue
+            assert count > 0, (key, count, total)
+            if published_default:
+                expected = 32 if key == "ED9b N=20" else total
+                assert count == expected, (key, count, expected)
             limits = {
                 "2a": 0.001,
                 "2d cut_zz": 0.0001,

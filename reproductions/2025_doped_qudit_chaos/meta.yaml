@@ -1,6 +1,7 @@
 title: "Quantum Complexity and Chaos in Many-Qudit Doped Clifford Circuits"
 arxiv_id: "2506.02127"
-url: "https://arxiv.org/abs/2506.02127"
+journal: "Quantum 9, 1956 (2025)"
+url: "https://doi.org/10.22331/q-2025-12-24-1956"
 year: 2025
 authors: ["Beatrice Magni", "Xhek Turkeshi"]
 tags: [qudit, random-circuit, tensor-network, entanglement]
