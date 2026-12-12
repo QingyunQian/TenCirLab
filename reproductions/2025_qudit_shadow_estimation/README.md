@@ -41,31 +41,32 @@ estimators match exact analytical benchmarks (see detailed notes below).
 
 *Figure 2* in the Letter is a schematic circuit diagram and is out of scope.
 
-## Method & Reusable Component
+## Method & Reusable Components
 
-The reusable JAX component `tencirlab/qudit_shadows.py` (with static integer
-$\mathbb{F}_d$ setup in NumPy) provides:
+The calculation combines `tencirlab.qudit_clifford` and `tencirlab.qudit_shadows`.
+Both use JAX for tensor operations and NumPy for static integer $\mathbb{F}_d$ setup.
 
-1. **Magic gates, complete stabilizer MUBs, and local MPS shadows**:
-   `qudit_magic_t`, `qudit_mub_unitaries` (reusing `tc.quditgates.h_matrix_func`
-   for the Fourier gate), lookup-table estimators `local_shadow_lookup_1site` /
-   `local_shadow_lookup_2site`. The paper-specific cumulative AKLT energy
-   reduction lives in `main.py`.
-2. **Exact third-moment stochastic Lagrangian commutant (odd primes $d \ge 3$)**:
-   `stochastic_lagrangian_basis` enumerates all $2(d + 1)$ subspaces of
-   $\Sigma_{3,3}(d)$ in $O(d)$ integer $\mathbb{F}_d$ setup; `clifford_orbit_kappa_hat`
-   solves the overflow-safe Gram system $d^{n(g_{ij}-3)}$ via minimum-norm
-   `jax.numpy.linalg.lstsq` (handling the exact rank-$(2d + 1)$ $n = 1$ case);
-   `prepare_shadow_norm_plan`
-   decomposes $\Sigma_{3,3}(d)$ for traceless Hermitian operators into
+1. **Magic gates, complete stabilizer MUBs, and local MPS shadows**
+   `qudit_clifford` provides `qudit_magic_t` and `qudit_mub_unitaries` (reusing
+   `tc.quditgates.h_matrix_func` for the Fourier gate). The lookup-table estimators
+   `local_shadow_lookup_1site` and `local_shadow_lookup_2site` live in
+   `qudit_shadows`. The paper-specific cumulative AKLT energy reduction lives
+   in `main.py`.
+2. **Exact third-moment stochastic Lagrangian commutant (odd primes $d \ge 3$)**
+   `qudit_clifford.stochastic_lagrangian_basis` enumerates all $2(d + 1)$ subspaces of
+   $\Sigma_{3,3}(d)$ in $O(d)$ integer $\mathbb{F}_d$ setup. In `qudit_shadows`,
+   `clifford_orbit_kappa_hat` solves the overflow-safe Gram system $d^{n(g_{ij}-3)}$
+   via minimum-norm `jax.numpy.linalg.lstsq` (handling the exact rank-$(2d + 1)$
+   $n = 1$ case). For traceless Hermitian operators, `prepare_shadow_norm_plan`
+   decomposes $\Sigma_{3,3}(d)$ into
    $(d - 1)/2$ $B \leftrightarrow C$-paired direct-sum GEMMs and $(d + 1)/2$
    conjugate-paired batched $n$-dimensional prime-length DFT convolutions
    for `shadow_norm_dense_batch` (JIT-compiled over the whole chunk), plus
    $O(D \log D)$ FFT convolutions for `shadow_norm_diagonal_batch`.
-3. **Exact global Born sampling**:
-   `symplectic_intersection_probs` and `sample_global_fidelity_shots` (exact
-   Clifford-invariant reduction using a 4-stratum stabilizer-isometry cover over
-   all $(d^2 + 1)(d + 1)$ projective lines in $\mathbb{F}_d^4$ for $k = 2$).
+3. **Exact global Born sampling**
+   `qudit_shadows.symplectic_intersection_probs` and `sample_global_fidelity_shots`
+   use a four-stratum stabilizer-isometry cover over all $(d^2 + 1)(d + 1)$
+   projective lines in $\mathbb{F}_d^4$ for $k = 2$.
 
 AKLT MPS canonicalization at site 0 reuses
 `tc.MPSCircuit(..., center_position=None).get_tensors()`. The open-boundary site

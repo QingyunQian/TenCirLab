@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 import tensorcircuit as tc
 
-from tencirlab import qudit_shadows as qs
+from tencirlab import qudit_clifford, qudit_shadows as qs
 from tencirlab._reproduction_io import add_output_argument, output_directory
 
 jax.config.update("jax_enable_x64", True)
@@ -23,7 +23,7 @@ def aklt_exact_energy_variance(n_sites: int) -> float:
     sz = np.diag([1.0, 0.0, -1.0]).astype(np.complex128)
     sd = np.kron(sx, sx) + np.kron(sy, sy) + np.kron(sz, sz)
     h_bond = 0.5 * (sd + (sd @ sd) / 3.0 + (2.0 / 3.0) * np.eye(9))
-    mubs = np.asarray(qs.qudit_mub_unitaries(3))
+    mubs = np.asarray(qudit_clifford.qudit_mub_unitaries(3))
     kets = np.conj(mubs)
     projs = np.einsum("bxi,bxj->bxij", kets, np.conj(kets))
     f_tbl = np.asarray(

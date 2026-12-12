@@ -18,7 +18,7 @@ import numpy as np
 import tensorcircuit as tc
 
 import figures
-from tencirlab import qudit_shadows as qs
+from tencirlab import qudit_clifford, qudit_shadows as qs
 from tencirlab.mps_sampling import sample_mps_local_bases
 from tencirlab._reproduction_io import add_output_argument, output_directory
 
@@ -148,7 +148,7 @@ def run_figure3(cfg, key):
     step, n_steps, runs, blk = cfg["f3_grid"]
     sz, h_bond, rc_sm = aklt_bond_and_mps(n_sm)
     _, _, rc_lg = aklt_bond_and_mps(n_lg)
-    mubs = qs.qudit_mub_unitaries(3)
+    mubs = qudit_clifford.qudit_mub_unitaries(3)
     sz_tbl = np.real(np.asarray(qs.local_shadow_lookup_1site(jnp.asarray(sz), mubs)))
     bond_tbl = qs.local_shadow_lookup_2site(jnp.asarray(h_bond), mubs)
 
