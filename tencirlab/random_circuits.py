@@ -39,10 +39,7 @@ def charge_haar_gates(
         return blocks[..., order[:, None], order]
     block_key, phase_key = jax.random.split(key)
     block = haar_gates(block_key, shape, dtype, dim=2)
-    real = jnp.empty((), dtype=dtype).real.dtype
-    phases = jnp.exp(
-        2j * jnp.pi * jax.random.uniform(phase_key, (*shape, 2), dtype=real)
-    )
+    phases = haar_gates(phase_key, (*shape, 2), dtype, dim=1)[..., 0, 0]
     gates = jnp.zeros((*shape, 4, 4), dtype=dtype).at[..., 1:3, 1:3].set(block)
     return gates.at[..., 0, 0].set(phases[..., 0]).at[..., 3, 3].set(phases[..., 1])
 

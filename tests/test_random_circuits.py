@@ -19,6 +19,11 @@ def test_charge_conserving_brickwork():
     for gate in np.asarray(gates).reshape(-1, 4, 4):
         np.testing.assert_allclose(gate.conj().T @ gate, np.eye(4), atol=1e-6)
         np.testing.assert_allclose(gate @ charge, charge @ gate, atol=1e-7)
+    real_gates = np.asarray(charge_haar_gates(jax.random.key(11), (8,), jnp.float32))
+    assert real_gates.dtype == np.float32
+    for gate in real_gates:
+        np.testing.assert_allclose(gate.T @ gate, np.eye(4), atol=1e-6)
+        np.testing.assert_allclose(gate @ charge, charge @ gate, atol=1e-7)
     initial = jnp.eye(16, dtype=jnp.complex64)[5]
     with tc.runtime_backend("jax"), tc.runtime_dtype("complex64"):
         even = brickwork_layer(initial, gates[0], 0)

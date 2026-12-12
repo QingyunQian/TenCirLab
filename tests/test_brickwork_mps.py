@@ -75,6 +75,23 @@ def test_periodic_observations_keep_truncated_schmidt_weights():
         assert spectrum.shape == (4, 2) and jnp.all(spectrum[1:, -1] > 0)
 
 
+def test_real_product_mps_promotes_under_complex_gates():
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        zero = jnp.tile(jnp.array([1.0, 0.0], dtype=jnp.float64), (2, 1))
+        rx = tc.gates.rx_gate(theta=-np.pi / 2).tensor
+        gates = jnp.kron(rx, jnp.eye(2, dtype=jnp.complex128))[None, None]
+        start = bm.product_mps(zero, 2)
+        state, log_norm = bm.apply_brickwork(start, gates)
+        psi = _dense(state) * jnp.exp(log_norm)
+        y0 = jnp.kron(jnp.array([[0, -1j], [1j, 0]]), jnp.eye(2))
+        np.testing.assert_allclose(jnp.vdot(psi, psi).real, 1.0, atol=1e-12)
+        np.testing.assert_allclose(jnp.vdot(psi, y0 @ psi).real, 1.0, atol=1e-12)
+        norms, _ = bm.brickwork_observations(
+            start, gates, 1, lambda t: bm.mps_overlap(t, t).real
+        )
+        np.testing.assert_allclose(norms, [1.0, 1.0], atol=1e-12)
+
+
 def test_truncated_gradient_and_lbfgs():
     with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
         gates, zero, _, target = _setup()
