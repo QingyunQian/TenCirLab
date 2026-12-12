@@ -5,7 +5,7 @@ url: "https://doi.org/10.1038/s41534-026-01193-3"
 year: 2026
 authors: ["Kazuya Shinjo", "Kazuhiro Seki", "Tomonori Shirakawa", "Rong-Yang Sun", "Seiji Yunoki"]
 tags: [floquet-dynamics, many-body-physics, tensor-network, matrix-product-state]
-features: [jit, vmap, scan, autodiff, circuit, pauli-propagation]
+features: [jit, vmap, scan, autodiff, pauli-propagation]
 components: [tencirlab.simple_update, tencirlab.brickwork_mps, tencirlab.pauli_propagation]
 status: partial
 scales:
