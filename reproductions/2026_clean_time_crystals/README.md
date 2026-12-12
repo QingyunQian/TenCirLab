@@ -5,12 +5,13 @@ K. Shinjo, K. Seki, T. Shirakawa, R.-Y. Sun and S. Yunoki,
 The [preprint and supplement](https://arxiv.org/abs/2403.16718v2) include the
 112-spin control.
 
-**Partial.** The simulation recovers the half-frequency line and the field-dependent
-sidebands on the 133-site heavy hexagon. It retains too much magnetization late in
-the drive. This matters most in the thermalizing regime. The simulated signal
-there cannot establish the location of a thermalization crossover.
+**Partial.** All 27 spectra on the 133-site heavy hexagon peak at half
+the drive frequency. All 15 measured sideband offsets agree with the
+paper to within one Fourier bin. The late-time amplitudes in Figure 2
+and in the one-dimensional control still differ appreciably.
+The spectral analysis covers Figure 3(a–d).
 
-![Fourier spectra, envelope frequencies and side-peak intensities](outputs/figure3.png)
+![Fourier spectra and envelope frequencies](outputs/figure3.png)
 
 ## Drive and readout
 
@@ -43,68 +44,96 @@ hardware circuits or error-mitigation calibration are simulated.
 
 ![Short-time validation against the paper's classical simulations](outputs/figure1.png)
 
-At $(\theta_x,\theta_z)=(0.8\pi,0.5\pi)$ we compare the same local
-tensor update at both sizes against the authors' classical references.
-The 28-site graph contains all 30 bonds of the induced subgraph.
-The results below exclude the known initial value.
+At $(\theta_x,\theta_z)=(0.8\pi,0.5\pi)$ the reference curves are the
+paper's classical simulations. We exclude the known initial value.
 
-| Reference | RMS over steps 1–10 | RMS over steps 1–50 |
-| --- | ---: | ---: |
-| 28 spins, paper state vector | 0.0000653 | 0.0614 |
-| 133 spins, paper $\chi=200$ | 0.0000654 | 0.0380 |
+| Calculation | Reference | RMS over steps 1–10 | RMS over steps 1–50 |
+| --- | --- | ---: | ---: |
+| 28 spins, full state vector | State vector | 0.0000165 | 0.0000135 |
+| 133 spins, $\chi=32$ | $\chi=200$ | 0.0000160 | 0.0187 |
 
-The 133-site error over 50 steps falls from 0.0654 at $\chi=8$ to 0.0380
-at $\chi=16$. A separate $\chi=24$ check using a reduced Gram matrix gave
-0.0269. These are truncation diagnostics. The default uses QR and SVD,
-with $\chi=16$ throughout the two-dimensional scan.
+The patch retains all 30 bonds and all $2^{28}$ amplitudes in single
+precision. In the local basis defined by $S=\mathrm{diag}(1,i)$ the
+matrix $S^\dagger R_X S$ is real. Grouping four rotations at a time
+allows the real and imaginary components to evolve separately. Up to
+a global phase the diagonal layer multiplies each bit string by
+$i^{n_1-n_{\rm dw}}$, where $n_1$ counts ones and $n_{\rm dw}$ counts
+edges with unequal bits. The largest absolute error over 50 periods is
+$2.54\times10^{-5}$ against the digitized curve. In a separate check
+on the first 16 patch sites, an unfused double-precision TCNG circuit
+agreed over ten steps to a maximum absolute difference of
+$8.1\times10^{-8}$.
 
-Each site carries the spectra on all incident edges. To update an edge, remove
-one copy of its shared spectrum, compress the degree-three site's spectator
-legs by QR, apply the physical gate and retain the leading singular values.
-The readout contracts each weighted site with its conjugate, approximating
-the environment by independent branches. Loops and truncation break the
-exact tree argument. The paper also iterates identity updates to restore
-Vidal gauge. We omit those sweeps. An offline one-sweep check at $\chi=8$
-for Figure 1(d) changed the step-50 magnetization from $-0.3506$ to $-0.3518$.
-The finite bond dimension and environment approximation both limit the
-long-time comparison.
+For 133 spins we use a double-precision tensor network. The 50-step
+RMS error falls from 0.0380 at $\chi=16$ to 0.0187 at $\chi=32$.
+Each simple update removes one copy of the shared bond spectrum,
+compresses the spectator legs by QR and truncates by SVD. The local
+readout treats the incident branches as independent. The actual graph
+has loops. We omit the paper's iterative identity updates to restore
+Vidal gauge. In a separate $\chi=16$ diagnostic, two such sweeps per
+period gave 0.0391 RMS. The long-time result remains sensitive to the
+bond dimension.
 
 ### Figure 2 · Dynamics across the drive scan
 
 ![Raw and mitigated hardware traces with the TCNG dynamics](outputs/figure2.png)
 
-Cyan circles and gold diamonds are the authors' raw and mitigated values.
-Purple points are independent predictions. The grid below gives magnetization
-RMS differences from the mitigated series over all plotted times.
+We evolve the mean $Z$ in the Heisenberg picture for all 30 field
+pairs. The Ising layer at $-\pi/2$ permutes Pauli strings with signs.
+After the full layer we retain every string whose support fits in a
+connected cluster of at most $K$ vertices, including disconnected
+supports when the connecting sites fit. The on-site rotation uses
+TCNG's one-qubit Pauli transfer matrix. There is no threshold on
+coefficient magnitudes or rescaling of the retained norm. Discarded
+strings can return in the exact dynamics, so this projection can
+distort the envelope.
+
+The main scan uses $K=6$ (1,903,377 coefficients). Repeating at $K=5$
+(306,705) changes individual traces by at most 0.0318 RMS. The $K=6$
+and $\chi=32$ predictions at the Figure 1(d) parameters differ by
+0.0358 RMS over steps 0–50. These checks probe the truncation error
+without using experimental data to set the predictions.
+
+Cyan circles and gold diamonds show the authors' raw and mitigated
+measurements. Purple points show TCNG predictions. The table gives
+RMS differences from the mitigated series over the plotted intervals.
 
 | $\theta_x/\pi$ | $\theta_z=0$ | $\theta_z=0.5\pi$ | $\theta_z=\pi$ |
 | ---: | ---: | ---: | ---: |
-| 0.90 | 0.1760 | 0.1284 | 0.0730 |
-| 0.85 | 0.1883 | 0.1012 | 0.0740 |
-| 0.80 | 0.2806 | 0.1461 | 0.1602 |
-| 0.70 | 0.1577 | 0.0778 | 0.1302 |
+| 0.90 | 0.0846 | 0.1289 | 0.1331 |
+| 0.85 | 0.1285 | 0.1111 | 0.1366 |
+| 0.80 | 0.0810 | 0.0832 | 0.1082 |
+| 0.70 | 0.0270 | 0.0254 | 0.0266 |
 
-The first three rows run to $100T$, the last to $50T$. At $0.7\pi$ and
-zero longitudinal field the RMS magnetization at steps 21–50 is 0.185
-against 0.033 in the paper. An offline bond check at that point gave
-0.271, 0.185 and 0.153 at $\chi=8,16,24$. The trend supports a finite-bond
-effect but does not resolve the difference.
+For (a–i) the pooled RMS is 0.1126 over steps 0–100. It grows from
+0.0326 over steps 1–10 to 0.1354 over steps 51–100. In an independent
+reading of Supplementary Figure S7(a–c), even the authors' $\chi=20$
+simulations differ from the mitigated traces by 0.1752, 0.1284 and
+0.0731 RMS. The $K=6$ results also differ from those simulations by
+0.1073, 0.0263 and 0.0921 RMS. The discrepancy cannot be assigned to
+hardware alone.
 
-### Figure 3 · Fourier analysis
+For (j–l) the pooled RMS is 0.0264 over steps 0–50. The calculation
+recovers the rapid decay at $0.7\pi$, with RMS magnetization of
+0.0058, 0.0019 and 0.0052 over steps 21–50. The corresponding
+experimental values are 0.0327, 0.0237 and 0.0256.
 
-We transform steps $0,\ldots,99$ with a rectangular window and divide the
-magnitude by 100. Step 100 is only used in Figure 2. All 27 spectra have
-their largest peak at $\omega T/(2\pi)=0.5$. The RMS difference over the
-2,700 frequency bins is 0.0132. At zero longitudinal field the central
-heights are 0.819, 0.665 and 0.518 versus 0.660, 0.498 and 0.273.
-The plotted spectra are separated by 0.10, measured from the source axes.
-The caption quotes 0.05. No offset enters the analysis.
+### Figure 3(a–d) · Fourier analysis
 
-For each spectrum take the strongest strict local maximum at bins 35–49,
-and its reflected partner. The envelope frequency is the distance to bin
-50 divided by 100. The side intensity is the sum of the two heights.
-This rule uses no fitted peak threshold. It also counts small leakage
-peaks when the modulation is weak. Such peaks alone do not imply order.
+We transform steps $0,\ldots,99$ with a rectangular window and divide
+the magnitude by 100. Step 100 is used only in Figure 2. All 27
+spectra peak at $\omega T/(2\pi)=0.5$. The RMS difference across
+2,700 bins is 0.01074 at $K=6$ and 0.01019 at $K=5$. The small
+all-bin error hides larger peak-height differences. At zero longitudinal
+field the central heights are 0.729, 0.605 and 0.340 versus 0.660,
+0.498 and 0.273. We use the vertical separation of 0.10 read from the
+plotted axes. The caption quotes 0.05. No shift enters the analysis.
+
+For each spectrum we take the strongest strict local maximum at bins
+35–49. The envelope frequency is its distance to bin 50 divided by
+100. This rule also detects small leakage peaks when modulation is
+weak. Filled symbols show the computation and open symbols mark the
+paper's readings in (d).
 
 | $\theta_z/\pi$ | Computed offsets for $\theta_x/\pi=0.90,0.85,0.80$ | Figure 3(d) |
 | ---: | --- | --- |
@@ -112,20 +141,11 @@ peaks when the modulation is weak. Such peaks alone do not imply order.
 | 0.375 | 0.03, 0.04, 0.05 | 0.03, 0.04, 0.05 |
 | 0.500 | 0.03, 0.05, 0.06 | 0.04, 0.05, 0.06 |
 | 0.625 | 0.04, 0.06, 0.07 | 0.04, 0.06, 0.08 |
-| 1.000 | 0.05, 0.07, 0.08 | 0.05, 0.07, 0.09 |
+| 1.000 | 0.05, 0.07, 0.09 | 0.05, 0.07, 0.09 |
 
-Eleven of fifteen offsets agree exactly on this grid, and four differ by
-one bin. A 100-period record cannot establish irrationality of a frequency.
-The RMS intensity discrepancy against Figure 3(e) is 0.1081.
-
-**Published-data cross-check.** Applying the same peak rule to the published
-spectra at $\theta_z=\pi$ gives side sums of 0.1576, 0.0940 and 0.0701.
-Panel (e) shows 0.0595, 0 and 0 there. For the 19 positive markers in
-panel (e), the largest discrepancy with the published spectra falls from
-0.1021 to 0.000019 when comparing to $\pi-\theta_z$. This suggests a possible
-reversal of the field ordering. It does not explain the zero markers,
-and the original peak-selection procedure is unavailable. We preserve
-the published abscissae for every plot and quantitative comparison.
+All 15 offsets agree between $K=5$ and $K=6$. Twelve match the
+published bins exactly. The remaining three are one bin (0.01)
+lower. A 100-period record cannot establish irrationality of a frequency.
 
 ### Supplementary Figure S15 · One-dimensional control
 
@@ -142,15 +162,21 @@ At $\theta_z=0.5\pi$ the RMS differences from the published $\chi=1000$
 MPS are 0.0030 and 0.0374 at $\chi=64$ for $\theta_x=0.9\pi$ and
 $0.8\pi$, respectively. At $\chi=32$ they were 0.0066 and 0.0628.
 The RMS magnetizations over steps 21–50 are 0.057 and 0.054 in one
-dimension versus 0.433 and 0.215 on the heavy hexagon. The stronger
+dimension versus 0.445 and 0.207 on the heavy hexagon. The stronger
 late-time signal in two dimensions is clear, although the simulated
 one-dimensional oscillations at $0.8\pi$ are still above the paper's
 $\chi=1000$ RMS of 0.0071.
 
+As a separate check, applying the same cluster method used in two
+dimensions to this chain gave RMS differences of 0.0488 and 0.0186
+at $K=7$. The $0.8\pi$ late-time RMS dropped to 0.0054, while the
+$0.9\pi$ value rose to 0.1113 (reference 0.0567). We keep the MPS
+method for both panels.
+
 ## Running and verifying
 
-From this directory in an installed TenCirLab environment, use a CPU
-backend with single-threaded BLAS for each of the four parallel traces.
+Run from this directory in an installed TenCirLab environment. Use a
+CPU backend and single-threaded BLAS for the four concurrent field traces.
 
 ```bash
 python main.py --scale test
@@ -158,27 +184,32 @@ python main.py --scale default
 python verify.py
 ```
 
-The test uses the same lattices, fields and windows with bond capacities
-3 and 4. The default uses 16 and 64. Both accept the shared `--out DIR`
-option. Run `verify.py --out DIR` against a rerun. The default check
-compares the saved arrays to the paper and checks the frequency extraction.
-The smaller test retains shape, normalization, first-kick and exact checks.
+| Scale | State vector patch | Graph bonds | Cluster sizes | Chain bond |
+| --- | ---: | ---: | ---: | ---: |
+| `test` | First 20 sites | 4 and 2 | 3 and 2 | 4 |
+| `default` | All 28 sites | 32 and 16 | 6 and 5 | 64 |
 
-The independent six-spin check compares ten periods of an unfused TCNG
-circuit against a full-weight Pauli sweep, a brickwork MPS and graph
-evolution without truncation. Maximum absolute errors were below
-$1.1\times10^{-14}$. The perfect $\pi$ pulse also flips all 133 spins
-every step. These tests verify the drive convention and the exact limits
-of the algorithms. They do not establish convergence on a loopy lattice.
+Both scales accept `--out DIR`. Run `verify.py --out DIR` against a
+rerun. The smaller test checks normalization, the first kick, Fourier
+conventions and exact limits. At default scale the checks also bound
+published-curve residuals and compare the two cluster sizes.
 
-[Observables](outputs/observables.npz) contains the angle grids in units
-of $\pi$, bond capacities, signed trajectories, unshifted spectra,
-offsets and intensities. [Reference readings](reference/readings.npz)
+An independent six-spin check compares ten periods of an unfused TCNG
+circuit against full-weight and full-cluster Pauli propagation, a
+brickwork MPS and graph evolution without truncation. Maximum absolute
+errors were below $1.1\times10^{-14}$. A perfect $\pi$ pulse also flips
+all 133 spins every step. These checks verify the drive convention and
+exact limits. They do not establish convergence on a loopy lattice.
+
+[Observables](outputs/observables.npz) contains the angles in units of
+$\pi$, truncation parameters, signed trajectories, unshifted spectra
+and envelope frequencies. [Reference readings](reference/readings.npz)
 come from the [arXiv v2 source](https://arxiv.org/src/2403.16718v2).
 The vector paths in `fig2.pdf`, `fig3.pdf`, `fig4.pdf` and `figs15.pdf`
 correspond to Figures 1, 2, 3 and S15. We calibrated ordinates against
 the plotted ticks, used error-bar midpoints for four omitted polyline
-vertices and read panel (d) on its frequency grid. Padding after step 50
+vertices and read Figure 3(d) on its frequency grid. Padding after step 50
 in the last row of Figure 2 is NaN. The nine shared hardware spectra
 recomputed from Figure 2 agree with the Figure 3 paths within
-$1.5\times10^{-5}$. Only plotting and verification load the reference file.
+$1.5\times10^{-5}$. Only plotting and verification load the reference
+file. The separate Figure S7 check uses `figs7.pdf` from the same archive.

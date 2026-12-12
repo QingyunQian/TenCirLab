@@ -9,40 +9,41 @@ features: [jit, vmap, scan, autodiff, circuit, pauli-propagation]
 components: [tencirlab.simple_update, tencirlab.brickwork_mps, tencirlab.pauli_propagation]
 status: partial
 scales:
-  test: {device: cpu, runtime: "41.1 s on four CPU cores", memory: "633 MiB peak RSS"}
-  default: {device: cpu, runtime: "10 min 16 s on four CPU cores", memory: "851 MiB peak RSS"}
+  test: {device: cpu, runtime: "36.1 s on four CPU cores", memory: "617 MiB peak RSS"}
+  default: {device: cpu, runtime: "22 min 0 s on four CPU cores", memory: "8.07 GiB peak RSS"}
 card_title: "Figure 3 · Floquet sidebands on 133 spins"
 summary: "A clean kicked Ising lattice retains a period-doubled response and develops sidebands as the longitudinal field increases."
 setup: >-
-  Start from stripes on the 133-site heavy hexagon and its 28-site patch.
-  Apply TCNG X and Z rotations and three layers of commuting ZZ gates at
-  angle −π/2. Use complex128 simple update with bond dimension 16. Compare
-  the mean Z on the central row with the paper. Transform steps 0–99 at
-  three transverse and nine longitudinal fields. Follow a 112-site open
-  chain at bond dimension 64 for the 1D control. Check the drive on six
-  spins using a TCNG circuit, an MPS and full-weight Pauli propagation.
+  Apply TCNG X and Z rotations and commuting ZZ gates at angle −π/2 to
+  striped initial states. Compare a full 28-spin state vector and a
+  bond-32 simple update on the 133-site heavy hexagon to the published
+  simulations. Propagate the central-row mean Z in the Pauli basis
+  on 133 spins with connected clusters of up to six sites. Repeat with
+  five. Fourier transform steps 0–99 for three transverse and nine
+  longitudinal fields. Use a bond-64 MPS for the open 112-site control.
 description: >-
-  All 27 spectra peak at half the drive frequency. Eleven of 15 envelope
-  frequencies match Figure 3(d) exactly and four differ by 0.01. The RMS
-  difference over the spectra is 0.0132. The side intensities in Figure 3(e)
-  differ by 0.1081 RMS. The positive published markers also appear reflected
-  in longitudinal field relative to the published spectra. We compare at
-  the printed coordinates. Figure 2(a–i) has a magnetization RMS error
-  of 0.160 and (j–l) 0.126 against mitigated hardware data. Late oscillations
-  persist too strongly, including at transverse angle 0.7π. We truncate
-  earlier than the paper, omit iterative regauging and approximate each
-  environment by independent branches. Figure 1(b,d) uses this approximation
-  at both sizes and differs from the paper’s classical simulations by
-  0.0614 and 0.0380 RMS over 50 steps. Figure S15 differs from the
-  bond-1000 MPS by 0.0030 and 0.0374 RMS. Experimental data and classical
-  references are overlays only. Hardware noise and its mitigation are
-  outside the simulation.
+  Figure 1(b,d) differs from the published state vector and bond-200
+  tensor network by 0.0000135 and 0.0187 RMS over 50 periods. The graph
+  update approximates environments by independent branches and omits
+  iterative regauging. In Figure 2(a–i) the RMS discrepancy from mitigated
+  hardware traces is 0.1126, rising to 0.1354 over periods 51–100.
+  Figure 2(j–l) recovers the decay with 0.0264 RMS discrepancy. Pauli
+  projection discards extended operators. The simulation excludes device
+  noise and mitigation. Figure 3 covers panels (a–d) only. All 27 spectra
+  peak at 0.5 in drive units. Twelve of 15 frequency offsets agree exactly
+  and three differ by one bin (0.01). The spectra differ by 0.01074 RMS,
+  with higher central peaks at zero longitudinal field. Figure S15(a,b)
+  differs from the bond-1000 MPS by 0.0030 and 0.0374 RMS. The second
+  trace retains excess late-time oscillations.
 paper_scale: >-
-  The default reaches the original lattices, time windows and angle grids.
-  It took 10 min 16 s and 851 MiB peak RSS on four CPU cores including compilation
-  and plotting. The paper measured 16384 shots per hardware point.
-  Its 28-site state vector requires 4 GiB per complex128 vector. Its
-  133-site numerical comparison goes up to bond 200 and adds gauge sweeps.
+  The default covers the target lattices, times and field grids. It took
+  22 min 0 s on four CPU cores with 8.07 GiB peak RSS, including compilation and
+  plotting. A single-precision 28-spin state occupies 2 GiB. The paper
+  measured 16384 shots per hardware point. We compute expectations directly.
+  The two cluster scans took 121.5 s together, propagating 306705 and 1903377
+  coefficients per trace at cluster sizes five and six.
+  The paper's 133-site numerical comparison goes up to bond 200 and adds
+  gauge sweeps.
   The dense padded state alone at 200 would be 31.7 GiB per trace.
   Warmed four-step runs on the same graph took 0.309 s per step at 16 and
   2.254 s at 32, with process peaks of 511 and 950 MiB. Projecting
@@ -56,15 +57,15 @@ paper_scale: >-
   from 64 suggests about 158 hours for both at bond 1000, with 3.34 GiB
   per padded tensor stack before SVD workspace. These are CPU projections.
 outputs:
-  - {target: "Figure 3(a–e) · Spectra, envelope frequencies and side intensities", path: outputs/figure3.png}
+  - {target: "Figure 3(a–d) · Spectra and envelope frequencies", path: outputs/figure3.png}
   - {target: "Figure 2(a–l) · Heavy-hexagon magnetization dynamics", path: outputs/figure2.png}
   - {target: "Figure 1(b,d) · Checks on 28 and 133 spins", path: outputs/figure1.png}
   - {target: "Figure S15(a,b) · Open chain of 112 spins", path: outputs/figureS15.png}
-  - {target: "Time series, fields, spectra and peak measurements", path: outputs/observables.npz}
+  - {target: "Time series, fields, spectra and envelope frequencies", path: outputs/observables.npz}
 references:
   - path: reference/readings.npz
     source: >-
-      Vector readings from Figures 1(b,d), 2, 3 and S15 of Shinjo et al.,
+      Vector readings from Figures 1(b,d), 2, 3(a–d) and S15 of Shinjo et al.,
       arXiv:2403.16718v2, https://arxiv.org/src/2403.16718v2.
       The source PDFs are figures/fig2.pdf, fig3.pdf, fig4.pdf and figs15.pdf.
       NaN pads the shorter 50-period series in Figure 2.

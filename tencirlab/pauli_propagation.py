@@ -1,11 +1,13 @@
-"""Weight-truncated Heisenberg evolution with two-site Pauli transfer blocks."""
+"""Heisenberg evolution with weight and connected-cluster truncations."""
 
 from collections.abc import Callable
+from functools import partial
 from itertools import combinations
 from math import comb
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import tensorcircuit as tc
 
 # Lexicographic codes 4*a + b in the packed basis, ordered by Pauli weight.
@@ -109,3 +111,148 @@ def low_weight_evolution(n_sites: int, cutoff: int) -> tuple[int, Callable]:
         return state, value
 
     return offsets[-1], jax.jit(evolve, donate_argnums=(0,))
+
+
+def _bits(mask):
+    while mask:
+        bit = mask & -mask
+        yield bit.bit_length() - 1
+        mask -= bit
+
+
+def _covered_supports(neighbors, limit):
+    """Include disconnected strings if a connected cluster covers their support."""
+    clusters = {1 << i for i in range(len(neighbors))}
+    groups = [set() for _ in range(limit)]
+    for size in range(1, limit + 1):
+        expanded = set()
+        for cluster in clusters:
+            subset = cluster
+            while subset:
+                groups[subset.bit_count() - 1].add(subset)
+                subset = (subset - 1) & cluster
+            if size < limit:
+                boundary = 0
+                for i in _bits(cluster):
+                    boundary |= neighbors[i]
+                expanded.update(cluster | (1 << i) for i in _bits(boundary & ~cluster))
+        clusters = expanded
+    return [sorted(group) for group in groups]
+
+
+def _labels(support, active):
+    """Base-three code with X on active sites, Z elsewhere, and Y increments."""
+    code, strides = 0, []
+    for power, site in enumerate(_bits(support)):
+        if active & (1 << site):
+            strides.append(3**power)
+        else:
+            code += 2 * 3**power
+    return code, strides
+
+
+def _zz_rows(neighbors, offsets, support, active, indices):
+    # Rzz(-pi/2) acts only on edges crossing the set of X or Y sites.
+    flip = cut = 0
+    for i in _bits(active):
+        row = neighbors[i]
+        cut += (row & ~active).bit_count()
+        flip ^= row ^ ((row.bit_count() % 2) << i)
+    target = (support ^ flip) | active
+    if target not in offsets:
+        return
+
+    src, before = _labels(support, active)
+    dst, after = _labels(target, active)
+    # P = i^ny X^x Z^z. The new phase is i^(cut + ny_before - ny_after).
+    parity = (cut - (active & flip).bit_count()) // 2
+    rows = [(offsets[support] + src, offsets[target] + dst, (-1) ** parity)]
+    for site, x, y in zip(_bits(active), before, after):
+        if flip & (1 << site):
+            rows = [
+                pair
+                for i, j, sign in rows
+                for pair in ((i, j + y, sign), (i + x, j, -sign))
+            ]
+        else:
+            rows += [(i + x, j + y, sign) for i, j, sign in rows]
+    for i, j, sign in rows:
+        indices[j] = sign * i
+
+
+def _zz_permutation(neighbors, limit):
+    offsets, starts, diagonal = {}, [1], []
+    size = 1  # slot zero absorbs omitted strings
+    for weight, group in enumerate(_covered_supports(neighbors, limit), 1):
+        for support in group:
+            offsets[support] = size
+            size += 3**weight
+            diagonal.append(size - 1)
+        starts.append(size)
+    indices = np.zeros(size, dtype=np.int32)
+    indices[diagonal] = diagonal
+    for support in offsets:
+        active = support
+        while active:
+            _zz_rows(neighbors, offsets, support, active, indices)
+            active = (active - 1) & support
+    return indices, starts, diagonal, tuple(offsets)
+
+
+def _rotate_paulis(coeff, starts, rotation):
+    """Rotate all X,Y,Z labels in groups of up to three tensor axes."""
+    blocks = [coeff[:1]]
+    pair = jnp.kron(rotation, rotation)
+    mats = (rotation, pair, jnp.kron(pair, rotation))
+    for weight, (start, stop) in enumerate(zip(starts, starts[1:]), 1):
+        t = coeff[start:stop]
+        for first in range(0, weight, 3):
+            count = min(3, weight - first)
+            t = t.reshape((-1, 3**count, 3 ** (weight - count)))
+            t = t.swapaxes(1, 2) @ mats[count - 1].T
+        blocks.append(t.ravel())
+    return jnp.concatenate(blocks)
+
+
+def ising_z_evolution(
+    n_sites: int, edges: list[tuple[int, int]], cluster_size: int
+) -> Callable:
+    """
+    Build a Heisenberg sweep for homogeneous kicks followed by Rzz(-pi/2).
+
+    The returned function takes a single-site unitary, initial computational
+    bits, real weights for a sum of site Z operators and a static step count.
+    It returns expectations at steps zero through that count. After each
+    commuting Ising layer, project onto Pauli strings covered by a connected
+    cluster of at most cluster_size vertices. The projection discards norm.
+    Full coverage gives exact evolution on a connected graph.
+    """
+    neighbors = [0] * n_sites
+    for i, j in edges:
+        neighbors[i] |= 1 << int(j)
+        neighbors[j] |= 1 << int(i)
+    indices, starts, diagonal, supports = _zz_permutation(neighbors, cluster_size)
+    flat = [(row, site) for row, mask in enumerate(supports) for site in _bits(mask)]
+    rows, sites = np.asarray(flat, dtype=np.int32).T
+    engine = tc.pauliprop.PauliPropagationEngine(2, 2)
+
+    @partial(jax.jit, static_argnames=("periods",))
+    def evolve(single, bits, weights, periods):
+        rotation = engine.get_ptm_1q(single)[1:, 1:].real
+        readout = (
+            jnp.ones(len(supports), rotation.dtype)
+            .at[rows]
+            .multiply(1 - 2 * bits[sites].astype(rotation.dtype))
+        )
+        z = jnp.asarray(diagonal)
+        initial = jnp.zeros(len(indices), rotation.dtype).at[z[:n_sites]].set(weights)
+        source, signs = jnp.asarray(abs(indices)), jnp.asarray(np.sign(indices))
+
+        def step(state, _):
+            state = _rotate_paulis(state[source] * signs, starts, rotation)
+            return state, state[z] @ readout
+
+        _, values = jax.lax.scan(step, initial, None, periods)
+        return jnp.concatenate(((initial[z] @ readout)[None], values))
+
+    return evolve
