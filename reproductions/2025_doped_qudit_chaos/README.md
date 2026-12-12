@@ -1,6 +1,6 @@
 # Quantum Complexity and Chaos in Many-Qudit Doped Clifford Circuits
 
-Beatrice Magni and Xhek Turkeshi, [arXiv:2506.02127v5](https://arxiv.org/abs/2506.02127v5) · [Authors' data and code](https://doi.org/10.5281/zenodo.17201805)
+Beatrice Magni and Xhek Turkeshi, [Quantum **9**, 1956 (2025)](https://doi.org/10.22331/q-2025-12-24-1956) · [arXiv:2506.02127v5](https://arxiv.org/abs/2506.02127v5) · [Authors' data and code](https://doi.org/10.5281/zenodo.17201805)
 
 At odd prime dimension $d$, the density of generalized stabilizer entropy saturates near
 $q_c=\log d/\log(d/2)$. The relative six-point out-of-time-order correlator (OTOC) approaches
