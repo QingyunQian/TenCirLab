@@ -1,0 +1,71 @@
+title: "Unveiling clean two-dimensional discrete time crystals on a digital quantum computer"
+arxiv_id: "2403.16718"
+journal: "npj Quantum Inf. 12, 41 (2026)"
+url: "https://doi.org/10.1038/s41534-026-01193-3"
+year: 2026
+authors: ["Kazuya Shinjo", "Kazuhiro Seki", "Tomonori Shirakawa", "Rong-Yang Sun", "Seiji Yunoki"]
+tags: [floquet-dynamics, many-body-physics, tensor-network, matrix-product-state]
+features: [jit, vmap, scan, autodiff, circuit, pauli-propagation]
+components: [tencirlab.simple_update, tencirlab.brickwork_mps, tencirlab.pauli_propagation]
+status: partial
+scales:
+  test: {device: cpu, runtime: "41.1 s on four CPU cores", memory: "633 MiB peak RSS"}
+  default: {device: cpu, runtime: "10 min 16 s on four CPU cores", memory: "851 MiB peak RSS"}
+card_title: "Figure 3 · Floquet sidebands on 133 spins"
+summary: "A clean kicked Ising lattice retains a period-doubled response and develops sidebands as the longitudinal field increases."
+setup: >-
+  Start from stripes on the 133-site heavy hexagon and its 28-site patch.
+  Apply TCNG X and Z rotations and three layers of commuting ZZ gates at
+  angle −π/2. Use complex128 simple update with bond dimension 16. Compare
+  the mean Z on the central row with the paper. Transform steps 0–99 at
+  three transverse and nine longitudinal fields. Follow a 112-site open
+  chain at bond dimension 64 for the 1D control. Check the drive on six
+  spins using a TCNG circuit, an MPS and full-weight Pauli propagation.
+description: >-
+  All 27 spectra peak at half the drive frequency. Eleven of 15 envelope
+  frequencies match Figure 3(d) exactly and four differ by 0.01. The RMS
+  difference over the spectra is 0.0132. The side intensities in Figure 3(e)
+  differ by 0.1081 RMS. The positive published markers also appear reflected
+  in longitudinal field relative to the published spectra. We compare at
+  the printed coordinates. Figure 2(a–i) has a magnetization RMS error
+  of 0.160 and (j–l) 0.126 against mitigated hardware data. Late oscillations
+  persist too strongly, including at transverse angle 0.7π. We truncate
+  earlier than the paper, omit iterative regauging and approximate each
+  environment by independent branches. Figure 1(b,d) uses this approximation
+  at both sizes and differs from the paper’s classical simulations by
+  0.0614 and 0.0380 RMS over 50 steps. Figure S15 differs from the
+  bond-1000 MPS by 0.0030 and 0.0374 RMS. Experimental data and classical
+  references are overlays only. Hardware noise and its mitigation are
+  outside the simulation.
+paper_scale: >-
+  The default reaches the original lattices, time windows and angle grids.
+  It took 10 min 16 s and 851 MiB peak RSS on four CPU cores including compilation
+  and plotting. The paper measured 16384 shots per hardware point.
+  Its 28-site state vector requires 4 GiB per complex128 vector. Its
+  133-site numerical comparison goes up to bond 200 and adds gauge sweeps.
+  The dense padded state alone at 200 would be 31.7 GiB per trace.
+  Warmed four-step runs on the same graph took 0.309 s per step at 16 and
+  2.254 s at 32, with process peaks of 511 and 950 MiB. Projecting
+  the SVD and QR costs as cubic and quartic respectively gives 7.6–48
+  hours for a single 50-step trace at 200 before regauging. A cubic
+  fit to the two RSS values suggests roughly 120 GiB peak for one
+  trace. Allocator effects and the actual Schmidt ranks make these
+  long extrapolations uncertain.
+  The two 112-site, 50-step MPS traces took 45.5 s at bond 32 and
+  149.5 s at 64 in a separate run peaking at 793 MiB. Cubic scaling
+  from 64 suggests about 158 hours for both at bond 1000, with 3.34 GiB
+  per padded tensor stack before SVD workspace. These are CPU projections.
+outputs:
+  - {target: "Figure 3(a–e) · Spectra, envelope frequencies and side intensities", path: outputs/figure3.png}
+  - {target: "Figure 2(a–l) · Heavy-hexagon magnetization dynamics", path: outputs/figure2.png}
+  - {target: "Figure 1(b,d) · Checks on 28 and 133 spins", path: outputs/figure1.png}
+  - {target: "Figure S15(a,b) · Open chain of 112 spins", path: outputs/figureS15.png}
+  - {target: "Time series, fields, spectra and peak measurements", path: outputs/observables.npz}
+references:
+  - path: reference/readings.npz
+    source: >-
+      Vector readings from Figures 1(b,d), 2, 3 and S15 of Shinjo et al.,
+      arXiv:2403.16718v2, https://arxiv.org/src/2403.16718v2.
+      The source PDFs are figures/fig2.pdf, fig3.pdf, fig4.pdf and figs15.pdf.
+      NaN pads the shorter 50-period series in Figure 2.
+contributors: ["QingyunQian"]
