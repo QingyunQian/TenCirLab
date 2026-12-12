@@ -42,9 +42,15 @@ The largest relative discrepancy is at $p=0.02$, $k=15$ in Figure 4(b).
 Our estimate is $(1.0112\pm 0.0051)\times10^{-4}$ (one sampling standard
 error), compared with $1.1661\times10^{-4}$ read from the paper, a difference
 of 13.3%. An independent deterministic sum gives $1.01155\times10^{-4}$.
-The simulation and deterministic result are within 0.08 standard errors of each other. The paper
-does not report the path count, seed or sampling errors for these two figures,
-so we cannot attribute the gap to the authors' sampling.
+The simulation and deterministic result are within 0.08 standard errors of each
+other. For context, the paper's own two plots of the identical noiseless
+circuit ($\gamma=0$ in Figure 3 and $p=0$ in Figure 4) differ from each other
+by 4.8% at $k=25$ in panel (a) ($1.406\times10^{-2}$ vs $1.473\times10^{-2}$,
+exact $1.399\times10^{-2}$) and by 4.3% at $k=15$ in panel (b)
+($1.525\times10^{-4}$ vs $1.460\times10^{-4}$, 7.3% below the exact
+$1.576\times10^{-4}$). This scatter is consistent with finite Monte Carlo
+sampling in the source plots, though the paper does not report the path count,
+seed or sampling errors for Figures 3 and 4.
 
 ## Circuit and estimator
 

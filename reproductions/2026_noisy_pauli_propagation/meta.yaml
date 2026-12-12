@@ -5,7 +5,7 @@ url: "https://doi.org/10.1103/fb28-wlv2"
 year: 2026
 authors: ["Armando Angrisani", "Antonio A. Mele", "Manuel S. Rudolph", "M. Cerezo", "Zoë Holmes"]
 tags: [classical-simulation, open-quantum-system, random-circuit]
-features: [pauli-propagation, noise, density-matrix, jit, scan]
+features: [pauli-propagation, noise, jit, scan]
 components: [tencirlab.pauli_propagation]
 status: reproduced
 scales:
@@ -29,7 +29,10 @@ description: >-
   Median relative errors are below 0.8% on each panel. The largest relative
   difference is 13.3% at p=0.02, k=15 in Figure 4(b) near the plot floor
   (1.011e-4 vs 1.166e-4). An independent deterministic path sum gives
-  1.01155e-4 for this circuit. The source sampling uncertainty is unknown.
+  1.01155e-4 for this circuit. The paper's own noiseless curves (gamma=0 in
+  Figure 3 and p=0 in Figure 4) differ by 4.8% at k=25 Frobenius and 4.3% at
+  k=15 MSE (7.3% below the exact sum 1.576e-4), consistent with finite-sample
+  scatter in the source plots, though the source sample count is unreported.
   Figure 6 matches all 120 second-moment readings with RMS 2.06e-4.
   Its axis says Variance. We save the centered variance
   separately because the final amplitude damping gives a nonzero mean.
