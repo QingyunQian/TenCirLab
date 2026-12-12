@@ -76,7 +76,8 @@ The `default` scale should finish within two hours on CPU or four hours on one G
 ```yaml
 title: "Paper Title in Title Case"
 arxiv_id: "2601.01234"
-url: "https://arxiv.org/abs/2601.01234"
+journal: "Phys. Rev. Lett. 136, 010401 (2026)"  # optional; omit for unpublished preprints
+url: "https://doi.org/10.1103/example"          # publisher DOI when published, else arXiv URL
 year: 2026
 authors:
   - "First Author"

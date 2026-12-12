@@ -1,6 +1,7 @@
 title: "Neural-network quantum state tomography"
 arxiv_id: "1703.05334"
-url: "https://arxiv.org/abs/1703.05334"
+journal: "Nature Physics 14, 447–450 (2018)"
+url: "https://doi.org/10.1038/s41567-018-0048-5"
 year: 2018
 authors: ["Giacomo Torlai", "Guglielmo Mazzola", "Juan Carrasquilla", "Matthias Troyer", "Roger Melko", "Giuseppe Carleo"]
 tags: ["quantum-machine-learning", "generative-model", "matrix-product-state"]

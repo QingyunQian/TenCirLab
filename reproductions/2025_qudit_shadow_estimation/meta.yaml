@@ -1,6 +1,7 @@
 title: "Qudit Shadow Estimation Based on the Clifford Group and the Power of a Single Magic Gate"
 arxiv_id: "2410.13572"
-url: "https://arxiv.org/abs/2410.13572"
+journal: "Phys. Rev. Lett. 134, 160801 (2025)"
+url: "https://doi.org/10.1103/PhysRevLett.134.160801"
 year: 2025
 authors: ["Chengsi Mao", "Changhao Yi", "Huangjun Zhu"]
 tags: ["qudit", "classical-simulation", "entanglement", "matrix-product-state"]

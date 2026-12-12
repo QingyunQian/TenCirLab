@@ -166,6 +166,11 @@ def card(meta, taxonomy):
         for facet in FACETS
     )
     first = meta["authors"][0] + (" et al." if len(meta["authors"]) > 1 else "")
+    byline = (
+        f"{first} · {meta['journal']}"
+        if meta.get("journal")
+        else f"{first} ({meta['year']})"
+    )
     tags = "".join(
         f'<span class="tl-tag">{taxonomy["tags"][t]["label"]}</span>'
         for t in meta["tags"]
@@ -182,7 +187,7 @@ def card(meta, taxonomy):
         f'<span class="tl-status tl-{meta["status"]}">{STATUS[meta["status"]]}</span>'
         f'<h3>{html.escape(meta["card_title"])}</h3>'
         f'<p class="tl-paper">{html.escape(meta["title"])} · '
-        f'{html.escape(first)} ({meta["year"]})</p>'
+        f"{html.escape(byline)}</p>"
         f'<p>{html.escape(meta["summary"])}</p>'
         f'<p class="tl-contributors">Reproduced by {contributors}</p>'
         f'<div class="tl-tags">{tags}</div>'
@@ -255,11 +260,17 @@ def reproduction(meta, taxonomy, records, mapping):
     folder, page = meta["folder"], meta["page"]
     source = f"reproductions/{folder}"
     authors = ", ".join(meta["authors"])
+    citation = (
+        f"[{meta['journal']}]({meta['url']}) · "
+        f"[arXiv:{meta['arxiv_id']}](https://arxiv.org/abs/{meta['arxiv_id']})"
+        if meta.get("journal")
+        else f"[arXiv:{meta['arxiv_id']}]({meta['url']})"
+    )
     out = [
         f"# {meta['title']}",
         "",
         f'<span class="tl-status tl-{meta["status"]}">{STATUS[meta["status"]]}</span> '
-        f"{authors} · [arXiv:{meta['arxiv_id']}]({meta['url']}) · "
+        f"{authors} · {citation} · "
         f"[Code]({REPO}/tree/main/{source})",
         "",
         f"**{meta['card_title']}.** {meta['summary']}",
