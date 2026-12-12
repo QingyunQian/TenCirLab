@@ -4,7 +4,7 @@ digital quantum computer"
 Link: https://arxiv.org/abs/2403.16718
 
 Description:
-This script reproduces Figures 1(b,d), 2, 3 and S15 using TenCirLab components.
+This script reproduces Figures 1(b,d), 2, 3(a–d) and S15 with TenCirLab.
 """
 
 import argparse
@@ -19,11 +19,12 @@ import tensorcircuit as tc
 from figures import plot
 from tencirlab.brickwork_mps import product_mps, brickwork_observations, mps_overlap
 from tencirlab._reproduction_io import add_output_argument, output_directory
+from tencirlab.pauli_propagation import ising_z_evolution
 from tencirlab.simple_update import graph_magnetization
 
 SCALES = {
-    "test": {"chi": 3, "bond": 4},
-    "default": {"chi": 16, "bond": 64},
+    "test": {"chi": 4, "bond": 4, "cluster": 3, "patch_size": 20},
+    "default": {"chi": 32, "bond": 64, "cluster": 6, "patch_size": 28},
 }
 
 
@@ -63,13 +64,66 @@ def gates(x, z):
     return single, tc.gates.rzz_gate(theta=-np.pi / 2).tensor
 
 
-def trajectory(x, z, chi, small=False):
-    ids, layers = patch() if small else (np.arange(133), torino())
-    start = jnp.eye(2, dtype=complex)[ids // 19 % 2]
-    periods = 50 if small or x == 0.7 else 100
-    local = graph_magnetization(start, layers, *gates(x, z), chi, periods)
-    domain = slice(7, 16) if small else slice(57, 72)
-    return np.asarray(local[:, domain].mean(axis=1))
+def tn_check(chi):
+    """Independent simple-update trace for Figure 1(d)."""
+    start = jnp.eye(2, dtype=complex)[jnp.arange(133) // 19 % 2]
+    local = graph_magnetization(start, torino(), *gates(0.8, 0.5), chi, 50)
+    return np.asarray(local[:, 57:72].mean(axis=1))
+
+
+def exact_patch(ids, edges, steps):
+    """Evolve the 28-qubit patch without truncation in single precision."""
+    # At z=pi/2 and J=-pi/2 each bit string picks up i^(ones - domain walls).
+    n = len(ids)
+    bits = (ids // 19) % 2
+    initial = int(np.sum(bits * (1 << np.arange(n))))
+    index = jnp.arange(1 << n, dtype=jnp.uint32)
+    code = jax.lax.population_count(index)
+    for i, j in edges:
+        code -= ((index >> i) ^ (index >> j)) & 1
+    phase = (code % 4).astype(jnp.uint8)
+    # A diagonal basis change S=diag(1,i) makes each kick real.
+    s = jnp.diag(jnp.array([1, 1j]))
+    rx = s.conj().T @ tc.gates.rx_gate(theta=0.8 * np.pi).tensor @ s
+    two = jnp.kron(rx.real, rx.real)
+    rot = jnp.kron(two, two).astype(jnp.float32)
+    weights = (
+        1
+        - 2
+        * jax.lax.population_count(jnp.arange(512, dtype=jnp.uint32)).astype(
+            jnp.float32
+        )
+        / 9
+    )
+
+    def step(state, _):
+        for bit in range(0, n, 4):
+            if bit == 0:
+                state = state.reshape((-1, 16)) @ rot.T
+            else:
+                state = rot @ state.reshape((-1, 16, 1 << bit))
+        state = state.reshape((2, -1))
+        # Z readout before diagonal evolution.
+        prob = (state**2).reshape((2, -1, 512, 128)).sum((0, 1, 3))
+        z = (prob @ weights) / prob.sum()
+        re, im = state[0], state[1]
+        odd = (phase & 1) != 0
+        sign = jnp.where(phase < 2, jnp.float32(1.0), jnp.float32(-1.0))
+        state = jnp.stack(
+            [sign * jnp.where(odd, -im, re), sign * jnp.where(odd, re, im)]
+        )
+        return state, z
+
+    start = jnp.zeros((2, 1 << n), dtype=jnp.float32).at[0, initial].set(1)
+    _, zs = jax.lax.scan(step, start, None, steps)
+    return zs
+
+
+def patch_trace(size):
+    ids, layers = patch()
+    edges = [e for layer in layers for e in layer if max(e) < size]
+    evolve = jax.jit(lambda: exact_patch(ids[:size], edges, 50))
+    return np.r_[-1.0, np.asarray(evolve())]
 
 
 def chain(x, bond):
@@ -97,46 +151,58 @@ def chain(x, bond):
 
 
 def sidebands(spectrum):
-    """Strongest local maximum below the subharmonic in a fixed search band."""
-    # Scan 0.35 to 0.49 in units of the drive, excluding the central line.
+    """Frequency offset of the strongest local peak at drive ratios 0.35–0.49."""
     p = spectrum[..., 35:50]
     peak = (p > spectrum[..., 34:49]) & (p > spectrum[..., 36:51])
-    isolated = np.where(peak, p, 0)
-    strength = 2 * isolated.max(axis=-1)
-    offset = (15 - isolated.argmax(axis=-1)) / 100
-    return np.where(strength > 0, offset, np.nan), strength
+    offset = (15 - np.where(peak, p, 0).argmax(axis=-1)) / 100
+    return np.where(peak.any(axis=-1), offset, np.nan)
 
 
-def simulate(chi, bond):
+def field_scan(x, z, cluster):
+    """Apply a common Heisenberg projection to the full angle grid."""
+    bits = jnp.arange(133) // 19 % 2
+    weights = jnp.zeros(133).at[57:72].set(1 / 15)
+    evolve = ising_z_evolution(133, sum(torino(), []), cluster)
+    cases = [(a, b) for a in x[:3] for b in z] + [(x[-1], b) for b in z[::4]]
+
+    def run(pair):
+        return np.asarray(evolve(gates(*pair)[0], bits, weights, 100))
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        traces = np.stack(list(pool.map(run, cases)))
+    return traces[:27].reshape((3, 9, 101)), traces[27:, :51]
+
+
+def simulate(chi, bond, cluster, patch_size):
     x = np.array([0.9, 0.85, 0.8, 0.7])
     z = np.arange(9) / 8
-    cases = [(a, b) for a in x[:3] for b in z] + [(x[-1], b) for b in z[::4]]
-    traces = []
     start = perf_counter()
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for i, trace in enumerate(pool.map(lambda pair: trajectory(*pair, chi), cases)):
-            traces.append(trace)
-            if (i + 1) % 3 == 0:
-                print(
-                    f"{i+1}/{len(cases)} traces in {perf_counter()-start:.1f} s",
-                    flush=True,
-                )
-    grid = np.array(traces[:27]).reshape((3, 9, 101))
+    grid, thermal = field_scan(x, z, cluster)
+    previous, prev_thermal = field_scan(x, z, cluster - 1)
     spectrum = np.abs(np.fft.fft(grid[:, :, :100], axis=-1)) / 100
-    frequency, strength = sidebands(spectrum)
+    print(f"Field scans {perf_counter()-start:.1f} s", flush=True)
+    large = tn_check(chi)
+    half = tn_check(chi // 2)
+    print(f"Graph checks done at {perf_counter()-start:.1f} s", flush=True)
+    chain_values = np.stack([chain(a, bond) for a in (0.9, 0.8)])
+    print(f"Chain done at {perf_counter()-start:.1f} s", flush=True)
     return {
         "x": x,
         "z": z,
         "chi": chi,
+        "cluster": cluster,
+        "patch_size": patch_size,
         "bond": bond,
-        "chain": np.stack([chain(a, bond) for a in (0.9, 0.8)]),
+        "chain": chain_values,
         "grid": grid,
-        "thermal": np.array(traces[27:]),
-        "small": trajectory(0.8, 0.5, chi, small=True),
-        "half": trajectory(0.8, 0.5, chi // 2),
+        "thermal": thermal,
+        "small": patch_trace(patch_size),
+        "large": large,
+        "half": half,
+        "previous": previous,
+        "prev_thermal": prev_thermal,
         "spectrum": spectrum,
-        "frequency": frequency,
-        "strength": strength,
+        "frequency": sidebands(spectrum),
     }
 
 

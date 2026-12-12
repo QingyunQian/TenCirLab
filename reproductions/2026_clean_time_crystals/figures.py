@@ -40,15 +40,25 @@ def _data(ax, values, color, marker, label, start=0, size=3.1):
 
 def validation(v, ref, out):
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.25), layout="constrained")
-    for ax, label, n in zip(axes, "bd", [28, 133]):
+    for ax, label, n in zip(axes, "bd", [v["patch_size"], 133]):
         _time_axis(ax, label, 50, True)
         ax.text(0.97, 0.96, rf"$L={n}$", transform=ax.transAxes, ha="right", va="top")
     if ref is not None:
-        _data(axes[0], ref["statevector28"], "0.2", "s", "Paper, state vector", 1)
+        if v["patch_size"] == 28:
+            _data(
+                axes[0],
+                ref["statevector28"],
+                "0.2",
+                "s",
+                "Paper, state vector",
+                1,
+                size=4.3,
+            )
         _data(axes[1], ref["tn100"], "#55b860", "^", r"Paper, $\chi=100$", 1)
         _data(axes[1], ref["tn200"], "#2578bd", "v", r"Paper, $\chi=200$", 1)
-    for ax, values in zip(axes, [v["small"], v["grid"][2, 4, :51]]):
-        _data(ax, values, "#f6a614", "D", rf"TCNG, $\chi={v['chi']}$")
+    _data(axes[0], v["small"], "#f6a614", "D", "TCNG, state vector")
+    _data(axes[1], v["large"], "#f6a614", "D", rf"TCNG, $\chi={v['chi']}$")
+    for ax in axes:
         ax.legend(
             frameon=False,
             loc="lower center",
@@ -77,7 +87,7 @@ def dynamics(v, ref, out):
                     "Mitigated (paper)",
                     size=2.7,
                 )
-            _data(ax, values, "#624399", "o", rf"TCNG, $\chi={v['chi']}$", size=2.1)
+            _data(ax, values, "#624399", "o", rf"TCNG, $K={v['cluster']}$", size=2.1)
             ax.text(
                 0.975,
                 0.977,
@@ -103,8 +113,8 @@ def dynamics(v, ref, out):
 
 
 def spectra(v, ref, out):
-    fig = plt.figure(figsize=(10, 7.25))
-    grid = fig.add_gridspec(2, 6, hspace=0.36, wspace=0.82)
+    fig = plt.figure(figsize=(10.6, 7.6))
+    grid = fig.add_gridspec(2, 6, hspace=0.36, wspace=0.8, height_ratios=[1, 0.92])
     for i, marker in enumerate("sdo"):
         ax = fig.add_subplot(grid[0, 2 * i : 2 * i + 2])
         ax.set_title("abc"[i], loc="left", fontweight="bold", pad=3)
@@ -150,10 +160,8 @@ def spectra(v, ref, out):
                 ha="center",
                 arrowprops={"arrowstyle": "->", "lw": 0.65},
             )
-    left = fig.add_subplot(grid[1, :3])
-    right = fig.add_subplot(grid[1, 3:])
-    for letter, ax in zip("de", [left, right]):
-        ax.set_title(letter, loc="left", fontweight="bold", pad=3)
+    left = fig.add_subplot(grid[1, :])
+    left.set_title("d", loc="left", fontweight="bold", pad=3)
     left.set(
         xlim=(0.09, 0.21),
         ylim=(0, 0.105),
@@ -176,60 +184,27 @@ def spectra(v, ref, out):
             v["frequency"][:, j],
             m + "-",
             c=c,
-            ms=5,
-            lw=1,
+            ms=6,
+            lw=1.35,
             label=rf"$\theta_z={zlabel}$",
         )
         if ref is not None:
-            left.plot(eps, ref["frequency"][:, i], m, c=c, mfc="none", ms=8)
+            left.plot(eps, ref["frequency"][:, i], m, c=c, mfc="none", mew=1.1, ms=10)
     left.legend(
         loc="upper left",
         ncol=2,
         frameon=False,
-        fontsize=7.5,
-        columnspacing=0.65,
-        handlelength=1.2,
-    )
-    right.set(
-        xlim=(0, 1),
-        ylim=(0, max(0.23, v["strength"].max() + 0.035)),
-        xticks=np.arange(5) / 4,
-        xlabel=r"$\theta_z/\pi$",
-        ylabel=r"$A_{\rm side}$",
-    )
-    for i, (m, c) in enumerate(zip("sdo", ["#079aca", "#fa9100", "#d92a2a"])):
-        right.plot(
-            v["z"],
-            v["strength"][i],
-            m + "-",
-            c=c,
-            mec="k",
-            mew=0.5,
-            ms=5,
-            lw=0.95,
-            label=rf"$\theta_x={v['x'][i]:g}\pi$",
-        )
-        if ref is not None:
-            right.plot(
-                v["z"], ref["strength"][i], m + "--", c=c, mfc="none", ms=6, lw=0.75
-            )
-    right.legend(
-        loc="lower right",
-        bbox_to_anchor=(1.04, 1.001),
-        ncol=3,
-        frameon=False,
-        borderaxespad=0,
-        handlelength=1.35,
-        columnspacing=0.8,
-        fontsize=8,
+        fontsize=9,
+        columnspacing=1.0,
+        handlelength=1.8,
     )
     if ref is not None:
         fig.legend(
             [
-                Line2D([], [], color="k", marker="o", lw=1),
-                Line2D([], [], color="k", marker="o", mfc="none", lw=0),
+                Line2D([], [], color="0.2", marker="o", lw=1.2),
+                Line2D([], [], color="0.2", marker="o", mfc="none", lw=0, ms=8),
             ],
-            ["TCNG", "Paper (d, e)"],
+            [rf"TCNG, $K={v['cluster']}$", "Paper (d)"],
             loc="lower center",
             frameon=False,
             ncol=2,

@@ -8,10 +8,14 @@ import jax.numpy as jnp
 import numpy as np
 import tensorcircuit as tc
 
-from main import SCALES, gates, patch, torino
+from main import SCALES, gates, patch, sidebands, torino
 from tencirlab._reproduction_io import add_output_argument, output_directory
 from tencirlab.brickwork_mps import brickwork_observations, product_mps
-from tencirlab.pauli_propagation import low_weight_evolution, two_site_transfers
+from tencirlab.pauli_propagation import (
+    ising_z_evolution,
+    low_weight_evolution,
+    two_site_transfers,
+)
 from tencirlab.simple_update import graph_magnetization
 
 
@@ -62,7 +66,14 @@ def check_chain():
     for _ in range(steps):
         coeff, value = sweep(coeff, bonds, ptm[:, 1:, 1:], ptm[:, 1:7, 1:7])
         pauli.append(value)
-    for name, values in [("graph", graph[:, 2]), ("MPS", mps), ("Pauli", pauli)]:
+    cluster = ising_z_evolution(n, even + odd, n)
+    projected = cluster(single, jnp.zeros(n, dtype=int), jnp.eye(n)[2], steps)
+    for name, values in [
+        ("graph", graph[:, 2]),
+        ("MPS", mps),
+        ("Pauli", pauli),
+        ("cluster", projected),
+    ]:
         diff = np.max(np.abs(np.asarray(values) - exact))
         print(f"{name} vs. state vector, maximum error {diff:.3g}")
         np.testing.assert_allclose(values, exact, atol=2e-8, rtol=0)
@@ -96,27 +107,43 @@ def residuals(v, r):
     np.testing.assert_allclose(
         grid[:, :, 1], np.tile(-np.cos(np.pi * v["x"][:3, None]), (1, 9)), atol=1e-11
     )
-    for name in ("grid", "thermal", "small", "chain", "half"):
+    for name in (
+        "grid",
+        "thermal",
+        "small",
+        "chain",
+        "large",
+        "half",
+        "previous",
+        "prev_thermal",
+    ):
         assert np.max(np.abs(v[name])) <= 1 + 1e-12
     np.testing.assert_allclose(
         v["spectrum"], abs(np.fft.fft(grid[:, :, :100])) / 100, atol=1e-12
     )
     paper_fft = abs(np.fft.fft(r["mitigated"][:3, :, :100])) / 100
     np.testing.assert_allclose(paper_fft, r["spectrum"][:, ::4], atol=3e-5)
+    np.testing.assert_allclose(v["frequency"], sidebands(v["spectrum"]), atol=1e-12)
     if v["chi"] == SCALES["test"]["chi"]:
         return
     for label, trace, ref, limit in [
-        ("28", v["small"][1:], r["statevector28"], 0.08),
-        ("133", grid[2, 4, 1:51], r["tn200"], 0.055),
+        ("28", v["small"][1:], r["statevector28"], 5e-5),
+        ("133", v["large"][1:], r["tn200"], 0.025),
     ]:
         delta = trace - ref
         print(f"Fig. 1 L={label} RMS, 10 and 50 steps", rms(delta[:10]), rms(delta))
         assert rms(delta[:10]) < 0.001 and rms(delta) < limit
-    assert rms(grid[2, 4, 1:51] - r["tn200"]) < rms(v["half"][1:51] - r["tn200"])
+    assert rms(v["large"][1:] - r["tn200"]) < rms(v["half"][1:] - r["tn200"])
     times = rms(grid[:, ::4] - r["mitigated"][:3])
     thermal = rms(v["thermal"] - r["mitigated"][3, :, :51])
     print("Fig. 2(a–i) and (j–l) RMS", times, thermal)
-    assert times < 0.19 and thermal < 0.16
+    assert times < 0.135 and thermal < 0.04
+    assert rms(v["thermal"][:, 21:]) < 0.015
+    drift = np.sqrt(np.mean((grid - v["previous"]) ** 2, axis=-1))
+    print("Max RMS change across cluster sizes", drift.max())
+    assert drift.max() < 0.05
+    assert rms(v["thermal"] - v["prev_thermal"]) < 0.005
+    assert rms(grid[2, 4, :51] - v["large"]) < 0.05
     for i, limit in enumerate((0.01, 0.055)):
         delta = rms(v["chain"][i] - r["mps1000"][i])
         print(f"Fig. S15 x={v['x'][2*i]} RMS", delta)
@@ -133,27 +160,12 @@ def compare_spectra(v, r):
     delta = rms(spectra - r["spectrum"])
     offsets = v["frequency"][:, [2, 3, 4, 5, 8]]
     bins = np.abs(offsets - r["frequency"]) * 100
-    intensity = rms(v["strength"] - r["strength"])
+    previous = sidebands(np.abs(np.fft.fft(v["previous"][:, :, :100])) / 100)
+    np.testing.assert_allclose(offsets, previous[:, [2, 3, 4, 5, 8]], atol=1e-12)
     print("Fig. 3(a–c) RMS", delta)
     print("Fig. 3(d) offsets", offsets, "exact bins", np.sum(bins < 0.5))
-    print("Fig. 3(e) RMS", intensity)
-    assert delta < 0.016 and intensity < 0.13
-    assert np.max(bins) < 1.01 and np.sum(bins < 0.5) >= 10
-
-    # Independent consistency check on the published panels only.
-    paper = r["spectrum"]
-    peaks = paper[..., 35:50]
-    local = (peaks > paper[..., 34:49]) & (peaks > paper[..., 36:51])
-    summed = 2 * np.max(np.where(local, peaks, 0), axis=-1)
-    print(
-        "Published side sums at pi, spectra and panel e",
-        summed[:, -1],
-        r["strength"][:, -1],
-    )
-    positive = r["strength"] > 1e-4
-    for label, source in [("as labelled", summed), ("reflected", summed[:, ::-1])]:
-        diff = np.max(abs(source - r["strength"])[positive])
-        print(f"Published positive points, {label}, max difference {diff:.5g}")
+    assert delta < 0.013
+    assert np.max(bins) < 1.01 and np.sum(bins < 0.5) >= 12
 
 
 def main():

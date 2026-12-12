@@ -10,6 +10,7 @@ import tensorcircuit as tc
 from scipy.stats import unitary_group
 
 from tencirlab.pauli_propagation import (
+    ising_z_evolution,
     local_transfer,
     low_weight_evolution,
     sample_damping,
@@ -93,3 +94,34 @@ def test_damping_path_second_moments():
     result, factors = sample_damping(jax.random.key(48), x, z, local_transfer(phase))
     np.testing.assert_array_equal(result, z)
     np.testing.assert_allclose(factors, 0.8**4, rtol=1e-6)
+
+
+def test_cluster_ising_against_a_loop():
+    # Unequal weights, a loop, and both even and odd vertex degrees.
+    edges = [(0, 1), (1, 2), (2, 3), (3, 0), (1, 4)]
+    bits = np.array([1, 1, 0, 1, 0])
+    weights = np.array([0.1, 0.2, 0.3, 0.15, 0.25])
+    basis = (np.arange(32)[:, None] >> np.arange(4, -1, -1)) & 1
+    signs = 1 - 2 * basis
+    measure = signs @ weights
+    interaction = np.exp(
+        0.25j * np.pi * sum(signs[:, i] * signs[:, j] for i, j in edges)
+    )
+    single = unitary_group.rvs(2, random_state=204)
+    kick = single
+    for _ in range(4):
+        kick = np.kron(kick, single)
+    state = np.all(basis == bits, axis=1).astype(complex)
+    exact = [measure @ abs(state) ** 2]
+    for _ in range(6):
+        state = interaction * (kick @ state)
+        exact.append(measure @ abs(state) ** 2)
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        evolve = ising_z_evolution(5, edges, 5)
+        full = evolve(jnp.asarray(single), jnp.asarray(bits), jnp.asarray(weights), 6)
+        limited = ising_z_evolution(5, edges, 2)(
+            jnp.asarray(single), jnp.asarray(bits), jnp.asarray(weights), 2
+        )
+    np.testing.assert_allclose(full, exact, atol=1e-11, rtol=0)
+    np.testing.assert_allclose(limited[:2], exact[:2], atol=1e-11, rtol=0)
+    assert abs(limited[2] - exact[2]) > 1e-4
