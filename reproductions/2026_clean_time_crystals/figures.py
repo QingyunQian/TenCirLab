@@ -38,34 +38,74 @@ def _data(ax, values, color, marker, label, start=0, size=3.1):
     )
 
 
+def _errorbar(ax, values, err, color, marker, label, start=0, size=3.4):
+    ax.errorbar(
+        np.arange(len(values)) + start,
+        values,
+        yerr=err,
+        marker=marker,
+        color=color,
+        ecolor="#c97a00",
+        ms=size,
+        mec="black",
+        mew=0.4,
+        lw=0.65,
+        elinewidth=0.75,
+        capsize=1.8,
+        capthick=0.65,
+        label=label,
+        zorder=3,
+    )
+
+
 def validation(v, ref, out):
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.25), layout="constrained")
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.45), layout="constrained")
     for ax, label, n in zip(axes, "bd", [v["patch_size"], 133]):
         _time_axis(ax, label, 50, True)
         ax.text(0.97, 0.96, rf"$L={n}$", transform=ax.transAxes, ha="right", va="top")
     if ref is not None:
         if v["patch_size"] == 28:
-            _data(
-                axes[0],
+            axes[0].plot(
+                np.arange(len(ref["statevector28"])) + 1,
                 ref["statevector28"],
-                "0.2",
-                "s",
-                "Paper, state vector",
-                1,
-                size=4.3,
+                marker="s",
+                color="0.15",
+                mfc="none",
+                mec="0.15",
+                mew=0.85,
+                ms=4.8,
+                lw=0.55,
+                label="Paper, state vector",
+                zorder=2,
+            )
+            _errorbar(
+                axes[0],
+                ref["mitigated28"],
+                ref["mitigated28_err"],
+                "#ffb216",
+                "D",
+                "Paper, ibm_torino",
             )
         _data(axes[1], ref["tn100"], "#55b860", "^", r"Paper, $\chi=100$", 1)
         _data(axes[1], ref["tn200"], "#2578bd", "v", r"Paper, $\chi=200$", 1)
-    _data(axes[0], v["small"], "#f6a614", "D", "TCNG, state vector")
-    _data(axes[1], v["large"], "#f6a614", "D", rf"TCNG, $\chi={v['chi']}$")
-    for ax in axes:
+        _errorbar(
+            axes[1],
+            ref["mitigated133"],
+            ref["mitigated133_err"],
+            "#ffb216",
+            "D",
+            "Paper, ibm_torino",
+        )
+    _data(axes[0], v["small"], "#c83232", "o", "TCNG, state vector", size=2.6)
+    _data(axes[1], v["large"], "#c83232", "o", rf"TCNG, $\chi={v['chi']}$", size=2.6)
+    for ax, ncol in zip(axes, (2, 2)):
         ax.legend(
             frameon=False,
-            loc="lower center",
-            ncol=3,
+            loc="lower right",
+            ncol=ncol,
             fontsize=8,
             handlelength=1.4,
-            columnspacing=1,
+            columnspacing=1.0,
         )
     _save(fig, out / "figure1.png")
 

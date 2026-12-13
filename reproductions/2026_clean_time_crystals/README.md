@@ -42,10 +42,16 @@ hardware circuits or error-mitigation calibration are simulated.
 
 ### Figure 1(b,d) · 28 and 133 spins
 
-![Short-time validation against the paper's classical simulations](outputs/figure1.png)
+![Comparison of published ibm_torino measurements with published and TCNG classical simulations](outputs/figure1.png)
 
-At $(\theta_x,\theta_z)=(0.8\pi,0.5\pi)$ the reference curves are the
-paper's classical simulations. We exclude the known initial value.
+At $(\theta_x,\theta_z)=(0.8\pi,0.5\pi)$ both panels overlay the published
+error-mitigated `ibm_torino` measurements (gold diamonds with error bars
+from `fig2.pdf`) against the paper's classical simulations and our
+reproduced curves (red circles). For numerical accuracy we compare our
+simulations to the paper's classical traces, excluding the known initial
+value; against `ibm_torino` over steps 1–50, the RMS differences are
+0.0386 ($L=28$) and 0.0604 ($L=133$, versus 0.0478 for the paper's
+$\chi=200$ trace).
 
 | Calculation | Reference | RMS over steps 1–10 | RMS over steps 1–50 |
 | --- | --- | ---: | ---: |
@@ -64,15 +70,18 @@ on the first 16 patch sites, an unfused double-precision TCNG circuit
 agreed over ten steps to a maximum absolute difference of
 $8.1\times10^{-8}$.
 
-For 133 spins we use a double-precision tensor network. The 50-step
-RMS error falls from 0.0380 at $\chi=16$ to 0.0187 at $\chi=32$.
-Each simple update removes one copy of the shared bond spectrum,
-compresses the spectator legs by QR and truncates by SVD. The local
-readout treats the incident branches as independent. The actual graph
-has loops. We omit the paper's iterative identity updates to restore
-Vidal gauge. In a separate $\chi=16$ diagnostic, two such sweeps per
-period gave 0.0391 RMS. The long-time result remains sensitive to the
-bond dimension.
+For 133 spins we use a double-precision tensor network stored by actual
+site degree (39 degree-three, 89 degree-two, and 5 degree-one sites, with
+no padded virtual legs). The 50-step RMS error falls from 0.0380 at
+$\chi=16$ to 0.0187 at $\chi=32$. Each simple update removes one copy of
+the shared bond spectrum, compresses only degree-three spectator legs by
+QR (scanning degree-three bonds sequentially to bound workspace while
+updating degree-two and degree-one bonds directly by SVD), and truncates
+to $\chi$. The local readout treats the incident branches as independent.
+The actual graph has loops. We omit the paper's iterative identity updates
+to restore Vidal gauge. In a separate $\chi=16$ diagnostic, two such
+sweeps per period gave 0.0391 RMS. The long-time result remains sensitive
+to the bond dimension.
 
 ### Figure 2 · Dynamics across the drive scan
 
@@ -206,8 +215,9 @@ $\pi$, truncation parameters, signed trajectories, unshifted spectra
 and envelope frequencies. [Reference readings](reference/readings.npz)
 come from the [arXiv v2 source](https://arxiv.org/src/2403.16718v2).
 The vector paths in `fig2.pdf`, `fig3.pdf`, `fig4.pdf` and `figs15.pdf`
-correspond to Figures 1, 2, 3 and S15. We calibrated ordinates against
-the plotted ticks, used error-bar midpoints for four omitted polyline
+correspond to Figures 1, 2, 3 and S15, including the `ibm_torino`
+error-mitigated values and vertical error bars in Figure 1(b,d). We
+calibrated ordinates against the plotted ticks, used error-bar midpoints for four omitted polyline
 vertices and read Figure 3(d) on its frequency grid. Padding after step 50
 in the last row of Figure 2 is NaN. The nine shared hardware spectra
 recomputed from Figure 2 agree with the Figure 3 paths within

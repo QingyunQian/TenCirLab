@@ -123,6 +123,11 @@ def residuals(v, r):
     )
     paper_fft = abs(np.fft.fft(r["mitigated"][:3, :, :100])) / 100
     np.testing.assert_allclose(paper_fft, r["spectrum"][:, ::4], atol=3e-5)
+    np.testing.assert_allclose(r["mitigated133"], r["mitigated"][2, 1, :51], atol=5e-5)
+    assert np.all(np.isfinite(r["mitigated28"]))
+    assert np.all(r["mitigated28_err"][1:] > 0) and np.all(
+        r["mitigated133_err"][1:] > 0
+    )
     np.testing.assert_allclose(v["frequency"], sidebands(v["spectrum"]), atol=1e-12)
     if v["chi"] == SCALES["test"]["chi"]:
         return
