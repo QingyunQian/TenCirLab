@@ -1,0 +1,59 @@
+title: "Accurate simulation for finite projected entangled pair states in two dimensions"
+arxiv_id: "1908.09359"
+journal: "Phys. Rev. B 103, 235155 (2021)"
+url: "https://doi.org/10.1103/PhysRevB.103.235155"
+year: 2021
+authors: ["Wen-Yuan Liu", "Yi-Zhen Huang", "Shou-Shu Gong", "Zheng-Cheng Gu"]
+tags: [tensor-network, many-body-physics, variational-algorithm, matrix-product-state]
+features: [jit, vmap, scan, autodiff]
+components: [tencirlab.peps, tencirlab.vmc]
+status: partial
+scales:
+  test: {device: cpu, runtime: "84 s on four CPU cores", memory: "608 MiB peak RSS"}
+  default: {device: cpu, runtime: "7 min 6 s on four CPU cores", memory: "965 MiB peak RSS"}
+card_title: "Table III · Finite PEPS for frustrated quantum magnets"
+summary: >-
+  Projected PEPS match ED for eight triangular couplings at D=8 and a kagome torus at D=3. Two samplers agree on the square.
+setup: >-
+  Compare random antiparallel-bond exchanges with sequential boundary-MPS
+  sweeps on an open spin-1/2 Heisenberg square at zero magnetization. Estimate
+  the energy and staggered order, optimize by random sign-gradient steps and
+  check the boundary cutoff against exact amplitudes. For Table III contract
+  finite PEPS explicitly in the zero-magnetization sector, differentiate the
+  Rayleigh quotient and compare against independent sparse diagonalization.
+description: >-
+  On the open 4×4 triangular lattice at D=8, all eight energies per site are
+  within 1.9e-6 of the published PEPS values and 6.24e-10 of independent ED.
+  We use exact summation, symmetry projection and L-BFGS-B. On the 12-site kagome
+  torus D=3 reaches -0.4537396014, while D=2 gives -0.4535127111 versus the
+  paper's -0.4519551985. D=4 through 8 on kagome are omitted.
+  Fig. 1 uses 32 chains of 320 sweeps on an 8×8 square at D=2 and Dc=3.
+  Random and sequential energies are -0.607818 and -0.607973 versus -0.619019
+  at D=8. Staggered M² is 0.15369 and 0.15233 versus 0.13503. Fig. 2 keeps
+  all 170 steps on this smaller square with tied coefficients, one SR
+  initialization step and 32 draws per update. Fig. 11(a) tests four
+  configurations at cutoffs 1 through 8. The Table I extrapolation uses
+  published Table IV data. The large square-lattice scans remain open.
+paper_scale: >-
+  Fig. 1 runs to 160,000 sweeps on 8×8 at D=8 and Dc=24. With four CPU cores
+  and one real configuration, warmed sequential sweep and local energy medians
+  were 0.045 and 0.168 s at D=4, Dc=12 (464 MiB peak RSS), rising to 2.04
+  and 5.10 s at D=8, Dc=24 (1.41 GiB). At the latter rate the sequential arm
+  alone would take about 318 four-core wall hours. With a separate 10.18 s
+  random sweep benchmark using boundary amplitudes, the random arm including
+  energy would take about 679 hours. Fig. 2 uses 32×32, D=8
+  and 170 updates with 45,000 sweeps each. Linear area scaling at fixed Dc=24
+  suggests about 243,000 unbatched four-core wall hours and 23 GiB per
+  worker, before gradients and changes in contraction cost. The paper reports
+  about four days on 500 cores. These CPU estimates exceed 48 hours by 6.6,
+  14 and 5,060 times respectively. GPU throughput is unmeasured. Large runs need
+  independent site tensors, batched boundary contractions for proposals and
+  tiled local energies and gradients. The exact amplitude and small-cluster
+  paths are limited to small width.
+outputs:
+  - {target: "Table III · Projected PEPS and exact energies", path: outputs/table3.png}
+  - {target: "Figure 1 · Random and sequential visits", path: outputs/figure1.png}
+  - {target: "Figure 2(a,b) · Sign-gradient optimization", path: outputs/figure2.png}
+  - {target: "Figure 11(a) · Boundary cutoff", path: outputs/figure11.png}
+  - {target: "Cluster energies, square observables and cutoff errors", path: outputs/observables.npz}
+contributors: ["QingyunQian"]

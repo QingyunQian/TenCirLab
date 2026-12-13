@@ -130,27 +130,45 @@ def exchange_metropolis(
     key: jax.Array,
     n_steps: int,
     batch_size: int | None = None,
+    *,
+    bonds: jax.Array | None = None,
 ) -> tuple[jax.Array, jax.Array, jax.Array]:
     """
     Metropolis chains at fixed particle number, sampling ``|psi|^2``.
 
-    Each step moves one uniformly chosen particle of every chain to a uniformly
-    chosen empty site, so the proposal is symmetric. Returns the states, the
-    acceptance rate, and the new key.
+    By default move a uniformly chosen particle to a uniformly chosen empty
+    site. With a connected edge list ``bonds`` of shape (edges, 2), choose
+    uniformly among bonds with unequal occupations. The Hastings ratio then
+    includes the old and new numbers of eligible bonds (arXiv:1908.09359,
+    Eq. 8). Returns the states, the acceptance rate, and the new key.
     """
+
+    def eligible(s):
+        return s[:, bonds[:, 0]] != s[:, bonds[:, 1]]
 
     def log_prob(s):
         values = jax.lax.map(lambda c: amplitude(theta, c), s, batch_size=batch_size)
-        return 2 * jnp.log(jnp.abs(values))
+        log_weight = 2 * jnp.log(jnp.abs(values))
+        if bonds is None:
+            return log_weight
+        return log_weight - jnp.log(eligible(s).sum(axis=1))
 
     def step(carry, _):
         states, current, accepted, key = carry
         key, k1, k2 = jax.random.split(key, 3)
-        u = jax.random.uniform(k1, states.shape)
-        occupied = jnp.argmax(jnp.where(states == 1, u, -1.0), axis=1)
-        empty = jnp.argmax(jnp.where(states == 0, u, -1.0), axis=1)
         rows = jnp.arange(states.shape[0])
-        proposal = states.at[rows, occupied].set(0).at[rows, empty].set(1)
+        if bonds is None:
+            u = jax.random.uniform(k1, states.shape)
+            i = jnp.argmax(jnp.where(states == 1, u, -1.0), axis=1)
+            j = jnp.argmax(jnp.where(states == 0, u, -1.0), axis=1)
+        else:
+            mask = eligible(states)
+            u = jax.random.uniform(k1, mask.shape)
+            pick = jnp.argmax(jnp.where(mask, u, -1.0), axis=1)
+            i, j = bonds[pick, 0], bonds[pick, 1]
+        proposal = (
+            states.at[rows, i].set(states[rows, j]).at[rows, j].set(states[rows, i])
+        )
         proposed = log_prob(proposal)
         accept = jnp.log(jax.random.uniform(k2, current.shape)) < proposed - current
         states = jnp.where(accept[:, None], proposal, states)
@@ -163,10 +181,15 @@ def exchange_metropolis(
     return states, accepted / n_steps, key
 
 
-def exchange_sweep(amplitude: Amplitude, batch_size: int | None = None) -> Sampler:
-    """One sweep of ``exchange_metropolis``: one global exchange per site."""
+def exchange_sweep(
+    amplitude: Amplitude,
+    batch_size: int | None = None,
+    *,
+    bonds: jax.Array | None = None,
+) -> Sampler:
+    """One sweep of ``exchange_metropolis``: one global or bond proposal per site."""
     return lambda theta, states, key: exchange_metropolis(
-        amplitude, theta, states, key, states.shape[1], batch_size
+        amplitude, theta, states, key, states.shape[1], batch_size, bonds=bonds
     )
 
 
