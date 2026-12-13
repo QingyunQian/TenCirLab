@@ -157,11 +157,32 @@ def _leg_pairs(states, degrees, plan_meta, plan_idx):
     return jnp.concatenate(pairs)
 
 
-def _apply_leg(tensor, matrix, axis):
-    # Row-vector convention for virtual indices.
-    t = jnp.moveaxis(tensor, axis + 1, -1)
-    product = t.reshape(len(t), -1, t.shape[-1]) @ matrix
-    return jnp.moveaxis(product.reshape(t.shape), -1, axis + 1)
+def _apply_site_leg(site, matrix, axis):
+    # Row-vector convention for virtual indices on a single site tensor.
+    t = jnp.moveaxis(site, axis, -1)
+    product = t.reshape(-1, t.shape[-1]) @ matrix
+    return jnp.moveaxis(product.reshape(t.shape), -1, axis)
+
+
+def _site_cavities(site, msg):
+    degree = site.ndim - 1
+    chi = site.shape[0]
+    grams = []
+    for k in range(degree):
+        dressed = site
+        for j in range(degree):
+            if j != k:
+                dressed = _apply_site_leg(dressed, msg[j].T, j)
+        a = jnp.moveaxis(site, k, -1).reshape(-1, chi)
+        b = jnp.moveaxis(dressed, k, -1).reshape(-1, chi)
+        grams.append(a.conj().T @ b)
+    return jnp.stack(grams)
+
+
+def _site_gauge(site, mats):
+    for axis in range(site.ndim - 1):
+        site = _apply_site_leg(site, mats[axis], axis)
+    return site / jnp.linalg.norm(site)
 
 
 def _by_site(states, values):
@@ -180,18 +201,11 @@ def _cavities(states, incoming, inverse):
         degree = t.ndim - 2
         if not degree:
             continue
-        grams = []
-        for k in range(degree):
-            dressed = t
-            for j in range(degree):
-                if j != k:
-                    dressed = _apply_leg(dressed, messages[:, j].mT, j)
-            a, b = [
-                jnp.moveaxis(v, k + 1, -1).reshape(len(t), -1, t.shape[1])
-                for v in (t, dressed)
-            ]
-            grams.append(a.conj().mT @ b)
-        result.append(jnp.stack(grams, axis=1).reshape(-1, t.shape[1], t.shape[1]))
+        if degree >= 3:
+            grams = jax.lax.map(lambda pair: _site_cavities(*pair), (t, messages))
+        else:
+            grams = jax.vmap(_site_cavities)(t, messages)
+        result.append(grams.reshape(-1, t.shape[1], t.shape[1]))
     # The stored site tensors include all incident singular values.
     m = jnp.concatenate(result) * inverse[:, :, None] * inverse[:, None, :]
     return m / jnp.linalg.norm(m, axis=(-2, -1), keepdims=True)
@@ -230,10 +244,11 @@ def _regauge(states, spectra, pairs, iterations):
     gauges = gauges.at[pairs[:, 1]].set(left @ u.conj())
     result = []
     for t, matrices in zip(states, _by_site(states, gauges)):
-        for axis in range(t.ndim - 2):
-            t = _apply_leg(t, matrices[:, axis], axis)
-        norm = jnp.linalg.norm(t.reshape(len(t), -1), axis=1)
-        result.append(t / norm.reshape((-1,) + (1,) * (t.ndim - 1)))
+        if t.ndim - 2 >= 3:
+            transformed = jax.lax.map(lambda pair: _site_gauge(*pair), (t, matrices))
+        else:
+            transformed = jax.vmap(_site_gauge)(t, matrices)
+        result.append(transformed)
     s = s / jnp.linalg.norm(s, axis=1, keepdims=True)
     return tuple(result), jax.tree.unflatten(
         tree, jnp.split(s, np.cumsum([len(b) for b in blocks[:-1]]))
@@ -338,8 +353,10 @@ def graph_magnetization(
 
     Either gate can have a leading period axis. A positive bp_iterations
     runs that many cavity updates and restores the Vidal gauge after each
-    period. With return_entropy also return the mean bond entropy in bits
-    from the squared singular values, an estimate on graphs with cycles.
+    period, mapping sites of degree three or higher sequentially to keep
+    workspace bounded. With return_entropy also return the mean bond entropy
+    in bits from the squared singular values, an estimate on graphs with
+    cycles.
     """
     degrees, bucket_sites, inv_order, plan_meta, plan_idx = _prepare(len(start), layers)
     return _run(

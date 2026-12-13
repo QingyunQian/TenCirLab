@@ -57,6 +57,10 @@ def test_degree_bucketing_and_adjacent_degree_three_tree():
         values = graph_magnetization(start, layers, single, gate, 8, 4)
         exact = _exact_tree(start, layers, 0.85, -0.73, 4)
         np.testing.assert_allclose(values, exact, atol=1e-11, rtol=0)
+        values_bp = graph_magnetization(
+            start, layers, single, gate, 8, 4, bp_iterations=2
+        )
+        np.testing.assert_allclose(values_bp, exact, atol=1e-11, rtol=0)
 
 
 def test_bp_triangle_preserves_the_state_and_restores_isometries():

@@ -26,9 +26,14 @@ cluster size and angular sampling. The published arrays were computed in
 separate CPU stages with the same kernels and parameters as the default
 command. The measured stage times total about 109 min
 on four cores per stage, including plotting and extra convergence probes
-in the same batches. The largest stage peak RSS was 2.34 GiB. This is
+in the same batches. The archived run peaked at 2.34 GiB RSS before
+switching BP cavity and gauge updates on degree-three sites to sequential
+`jax.lax.map`, which lowered the bond-48 Eagle stage from 2.36 to 0.90 GiB
+peak RSS (leaving bond-128 echoes at 1.09 GiB as the largest single stage)
+while matching the archived bond-48 result to $5\times 10^{-13}$. This is
 a sum of separate runs, with no measurement of the combined process's
-peak memory. The four-core test command took 98 s with 784 MiB peak RSS.
+peak memory. The test command took 14 s wall time (11.1 s compute) with
+739 MiB peak RSS on CPU.
 
 ## Circuit and contraction
 
@@ -49,8 +54,12 @@ cell, each period ends with two synchronous belief propagation (BP)
 iterations from identity messages. A directed message contracts the
 double tensor with the incoming messages on all other legs. Factoring
 the two resulting environments and taking an SVD across the bond gives
-the Vidal gauge update. The fixed iteration count only approximates a BP
-fixed point. Truncation and the product environment on loops both affect
+the Vidal gauge update. Both the cavity contractions and the Vidal gauge
+transforms map degree-three and higher sites sequentially via
+`jax.lax.map` so temporary BP workspace stays $O(\chi^3)$ per site
+rather than scaling with all 36 hubs simultaneously. The fixed iteration
+count only approximates a BP fixed point. Truncation and the product
+environment on loops both affect
 the answer. The default of zero iterations preserves the previous API.
 
 ## Figure 3 · Five kicks

@@ -267,11 +267,11 @@ def settings(scale):
         "grid": np.array([0.0, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, np.pi / 2]),
         "angles": np.linspace(0, np.pi / 2, 3),
         "markers": np.arange(3),
-        "bonds": np.array([2, 3, 4, 5, 6]),
+        "bonds": np.array([2, 2, 2, 4, 4]),
         "echo_bonds": np.array([2]),
         "cluster": 3,
         "cell_angles": np.array([0.3, 0.9]),
-        "cell_bonds": np.array([3, 4, 5, 6, 7]),
+        "cell_bonds": np.array([2, 2, 4, 4, 4]),
         "temporal_bonds": np.array([4, 8]),
     }
 
