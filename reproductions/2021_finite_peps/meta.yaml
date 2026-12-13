@@ -11,9 +11,9 @@ status: partial
 scales:
   test: {device: cpu, runtime: "84 s on four CPU cores", memory: "608 MiB peak RSS"}
   default: {device: cpu, runtime: "7 min 6 s on four CPU cores", memory: "965 MiB peak RSS"}
-card_title: "Table III · Finite PEPS for frustrated quantum magnets"
+card_title: "Figure 1 · Random and sequential PEPS sampling"
 summary: >-
-  Projected PEPS match ED for eight triangular couplings at D=8 and a kagome torus at D=3. Two samplers agree on the square.
+  Random and sequential finite-PEPS samplers agree on an 8×8 square, and projected PEPS match ED on frustrated clusters.
 setup: >-
   Compare random antiparallel-bond exchanges with sequential boundary-MPS
   sweeps on an open spin-1/2 Heisenberg square at zero magnetization. Estimate
@@ -51,9 +51,9 @@ paper_scale: >-
   tiled local energies and gradients. The exact amplitude and small-cluster
   paths are limited to small width.
 outputs:
-  - {target: "Table III · Projected PEPS and exact energies", path: outputs/table3.png}
   - {target: "Figure 1 · Random and sequential visits", path: outputs/figure1.png}
   - {target: "Figure 2(a,b) · Sign-gradient optimization", path: outputs/figure2.png}
   - {target: "Figure 11(a) · Boundary cutoff", path: outputs/figure11.png}
+  - {target: "Table III · Projected PEPS and exact energies", path: outputs/table3.png}
   - {target: "Cluster energies, square observables and cutoff errors", path: outputs/observables.npz}
 contributors: ["QingyunQian"]
