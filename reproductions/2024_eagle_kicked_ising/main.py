@@ -17,6 +17,7 @@ import tensorcircuit as tc
 
 from figures import plot
 from tencirlab._reproduction_io import add_output_argument, output_directory
+from tencirlab.influence import tree_influence_z
 from tencirlab.pauli_propagation import ising_z_evolution
 from tencirlab.simple_update import graph_magnetization, lightcone_magnetization
 
@@ -255,27 +256,29 @@ def settings(scale):
             "grid": grid,
             "angles": angles,
             "markers": np.searchsorted(angles, markers),
-            "bonds": np.array([16, 20, 24, 32]),
+            "bonds": np.array([16, 20, 24, 32, 48]),
             "echo_bonds": np.array([32, 64, 128]),
             "cluster": 7,
             "cell_angles": np.arange(1, 10) / 10,
-            "cell_bonds": np.array([24, 48]),
+            "cell_bonds": np.array([24, 48, 64, 80, 96]),
+            "temporal_bonds": np.array([32, 48]),
         }
     return {
         "grid": np.array([0.0, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, np.pi / 2]),
         "angles": np.linspace(0, np.pi / 2, 3),
         "markers": np.arange(3),
-        "bonds": np.array([2, 3, 4, 5]),
+        "bonds": np.array([2, 3, 4, 5, 6]),
         "echo_bonds": np.array([2]),
         "cluster": 3,
         "cell_angles": np.array([0.3, 0.9]),
-        "cell_bonds": np.array([3, 4]),
+        "cell_bonds": np.array([3, 4, 5, 6, 7]),
+        "temporal_bonds": np.array([4, 8]),
     }
 
 
 def compute(v):
     grid, angles = v["grid"], v["angles"]
-    first, second, third, fourth = map(int, v["bonds"])
+    first, second, third, fourth, fifth = map(int, v["bonds"])
     probes = np.arange(6, 12) / 10
     v["mean"] = np.array(
         [magnetization(float(h), int(v["echo_bonds"][0])) for h in angles]
@@ -290,13 +293,37 @@ def compute(v):
     v["bp"] = deep_scan(grid, first, 20)
     v["pauli"] = pauli_scan(grid, v["cluster"], 20)
     v["mid"] = deep_scan([0.7, 1.0], second, 20)
+    v["high"] = deep_scan([0.7, 1.0], fifth, 20)
     v["scan"] = np.stack([deep_scan(probes, c, 20) for c in (third, fourth)])
     v["plain"] = np.stack([evolve(x, first, 20, iterations=0) for x in [0.6, 0.8, 1.0]])
-    small, large = map(int, v["cell_bonds"])
+    scan_rank, trace_rank = map(int, v["temporal_bonds"])
+    v["influence"] = np.array(
+        [tree_influence_z(*gates(float(x)), 20, scan_rank) for x in grid]
+    )
+    v["refinement"] = np.flatnonzero((grid >= 0.5) & (grid <= 1.0))
+    v["refined"] = np.array(
+        [
+            tree_influence_z(*gates(float(grid[i])), 20, trace_rank)
+            for i in v["refinement"]
+        ]
+    )
+    v["long"] = np.asarray(tree_influence_z(*gates(0.9), 50, scan_rank))
+
+    small, large, higher, check, largest = map(int, v["cell_bonds"])
     v.update(cell_scan(v["cell_angles"], small, 50))
     v["larger"] = np.stack(
         [evolve(float(x), large, 50, cell=True) for x in v["cell_angles"]]
     )
+    v["cell_scan"] = np.stack(
+        [evolve(float(x), higher, 50, cell=True) for x in probes[:5]]
+    )
+    v["cell_peak"] = np.stack(evolve(0.9, largest, 50, cell=True))
+
+    # Keep the periodic-cell fit separate from the finite Eagle data.
+    def pair(chi):
+        return [evolve(x, chi, 20, cell=True)[0][-1] for x in (0.7, 1.0)]
+
+    v["cell_fit"] = np.stack([pair(large), v["cell_scan"][[1, 4], 0, 20], pair(check)])
 
 
 def main():

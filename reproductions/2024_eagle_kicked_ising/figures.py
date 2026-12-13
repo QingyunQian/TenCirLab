@@ -8,6 +8,7 @@ import numpy as np
 BLUE = "#1639bb"
 ORANGE = "#ed840d"
 RED = "#ce3830"
+GREEN = "#008067"
 THETA = r"$\theta_h$"
 
 
@@ -131,20 +132,33 @@ def convergence(ax, v, ref, i):
         v["bp"][np.argmin(abs(v["grid"] - h)), -1],
         v["mid"][i, -1],
         *v["scan"][:, 1 + 3 * i, -1],
+        v["high"][i, -1],
     ]
     inv = 1 / v["bonds"]
     x = np.array([0, inv.max()])
     ax.plot(x, np.polyval(np.polyfit(inv, vals, 1), x), "--", color=RED)
     ax.plot(inv, vals, "x", color=BLUE)
+    ax.plot(
+        1 / v["cell_bonds"][1:4],
+        v["cell_fit"][:, i],
+        "o",
+        ms=4,
+        mfc="none",
+        color=GREEN,
+    )
     if ref:
         j = np.argmin(abs(ref["theta"] - h))
-        ax.plot(1 / ref["large_bonds"], ref["series"][:, j], "x", color="0.45", ms=4)
+        inv_paper = 1 / ref["large_bonds"]
+        fit = np.polyfit(inv_paper, ref["series"][:, j], 1)
+        span = np.array([0, inv_paper[0]])
+        ax.plot(span, np.polyval(fit, span), color="0.35")
+        ax.plot(inv_paper, ref["series"][:, j], "x", color="0.45", ms=4)
         ax.plot(0, ref["z20"][j], "D", ms=4, mfc="none", color="black")
     if i and ref:
         ax.text(
-            0.55,
-            0.20,
-            r"$\diamond$  paper, $\chi\to\infty$",
+            0.53,
+            0.09,
+            r"$\circ$  cell" + "\n" + r"$\diamond$  paper, $\chi\to\infty$",
             fontsize=9,
             transform=ax.transAxes,
         )
@@ -161,7 +175,8 @@ def figure4(v, ref):
     gs = fig.add_gridspec(2, 3, height_ratios=[1.4, 1])
     left = fig.add_subplot(gs[0, :2])
     panel(left, "b")
-    lo, hi = v["bonds"][[0, -1]]
+    lo, hi = v["bonds"][[0, 3]]
+    rank, larger = v["temporal_bonds"]
     left.set_title(r"$O=\langle Z_{62}\rangle$")
     left.axhline(0, c=".6", lw=0.5)
     if ref:
@@ -186,6 +201,11 @@ def figure4(v, ref):
     left.plot(
         v["grid"], v["pauli"][:, -1], color=ORANGE, label=f"Pauli, {v['cluster']} sites"
     )
+    bulk_z = v["influence"].real.copy()
+    bulk_z[v["refinement"]] = v["refined"].real
+    left.plot(
+        v["grid"], bulk_z[:, -1], color=GREEN, label=rf"Tree IF, $D={rank},{larger}$"
+    )
     left.legend(loc="upper right")
     left.set_yticks([0, 0.5, 1])
     angle_axis(left)
@@ -199,11 +219,15 @@ def figure4(v, ref):
         pp = v["pauli"][np.argmin(abs(v["grid"] - h))]
         ax.plot(bp, "x-", color=BLUE, ms=4, lw=0.7)
         ax.plot(pp, color=ORANGE)
+        bulk = bulk_z[np.argmin(abs(v["grid"] - h))]
+        ax.plot(bulk, color=GREEN, label=rf"Tree IF, $D={larger}$")
+        if i == 0:
+            ax.legend(loc="upper right", fontsize=9)
         if ref:
             truth = ref["traces"][i]
             ax.plot(truth, "--", color=BLUE)
-            inset = ax.inset_axes([0.27, 0.09 if i == 0 else 0.54, 0.68, 0.30])
-            for row, col in [(pp, ORANGE), (bp, BLUE)]:
+            inset = ax.inset_axes([0.32, 0.09 if i == 0 else 0.60, 0.63, 0.28])
+            for row, col in [(pp, ORANGE), (bp, BLUE), (bulk, GREEN)]:
                 inset.semilogy(np.maximum(1e-16, np.abs(row - truth)), c=col, lw=1)
             inset.set(
                 xlim=(0, 20),
@@ -229,7 +253,7 @@ def figure4(v, ref):
 
 def figure5(v, ref):
     fig, (mag, entropy) = plt.subplots(2, 1, figsize=(7.2, 6.6), layout="constrained")
-    small, large = v["cell_bonds"]
+    small, large, higher, _, largest = v["cell_bonds"]
     mag.plot(
         v["cell"][-1],
         "x",
@@ -238,6 +262,14 @@ def figure5(v, ref):
         label=rf"$\infty$ Qubit Heavy Hex, $\chi={small}$",
     )
     mag.plot(v["finite"], "k--", label=rf"127 Qubit Heavy Hex, $\chi={small}$")
+    mag.plot(v["long"].real, c=GREEN, label=rf"Tree IF, $D={v['temporal_bonds'][0]}$")
+    mag.plot(
+        v["cell_peak"][0],
+        "-.",
+        c=BLUE,
+        lw=1.1,
+        label=rf"$\infty$ Qubit Heavy Hex, $\chi={largest}$",
+    )
     if ref:
         mag.plot(
             ref["published_cell_time"],
@@ -255,7 +287,7 @@ def figure5(v, ref):
             ms=4,
             label=r"Paper, $\chi=400$ (sample index)",
         )
-    mag.legend(loc="upper right")
+    mag.legend(loc="upper right", fontsize=9)
     mag.set(
         ylabel=r"$\langle Z\rangle(\theta_h=0.9)$", ylim=(0, 1.05), yticks=[0, 0.5, 1]
     )
@@ -272,12 +304,31 @@ def figure5(v, ref):
                 c=col,
                 label=r"$\chi\to\infty$ (paper)" if i == 0 else None,
             )
+    for i, h in enumerate([0.6, 0.7, 0.8, 0.9]):
+        entropy.plot(
+            v["cell_scan"][i, 1],
+            "o",
+            ms=3.8,
+            markevery=4,
+            mfc="none",
+            c=plt.get_cmap("Blues")(0.25 + 0.8 * h),
+            label=rf"$\chi={higher}$" if i == 0 else None,
+        )
+    entropy.plot(
+        v["cell_peak"][1],
+        "x-",
+        lw=1,
+        ms=4,
+        markevery=3,
+        c=GREEN,
+        label=rf"$\chi={largest}$, $\theta_h=0.9$",
+    )
     entropy.set(ylabel="Entanglement Entropy", ylim=(0, 10 if ref else None))
     entropy.legend(loc="upper left", ncol=2)
     entropy.annotate(
         THETA,
-        xy=(31, 2.6 if ref else 1.5),
-        xytext=(32, 0.7),
+        xy=(30, 3.4 if ref else 1.5),
+        xytext=(31, 0.7),
         arrowprops={"arrowstyle": "->"},
     )
     for ax in (mag, entropy):

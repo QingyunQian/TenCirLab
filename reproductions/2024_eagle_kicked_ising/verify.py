@@ -103,18 +103,41 @@ def check_default(v, ref):
         print(f"Fig. 4(b) {key} RMS {rms(diff):.6g}, max {max(abs(diff)):.6g}")
         assert rms(diff) < limit
 
+    tree = v["influence"].real.copy()
+    tree[v["refinement"]] = v["refined"].real
+    for data in (v["influence"], v["refined"], v["long"]):
+        assert np.max(abs(data.imag)) < 0.006
+    diff = tree[1:-1, -1] - ref["z20"]
+    print("Fig. 4(b) tree RMS and max", rms(diff), max(abs(diff)))
+    assert rms(diff) < 0.009 and max(abs(diff)) < 0.03
+
+    # Reanalyse the published finite-bond points without mixing them into our fits.
+    inv = 1 / ref["large_bonds"]
+    paper = np.polyfit(inv, ref["series"], 1)[1]
+    np.testing.assert_allclose(paper, ref["z20"], atol=1e-12, rtol=0)
+    tail = np.polyfit(inv[-3:], ref["series"][-3:, [12, 16, 20]], 1)[1]
+    np.testing.assert_allclose(tail, ref["traces"][:, -1], atol=1e-12, rtol=0)
     fit_data = np.vstack(
-        [v["bp"][[15, 21], -1], v["mid"][:, -1], v["scan"][:, [1, 4], -1]]
+        [
+            v["bp"][[15, 21], -1],
+            v["mid"][:, -1],
+            v["scan"][:, [1, 4], -1],
+            v["high"][:, -1],
+        ]
     )
     intercept = np.polyfit(1 / v["bonds"], fit_data, 1)[1]
-    print("Fig. 4(c) small-bond fit vs paper", intercept, ref["z20"][[14, 20]])
-    np.testing.assert_allclose(intercept, ref["z20"][[14, 20]], atol=0.19, rtol=0)
+    cell_fit = np.polyfit(1 / v["cell_bonds"][1:4], v["cell_fit"], 1)[1]
+    print("Fig. 4(c) finite, cell and archive", intercept, cell_fit, paper[[14, 20]])
+    np.testing.assert_allclose(cell_fit, paper[[14, 20]], atol=0.05, rtol=0)
+    np.testing.assert_allclose(intercept, ref["z20"][[14, 20]], atol=0.16, rtol=0)
+    np.testing.assert_allclose(v["high"][:, 0:5], v["mid"][:, 0:5], atol=1e-10, rtol=0)
     traces = ref["traces"]
     for key, values, limits in [
         ("plain", v["plain"], [0.02, 0.15, 0.20]),
         ("BP 16", v["bp"][[13, 17, 21]], [0.02, 0.16, 0.21]),
         ("BP 24", v["scan"][0, ::2], [0.01, 0.12, 0.17]),
         ("BP 32", v["scan"][1, ::2], [0.006, 0.09, 0.14]),
+        ("Tree IF", tree[[13, 17, 21]], [0.007, 0.006, 0.008]),
         ("Pauli", v["pauli"][[13, 17, 21]], [0.06, 0.04, 0.02]),
     ]:
         delta = rms(values - traces)
@@ -127,7 +150,15 @@ def check_default(v, ref):
     np.testing.assert_allclose(curve[-1], ref["series"][-2, 18], rtol=0, atol=5e-5)
     size = rms(v["finite"] - v["cell"][-1])
     ent = rms(v["larger"][:, 1] - ref["published_entropy"])
-    print("Fig. 5 matched-bond RMS", size, "entropy RMS", ent)
+    samples = rms(v["long"].real[:21] - curve)
+    high_ent = rms(v["cell_scan"][:4, 1] - ref["published_entropy"][5:])
+    peak_ent = rms(v["cell_peak"][1] - ref["published_entropy"][-1])
+    print("Fig. 5 matched-bond RMS", size, "IF vs indexed samples", samples)
+    print("Fig. 5 entropy RMS", ent, high_ent, peak_ent)
+    assert samples < 0.025
+    assert np.all(high_ent < ent[5:]) and peak_ent < high_ent[-1]
+    assert peak_ent < 3.1
+    assert v["cell_peak"][1, -1] > v["cell_scan"][3, 1, -1] > v["larger"][-1, 1, -1]
     assert size < 0.02
     assert np.all(ent[:5] < 0.045) and max(ent) < 4
     assert v["larger"][-1, 1, -1] > v["entropy"][-1, -1]
@@ -147,12 +178,24 @@ def main():
     np.testing.assert_allclose(
         v["exact"][:, [0, -1]], [[1, 0], [0, 1], [0, 1]], atol=1e-12
     )
-    for key in ("bp", "pauli"):
+    for key in ("bp", "pauli", "influence"):
         np.testing.assert_allclose(v[key][:, 1], np.cos(v["grid"]), atol=1e-10)
         np.testing.assert_allclose(v[key][0], 1, atol=1e-10)
-    for data, bond in zip((v["entropy"], v["larger"][:, 1]), v["cell_bonds"]):
+    np.testing.assert_allclose(
+        v["long"][:21],
+        v["influence"][np.searchsorted(v["grid"], 0.9)],
+        atol=1e-8,
+        rtol=0,
+    )
+    bonds = v["cell_bonds"]
+    for data, bond, angles in (
+        (v["entropy"], bonds[0], v["cell_angles"]),
+        (v["larger"][:, 1], bonds[1], v["cell_angles"]),
+        (v["cell_scan"][:, 1], bonds[2], np.arange(6, 11) / 10),
+        (v["cell_peak"][None, 1], bonds[-1], np.array([0.9])),
+    ):
         assert data.min() > -1e-10 and data.max() <= np.log2(bond) + 1e-10
-        q = (1 - np.sqrt(1 - np.sin(v["cell_angles"]) ** 4)) / 2
+        q = (1 - np.sqrt(1 - np.sin(angles) ** 4)) / 2
         np.testing.assert_allclose(
             data[:, 1], -q * np.log2(q) - (1 - q) * np.log2(1 - q), atol=1e-10
         )

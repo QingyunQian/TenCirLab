@@ -4,11 +4,11 @@
 · [arXiv:2306.14887v3](https://arxiv.org/pdf/2306.14887v3)
 · [Numerical data](outputs/observables.npz)
 
-**Partial.** Five-step magnetization agrees with independent light-cone
-contractions to double precision. Higher-weight observables improve as the
-retained bond dimension grows. At 20 steps the small-bond tensor network
-overestimates the residual spin polarization. At 50 steps it misses much
-of the entropy growth for large kick angles.
+**Partial.** Figure 3 reaches the paper's bond caps. For Figure 4(b,d–f)
+an independent tree calculation agrees with the published magnetization
+to below 0.0061 RMS in each panel. Figure 4(c) still lacks a converged
+finite-lattice fit. Figure 5 captures the weak-field entropy but misses
+much of its late growth at larger fields.
 
 ## Run
 
@@ -24,10 +24,11 @@ python verify.py
 The test scale keeps the graph and depths, and reduces bond dimensions,
 cluster size and angular sampling. The published arrays were computed in
 separate CPU stages with the same kernels and parameters as the default
-command. Their measured times total about 48 min 42 s including assembly
-and rendering. The largest individual peak RSS was 1.84 GiB. Peak memory
-for a single combined run has not been measured. The four-core test
-command took 71 s with 743 MiB peak RSS.
+command. The measured stage times total about 109 min
+on four cores per stage, including plotting and extra convergence probes
+in the same batches. The largest stage peak RSS was 2.34 GiB. This is
+a sum of separate runs, with no measurement of the combined process's
+peak memory. The four-core test command took 98 s with 784 MiB peak RSS.
 
 ## Circuit and contraction
 
@@ -133,20 +134,51 @@ seven sites after each ZZ layer. This independent approximation loses
 extended strings. The reference is the authors' BP extrapolation. Its
 uncertainty is separate from the differences reported here.
 
+An independent bulk calculation uses
+[temporal influence functionals](https://arxiv.org/abs/2504.07344).
+At each kick we propagate two messages on the infinite tree formed by
+subdividing each edge of a trivalent tree. A link sends one incoming
+environment onward. A hub combines two, or three for the readout.
+Each MPS site carries a ket and a bra index at one time. We compress
+from the trace end and refit the isometries from the initial end.
+The temporal rank $D$ is distinct from the spatial bond cap $\chi$.
+This approximation omits loops and device boundaries. A 13-spin state
+vector checks the first four kicks on the tree. The plotted estimates
+use the real part of the normalized trace. The largest imaginary residual
+on the refined scan is 0.00137.
+
 * **(b)** On the 32 archived angles the step-20 RMS differences are
-  0.14960 for BP at $\chi=16$ and 0.01152 for Pauli propagation.
-  The largest absolute differences are 0.35988 at 0.9 and 0.03308 at
-  0.6, respectively. We also simulate both Clifford endpoints. Shading
-  spans the archived $\chi=500$ and extrapolated curves.
-* **(c)** Blue crosses are our $\chi=16,20,24,32$ results. Gray crosses
-  are the authors' $\chi=250$ through 500 data. The red dashed fit
-  $A+B/\chi$ uses only our four points. At angles 0.7 and 1.0 it gives
-  intercepts 0.4657 and 0.1788 versus 0.4819 and 0.0191. Small bonds
-  cannot support a reliable infinite-bond estimate here.
-* **(d–f)** Insets give the absolute deviations from the archived BP
-  traces, floored at $10^{-16}$ for display. Each RMS below includes
-  steps 0–20. The two published datasets have slightly different
-  extrapolations at step 20, so each panel uses its own reference.
+  0.14960 for BP at $\chi=16$, 0.01152 for Pauli propagation and
+  **0.00599** for the tree. The largest tree discrepancy is 0.01944 at
+  0.7. The uniform $D=32$ calculation gives 0.01077 RMS. We refine
+  all 11 angles from 0.5 to 1.0 at $D=48$ and retain both runs.
+  The scan includes both Clifford endpoints in addition to the 32 angles.
+  Shading spans the archived $\chi=500$ and extrapolated curves.
+* **(c)** Blue crosses show finite Eagle results at
+  $\chi=16,20,24,32,48$. The red dashed fit $A+B/\chi$ uses these
+  five values. Open circles show the periodic cell at $\chi=48,64,80$.
+  We fit these separately because the graphs differ. Gray crosses come
+  from the paper. Their fitted line and the open diamond check the
+  published extrapolation.
+
+| Step-20 intercept | $\theta_h=0.7$ | $\theta_h=1.0$ |
+| --- | ---: | ---: |
+| 127 spins, bonds 16–48 | 0.46742 | 0.15538 |
+| Periodic cell, bonds 48–80 | 0.46894 | 0.04774 |
+| Refit of published bonds 250–500 | 0.48187 | 0.01906 |
+
+Fitting the last three finite Eagle bonds alone gives 0.12866 at 1.0.
+The estimates still depend strongly on the fit window. Regressing the
+authors' seven archived values against $1/\chi$ recovers all 32 published
+intercepts to within $3\times10^{-16}$. Fitting just their three largest
+bonds (350, 400, 500) recovers the three step-20 endpoints of panels
+(d–f) to within $2\times10^{-14}$. These checks use the archive only in
+the verifier and plots. An independent simulation at those spatial
+bond dimensions remains open.
+
+* **(d–f)** Insets give absolute deviations from the archived BP traces,
+  floored at $10^{-16}$ for display. Each RMS includes steps 0–20. The
+  maximum absolute error of the tree traces is below 0.0093 in all three.
 
 | Method | 0.6 | 0.8 | 1.0 |
 | --- | ---: | ---: | ---: |
@@ -155,6 +187,7 @@ uncertainty is separate from the differences reported here.
 | BP, 24 | 0.00496 | 0.08807 | 0.13902 |
 | BP, 32 | 0.00268 | 0.06760 | 0.11329 |
 | Pauli, seven sites | 0.04747 | 0.02739 | 0.00967 |
+| Tree influence, $D=48$ | 0.00314 | 0.00217 | 0.00423 |
 
 The six-step observable in Figure 4(a), hardware measurements and
 competitor simulations are outside the scope of these panels.
@@ -175,17 +208,33 @@ first kick $\cos(0.9)=0.621610$. Its last ordinate 0.107291 matches
 the archived **step 20** at the same angle and bond within 0.000013.
 The dotted curve preserves the printed axis. Open circles show the same
 ordinates by sample index as a diagnostic. We do not infer a step-50
-reference from these points.
+reference from these points. On the 21 indexed samples the finite
+$\chi=24$ result gives 0.12079 RMS and the $D=32$ tree result gives
+0.01370. At step 20 the tree gives 0.07609 against the authors'
+infinite-bond estimate of 0.07866. Its step-50 prediction of 0.00377
+has no corresponding reference here. The tree estimate cannot test
+finite-size agreement at matched $\chi=400$.
 
 The lower panel uses the mean over the six cell bonds of
 $-\sum_i p_i\log_2 p_i$, with $p_i=\lambda_i^2$ from normalized bond
 spectra. Solid curves use $\chi=48$, dashed curves the paper's
 extrapolation, with $\theta_h=0.1,0.2,\ldots,0.9$ from light to dark.
-Through angle 0.5 the RMS difference stays below 0.021 bits. At 0.9 the
-step-50 entropy rises from 2.335 to 3.027 bits on doubling $\chi$ from
-24 to 48, far below the extrapolated 7.68 bits. Even the upper bound
-$\log_2 48=5.585$ bits is too small. The paper itself cautions that its
-late-time entropy above $\pi/4$ is uncertain.
+Circles add $\chi=64$ for 0.6–0.9 and green crosses add $\chi=96$
+at 0.9. Through angle 0.5 the RMS difference stays below 0.021 bits.
+
+| Spatial bond cap at 0.9 | Step-50 entropy (bits) | RMS over steps 0–50 (bits) |
+| ---: | ---: | ---: |
+| 48 | 3.027 | 3.560 |
+| 64 | 3.378 | 3.271 |
+| 96 | 3.801 | 2.900 |
+| Published extrapolation | 7.682 | — |
+
+A finite bond has entropy at most $\log_2\chi$. The printed peak
+of 7.963 bits needs at least 250 Schmidt values, and the final 7.682
+bits need at least 206. These are necessary capacities, with no guarantee
+of convergence. The paper cautions that the late-time entropy above
+$\pi/4$ is uncertain. Temporal entanglement in the influence calculation
+measures a different cut and is excluded from this comparison.
 
 ## Data provenance
 
@@ -194,8 +243,13 @@ late-time entropy above $\pi/4$ is uncertain.
 the listed bond dimensions. `bp` and `pauli` use `grid`. `scan` holds
 bonds 24 and 32 at angles 0.6 through 1.1 in increments of 0.1, `mid`
 holds bond 20 at 0.7 and 1.0, and `plain` holds 0.6, 0.8 and 1.0.
-`larger` stores periodic-cell magnetization and entropy at the larger
-bond for each `cell_angles` entry.
+`high` adds bond 48 at angles 0.7 and 1.0. `influence` and `refined`
+hold tree traces for the full grid and the indices in `refinement`,
+respectively. `long` is the 50-step tree trace at 0.9.
+`larger` stores periodic-cell magnetization and entropy at bond 48.
+`cell_scan` adds bond 64 from 0.6 to 1.0 in steps of 0.1. `cell_peak`
+stores bond 96 at 0.9. `cell_fit` holds the step-20 values at bonds
+48, 64 and 80 for angles 0.7 and 1.0.
 
 Only plotting and verification use `reference/tindall.npz`. Its
 `theta`, `z20`, `series` (ordered by `large_bonds`) and `traces` are
