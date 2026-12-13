@@ -2,8 +2,8 @@
 Run reproductions at --scale test, then their verify.py.
 
 The test scale runs from a temporary copy of the allowed tracked files and
-checks that the run wrote every declared data output and at least one declared
-figure with non-empty contents. Declared comparison data is copied when
+checks that the run wrote every expected declared output with valid, non-empty
+contents. Declared comparison data is copied when
 meta.yaml gives a cold_run_reference reason. The legacy paths listed in
 check_meta.py also carry over. verify.py runs in the original folder with
 access to the published outputs/.
@@ -19,6 +19,7 @@ affects every reproduction.
 """
 
 import argparse
+import csv
 import json
 import shutil
 import subprocess
@@ -28,6 +29,7 @@ import time
 import zipfile
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 from check_meta import (
@@ -128,42 +130,57 @@ def cold_copy(folder, target):
     return target
 
 
-IMAGES = {".png", ".webp", ".svg", ".pdf", ".jpg", ".jpeg"}
+# Outputs that require published reference/ data absent during a cold test run.
+DEFAULT_ONLY_OUTPUTS = {
+    "2025_rydberg_fragments": {
+        "outputs/figure4_comparison.png",
+        "outputs/figure5_comparison.png",
+    },
+}
 
 
-def _non_empty_file(path):
+def _valid_output(path):
     if not path.is_file() or path.stat().st_size == 0:
         return False
-    if path.suffix == ".npz":
-        with zipfile.ZipFile(path) as archive:
-            return bool(archive.namelist())
-    if path.suffix == ".json":
-        return bool(json.loads(path.read_text(encoding="utf-8")))
+    try:
+        if path.suffix == ".npz":
+            with np.load(path, allow_pickle=False) as archive:
+                return bool(archive.files) and all(
+                    isinstance(arr := archive[name], np.ndarray) and arr.size > 0
+                    for name in archive.files
+                )
+        if path.suffix == ".json":
+            return bool(json.loads(path.read_text(encoding="utf-8")))
+        if path.suffix == ".csv":
+            with path.open(encoding="utf-8", newline="") as handle:
+                rows = [
+                    row
+                    for row in csv.reader(handle)
+                    if any(cell.strip() for cell in row)
+                ]
+            return len(rows) >= 2
+    except (EOFError, OSError, ValueError, zipfile.BadZipFile):
+        return False
     return True
 
 
 def check_outputs(folder, out):
-    """Check that cold test output wrote declared data and at least one figure."""
+    """Check that cold test output wrote every expected declared output."""
     meta = yaml.safe_load((folder / "meta.yaml").read_text())
-    missing_data = []
-    declared_images = 0
-    found_images = 0
+    exempt = DEFAULT_ONLY_OUTPUTS.get(folder.name, set())
+    missing = []
     for entry in meta.get("outputs", ()):
         rel = Path(entry["path"])
+        if rel.as_posix() in exempt:
+            continue
         target = out / (
             rel.relative_to("outputs") if rel.parts[0] == "outputs" else rel
         )
-        if rel.suffix.lower() in IMAGES:
-            declared_images += 1
-            if _non_empty_file(target):
-                found_images += 1
-        elif not _non_empty_file(target):
-            missing_data.append(rel.as_posix())
-    if missing_data:
-        print(f"  missing or empty test data outputs: {', '.join(missing_data)}")
-    if declared_images and not found_images:
-        print("  no declared test figures were written")
-    return not missing_data and (not declared_images or found_images > 0)
+        if not _valid_output(target):
+            missing.append(rel.as_posix())
+    if missing:
+        print(f"  missing or invalid test outputs: {', '.join(missing)}")
+    return not missing
 
 
 def run(cmd, cwd):
