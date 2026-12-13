@@ -1,0 +1,313 @@
+"""
+Reproduction of "Efficient tensor network simulation of IBM's Eagle kicked
+Ising experiment"
+Link: https://arxiv.org/abs/2306.14887
+
+Description:
+This script reproduces Figures 3, 4(b–f) and 5 (right) with TenCirLab.
+"""
+
+import argparse
+from time import perf_counter
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import tensorcircuit as tc
+
+from figures import plot
+from tencirlab._reproduction_io import add_output_argument, output_directory
+from tencirlab.pauli_propagation import ising_z_evolution
+from tencirlab.simple_update import graph_magnetization
+
+
+def eagle():
+    """Fig. 1. Qubits 13 and 113 have only one neighbor."""
+    rows = [0, 18, 37, 56, 75, 94, 112]
+    layers = [[], [], []]
+    for r, origin in enumerate(rows):
+        parity = r % 2
+        for x in range(int(r == 6), 14 - int(r == 0)):
+            layers[(x - parity) % 3].append((origin + x, origin + x + 1))
+        if r < 6:
+            for j in range(4):
+                x = 4 * j + 2 * parity
+                b = (14 if not r else origin + 15) + j
+                layers[(x + 1 - parity) % 3].append((origin + x, b))
+                layers[(x + parity) % 3].append((b, rows[r + 1] + x))
+    return layers
+
+
+def gates(h):
+    return tc.gates.rx_gate(theta=h).tensor, tc.gates.rzz_gate(theta=-np.pi / 2).tensor
+
+
+def evolve(h, chi, periods, cell=False, iterations=2):
+    # The periodic unit cell in Fig. 5 has two hubs and three links.
+    if cell:
+        layers = [[(2, 1), (0, 3)], [(2, 3), (0, 4)], [(2, 4), (0, 1)]]
+    else:
+        layers = eagle()
+    start = jnp.tile(jnp.array([1.0, 0.0]), (5 if cell else 127, 1))
+    values = graph_magnetization(
+        start,
+        layers,
+        *gates(h),
+        chi,
+        periods,
+        bp_iterations=iterations,
+        return_entropy=cell,
+    )
+    if cell:
+        z, entropy = values
+        return np.asarray(z[:, 2]), np.asarray(entropy)
+    return np.asarray(values[:, 62])
+
+
+def deep_scan(grid, bond, steps):
+    return np.array([evolve(float(h), bond, steps) for h in grid])
+
+
+def pauli_scan(grid, cluster, steps):
+    propagate = ising_z_evolution(127, sum(eagle(), []), cluster)
+    z = jax.nn.one_hot(62, 127, dtype=jnp.float64)
+    return np.array(
+        [propagate(gates(float(h))[0], jnp.zeros(127, int), z, steps) for h in grid]
+    )
+
+
+def cell_scan(angles, bond, length):
+    finite = evolve(0.9, bond, length)
+    magnet, entropy = zip(*(evolve(float(x), bond, length, cell=True) for x in angles))
+    return {"finite": finite, "cell": np.array(magnet), "entropy": np.array(entropy)}
+
+
+def shallow(h, chi, echo):
+    """Cancel the adjacent inverse ZZ layers in the Clifford echo of Eq. (4)."""
+    single, zz = gates(h)
+    identity = jnp.eye(4, dtype=complex).reshape(2, 2, 2, 2)
+    if echo:
+        inv = tc.gates.rx_gate(theta=-np.pi / 2).tensor
+        rotations = [single] * 4 + [inv @ single] + [inv] * 4
+        gates_zz = [zz] * 4 + [zz.conj()] * 4 + [identity]
+    else:
+        # The final diagonal layer cancels for a Z measurement.
+        rotations = [single] * 5
+        gates_zz = [zz] * 4 + [identity]
+    start = jnp.tile(jnp.array([1.0, 0.0]), (127, 1))
+    z = graph_magnetization(
+        start,
+        eagle(),
+        jnp.stack(rotations),
+        jnp.stack(gates_zz),
+        chi,
+        len(rotations),
+        bp_iterations=2 if echo else 0,
+    )
+    return np.asarray(z[-1])
+
+
+def short_scan(grid, bond, echo):
+    rows = np.array([shallow(float(h), bond, echo) for h in grid])
+    return rows[:, [13, 58]].T if echo else rows.mean(axis=1)
+
+
+def strings():
+    # X sites (including Y), Z sites (including Y) of the two strings in Fig. 3.
+    return [
+        ({9, 13, 29, 30, 31}, {8, 9, 12, 17, 28, 30, 32}),
+        ({37, 41, 52, 56, 57, 58, 62, 75, 79}, {38, 40, 42, 63, 72, 75, 80, 90, 91}),
+    ]
+
+
+def cone_terms(edges, x, z, depth):
+    """Double-layer light cone after pulling the last Clifford ZZ layer through."""
+    z = set(z)
+    phase = len(x & z)
+    for a, b in edges:
+        if (a in x) != (b in x):
+            z.symmetric_difference_update((a, b))
+            phase += 1
+    sign = (1j ** (phase - len(x & z))).real
+    support = x | z
+    terms = []
+    for i in sorted(support):
+        op = "Y" if i in x & z else "X" if i in x else "Z"
+        terms.append((op, ((depth - 1, i, 1), (depth - 1, i, 0))))
+    for t in range(depth - 1, 0, -1):
+        previous = set(support)
+        for i, j in edges:
+            if i in support or j in support:
+                previous.update((i, j))
+                for side, g in enumerate(("zz", "zzc")):
+                    terms.append(
+                        (
+                            g,
+                            (
+                                (t, i, side if i in support else 0),
+                                (t, j, side if j in support else 0),
+                            ),
+                        )
+                    )
+        for i in sorted(previous):
+            for side, g in enumerate(("r", "rc")):
+                legs = ((t, i, side if i in support else 0),)
+                terms.append(
+                    (g, legs + ((t - 1, i, side),)) if t > 1 else (g + "0", legs)
+                )
+        support = previous
+    return sign, terms
+
+
+def elimination(terms):
+    """Eliminate a binary variable that adds the fewest edges to the factor graph."""
+    links = {}
+    for _, legs in terms:
+        for v in legs:
+            links.setdefault(v, set()).update(set(legs) - {v})
+
+    def key(v):
+        nb = links[v]
+        return (sum(len(nb - links[u]) - 1 for u in nb), len(nb), v)
+
+    path = []
+    while links:
+        v = min(links, key=key)
+        nb = links.pop(v)
+        for i in nb:
+            links[i] = (links[i] | nb) - {v, i}
+        path.append(v)
+    return path
+
+
+def exact_cone(edges, x, z, angles):
+    sign, terms = cone_terms(edges, x, z, 5)
+    ops = {a: np.asarray(getattr(tc.gates, a.lower())().tensor) for a in "XYZ"}
+    path = elimination(terms)
+
+    def factor(h):
+        r, g = map(np.asarray, gates(h))
+        phase = np.diag(g.reshape(4, 4)).reshape(2, 2)
+        return {
+            "r": r,
+            "rc": r.conj(),
+            "r0": r[:, 0],
+            "rc0": r[:, 0].conj(),
+            "zz": phase,
+            "zzc": phase.conj(),
+            **{a: r.conj().T @ o @ r for a, o in ops.items()},
+        }
+
+    # Cache the binary factor elimination order across field angles.
+    legs = [axes for _, axes in terms]
+    plan = []
+    for v in path:
+        group = [i for i, axes in enumerate(legs) if v in axes]
+        out = tuple(sorted(set().union(*(legs[i] for i in group)) - {v}))
+        slots = {q: i for i, q in enumerate((v,) + out)}
+        indices = [[slots[q] for q in legs[i]] for i in group]
+        plan.append((group, indices, list(range(1, len(out) + 1))))
+        for i in group:
+            legs[i] = ()
+        legs.append(out)
+
+    def calculate(table):
+        vals = [table[op] for op, _ in terms]
+        for group, indices, out in plan:
+            inputs = []
+            for i, axes in zip(group, indices):
+                inputs.extend([vals[i], axes])
+                vals[i] = None
+            vals.append(np.einsum(*inputs, out))
+        return sign * vals[-1].real
+
+    return np.array([calculate(factor(h)) for h in angles])
+
+
+def reference_curves(grid):
+    edges = sum(eagle(), [])
+
+    # Radius four is a tree on Eagle. Rooted isomorphic cones give equal Z.
+    def branch(v, parent, k):
+        if k == 0:
+            return ()
+        return tuple(sorted(branch(i, v, k - 1) for i in adj[v] if i != parent))
+
+    adj = [[] for _ in range(127)]
+    for i, j in edges:
+        adj[i].append(j)
+        adj[j].append(i)
+    cache = {}
+    values = []
+    for site in range(127):
+        key = branch(site, -1, 4)
+        if key not in cache:
+            cache[key] = exact_cone(edges, set(), {site}, grid)
+        values.append(cache[key])
+    ten, seventeen = [exact_cone(edges, x, z, grid) for x, z in strings()]
+    # Clifford propagation of Z58 produces minus the unsigned Pauli word.
+    return np.stack((np.mean(values, axis=0), ten, -seventeen))
+
+
+def settings(scale):
+    if scale == "default":
+        grid = np.r_[0.0, 0.01, np.arange(1, 32) / 20, np.pi / 2]
+        return {
+            "grid": grid,
+            "angles": np.linspace(0, np.pi / 2, 17),
+            "bonds": np.array([16, 20, 24, 32]),
+            "echo_bonds": np.array([16, 24, 32]),
+            "cluster": 7,
+            "cell_angles": np.arange(1, 10) / 10,
+            "cell_bonds": np.array([24, 48]),
+        }
+    return {
+        "grid": np.array([0.0, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, np.pi / 2]),
+        "angles": np.linspace(0, np.pi / 2, 3),
+        "bonds": np.array([2, 3, 4, 5]),
+        "echo_bonds": np.array([2]),
+        "cluster": 3,
+        "cell_angles": np.array([0.3, 0.9]),
+        "cell_bonds": np.array([3, 4]),
+    }
+
+
+def compute(v):
+    grid, angles = v["grid"], v["angles"]
+    first, second, third, fourth = map(int, v["bonds"])
+    probes = np.arange(6, 12) / 10
+    v["mean"] = short_scan(angles, first, False)
+    v["echo"] = np.stack([short_scan(angles, int(c), True) for c in v["echo_bonds"]])
+    v["exact"] = reference_curves(angles)
+    v["bp"] = deep_scan(grid, first, 20)
+    v["pauli"] = pauli_scan(grid, v["cluster"], 20)
+    v["mid"] = deep_scan([0.7, 1.0], second, 20)
+    v["scan"] = np.stack([deep_scan(probes, c, 20) for c in (third, fourth)])
+    v["plain"] = np.stack([evolve(x, first, 20, iterations=0) for x in [0.6, 0.8, 1.0]])
+    small, large = map(int, v["cell_bonds"])
+    v.update(cell_scan(v["cell_angles"], small, 50))
+    v["larger"] = np.stack(
+        [evolve(float(x), large, 50, cell=True) for x in v["cell_angles"]]
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scale", choices=("test", "default"), default="default")
+    add_output_argument(parser)
+    args = parser.parse_args()
+    out = output_directory(parser, __file__, args.out, scale=args.scale)
+    out.mkdir(parents=True, exist_ok=True)
+    tc.set_backend("jax")
+    tc.set_dtype("complex128")
+    jax.config.update("jax_enable_x64", True)
+    start = perf_counter()
+    values = settings(args.scale)
+    compute(values)
+    np.savez_compressed(out / "observables.npz", **values)
+    plot(values, out)
+    print(f"{args.scale} finished in {perf_counter()-start:.1f} s")
+
+
+if __name__ == "__main__":
+    main()

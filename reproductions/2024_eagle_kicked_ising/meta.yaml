@@ -1,0 +1,66 @@
+title: "Efficient Tensor Network Simulation of IBM's Eagle Kicked Ising Experiment"
+arxiv_id: "2306.14887"
+journal: "PRX Quantum 5, 010308 (2024)"
+url: "https://doi.org/10.1103/PRXQuantum.5.010308"
+year: 2024
+authors: ["Joseph Tindall", "Matthew Fishman", "E. Miles Stoudenmire", "Dries Sels"]
+tags: [floquet-dynamics, tensor-network, many-body-physics]
+features: [jit, vmap, scan, pauli-propagation]
+components: [tencirlab.simple_update, tencirlab.pauli_propagation]
+status: partial
+scales:
+  test: {device: cpu, runtime: "68 s on four CPU cores", memory: "781 MiB peak RSS"}
+  default: {device: cpu, runtime: "41 min 5 s summed over CPU stages", memory: "1.12 GiB largest stage peak RSS"}
+card_title: "Figure 3 · Clifford echoes on 127 spins"
+summary: "Five kicks give a precise magnetization on Eagle, while measurements of long Pauli strings reveal the effect of bond truncation."
+setup: >-
+  Start from all spins up on the 127-site heavy hexagon. Apply uniform X
+  rotations and ZZ gates at −π/2 in three matchings. Perform simple updates
+  with two parallel belief propagation iterations per period for approximate
+  Vidal regauging. For mean Z, omit the last diagonal layer and use simple
+  updates alone. Check five-step measurements independently by contracting
+  their light cones. Compare the depth-20 Z62 scan against Pauli propagation
+  on connected clusters of at most seven sites. Evolve the periodic five-site
+  cell and measure its mean bond entropy through 50 steps.
+description: >-
+  In Figure 3(a) mean Z agrees with the light cones within 3.6e-15 over
+  17 angles. At bond 32 the weight-10 and signed weight-17 echoes differ
+  by 0.00666 and 0.01194 RMS. Figure 4(b) uses all 32 archived angles.
+  Relative to the authors' extrapolated BP curve, the RMS errors are 0.1496
+  for bond 16 and 0.01152 for the Pauli method. In 4(c) a fit at bonds
+  16–32 gives 0.179 at angle 1.0 versus 0.0191 in the archive. In 4(d–f)
+  the bond-32 traces differ by 0.00268, 0.0676 and 0.1133 RMS. In Figure 5
+  (right) the finite lattice and cell agree to 0.00633 RMS at bond 24.
+  The paper's 21 magnetization samples span 50 printed steps but match
+  independent checks at sample indices 1 and 20. We show both coordinates.
+  At angle 0.9 the cell entropy at step 50 is 3.03 bits at bond 48 versus
+  about 7.68 in the paper's extrapolation. This misses the large-field
+  entropy and magnetization decay. Excludes hardware, competing simulations
+  and the six-step operator in Figure 4(a).
+paper_scale: >-
+  Default measurements total 41 min 5 s across independent CPU stages,
+  including assembly and plotting, with 1.12 GiB maximum per-process RSS.
+  The geometry and depths match. The paper uses bonds 32 and up to 128
+  in Figure 3, 250–500 for the Figure 4 extrapolation, 400 for Figure 5
+  magnetization and up to 1000 for cell entropy. Warm 20-step runs took
+  1.34 and 3.08 s per step at bonds 24 and 32. Cubic SVD to quartic QR
+  and message contractions project 65–1019 CPU hours per angle at bond
+  500, or 2100–32600 hours for the 32 angles at this bond alone. Storing
+  one complex128 site tensor per vertex costs 135 GiB at 500. The peak
+  RSS at bonds 16, 24 and 32 was 0.61, 0.77 and 0.99 GiB. A linear fit
+  against tensor storage projects about 1.5 TiB at 500 including workspace.
+  This long extrapolation is uncertain. The five-site tensors alone require
+  59.7 GiB at 1000. The full scan exceeds the CPU budget. No GPU timing
+  or claim of convergence at the smaller bonds is implied.
+outputs:
+  - {target: "Figure 3(a–c) · Mean magnetization and two Pauli strings", path: outputs/figure3.png}
+  - {target: "Figure 4(b–f) · Twenty-step Z62 and bond dependence", path: outputs/figure4.png}
+  - {target: "Figure 5 (right) · Bulk magnetization and entropy per edge", path: outputs/figure5.png}
+  - {target: "Light cones, echoes, spin dynamics and bond entropies", path: outputs/observables.npz}
+references:
+  - path: reference/tindall.npz
+    source: >-
+      Tindall et al., https://github.com/JoeyT1994/BP-TNS-Data/tree/713db15e3f9073c4bd5510cebfba2c4b270a05eb/IBMHeavyHexData,
+      Z62TrotterSteps20BPTNS.npz and DynamicsThetah{0.6,0.8,1.0}BPTNSChiInfty.npz.
+      Figure 5 dashed vector paths on page 7 of https://arxiv.org/pdf/2306.14887v3.
+contributors: ["QingyunQian"]

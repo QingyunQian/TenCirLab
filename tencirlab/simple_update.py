@@ -143,7 +143,112 @@ def _measure(states, degrees, inv_order):
     return (prob[:, 0] - prob[:, 1]) / prob.sum(-1)
 
 
-@partial(jax.jit, static_argnames=("degrees", "plan_meta", "chi", "periods"))
+def _leg_pairs(states, degrees, plan_meta, plan_idx):
+    """Linear indices of the two virtual legs on each edge, in spectrum order."""
+    starts = np.cumsum([0] + [len(t) * d for t, d in zip(states, degrees)])
+    pairs = []
+    for layer, ids in zip(plan_meta, plan_idx):
+        for (a, x, b, y), (i, j) in zip(layer, ids):
+            left = starts[a] + i * degrees[a] + x
+            right = starts[b] + j * degrees[b] + y
+            pairs.append(jnp.stack((left, right), axis=1))
+    return jnp.concatenate(pairs)
+
+
+def _apply_leg(tensor, matrix, axis):
+    # Row-vector convention for virtual indices.
+    t = jnp.moveaxis(tensor, axis + 1, -1)
+    product = t.reshape(len(t), -1, t.shape[-1]) @ matrix
+    return jnp.moveaxis(product.reshape(t.shape), -1, axis + 1)
+
+
+def _by_site(states, values):
+    start = 0
+    for t in states:
+        degree = t.ndim - 2
+        stop = start + len(t) * degree
+        yield values[start:stop].reshape(len(t), degree, *values.shape[1:])
+        start = stop
+
+
+def _cavities(states, incoming, inverse):
+    """Contract all but one virtual leg of each double tensor, Eq. (10)."""
+    result = []
+    for t, messages in zip(states, _by_site(states, incoming)):
+        degree = t.ndim - 2
+        if not degree:
+            continue
+        grams = []
+        for k in range(degree):
+            dressed = t
+            for j in range(degree):
+                if j != k:
+                    dressed = _apply_leg(dressed, messages[:, j].mT, j)
+            a, b = [
+                jnp.moveaxis(v, k + 1, -1).reshape(len(t), -1, t.shape[1])
+                for v in (t, dressed)
+            ]
+            grams.append(a.conj().mT @ b)
+        result.append(jnp.stack(grams, axis=1).reshape(-1, t.shape[1], t.shape[1]))
+    # The stored site tensors include all incident singular values.
+    m = jnp.concatenate(result) * inverse[:, :, None] * inverse[:, None, :]
+    return m / jnp.linalg.norm(m, axis=(-2, -1), keepdims=True)
+
+
+def _regauge(states, spectra, pairs, iterations):
+    """Parallel belief propagation followed by a Vidal gauge transformation."""
+    blocks, tree = jax.tree.flatten(spectra)
+    lam = jnp.concatenate(blocks)
+    legs = pairs.ravel()
+    local = (
+        jnp.zeros((len(legs), lam.shape[-1]), lam.dtype)
+        .at[legs]
+        .set(jnp.repeat(lam, 2, axis=0))
+    )
+    inverse = jnp.where(local > 1e-12, 1 / local, 0)
+
+    def update(_, messages):
+        incoming = (
+            jnp.zeros_like(messages).at[legs].set(messages[pairs[:, ::-1].ravel()])
+        )
+        return _cavities(states, incoming, inverse)
+
+    initial = jnp.broadcast_to(
+        jnp.eye(lam.shape[1], dtype=states[0].dtype),
+        (len(legs), lam.shape[1], lam.shape[1]),
+    )
+    messages = jax.lax.fori_loop(0, iterations, update, initial)
+    values, vectors = jnp.linalg.eigh(messages)
+    # X^dagger X = M. For X_L Lambda X_R^T = U S V^dagger the new
+    # left site absorbs X_R^T V and the right one X_L^T U*, avoiding inverses.
+    roots = vectors.conj() * jnp.sqrt(jnp.maximum(values, 0))[:, None, :]
+    left, right = roots[pairs[:, 0]], roots[pairs[:, 1]]
+    u, s, vh = jnp.linalg.svd((left.mT * lam[:, None, :]) @ right, full_matrices=False)
+    gauges = jnp.zeros_like(messages).at[pairs[:, 0]].set(right @ vh.conj().mT)
+    gauges = gauges.at[pairs[:, 1]].set(left @ u.conj())
+    result = []
+    for t, matrices in zip(states, _by_site(states, gauges)):
+        for axis in range(t.ndim - 2):
+            t = _apply_leg(t, matrices[:, axis], axis)
+        norm = jnp.linalg.norm(t.reshape(len(t), -1), axis=1)
+        result.append(t / norm.reshape((-1,) + (1,) * (t.ndim - 1)))
+    s = s / jnp.linalg.norm(s, axis=1, keepdims=True)
+    return tuple(result), jax.tree.unflatten(
+        tree, jnp.split(s, np.cumsum([len(b) for b in blocks[:-1]]))
+    )
+
+
+@partial(
+    jax.jit,
+    static_argnames=(
+        "degrees",
+        "plan_meta",
+        "chi",
+        "periods",
+        "bp_iterations",
+        "return_entropy",
+    ),
+)
 def _run(
     start,
     bucket_sites,
@@ -155,6 +260,8 @@ def _run(
     plan_meta,
     chi,
     periods,
+    bp_iterations,
+    return_entropy,
 ):
     dtype = jnp.result_type(start, single, gate)
     states = tuple(
@@ -171,21 +278,38 @@ def _run(
         for layer_idx in plan_idx
     )
 
-    def step(carry, _):
+    pairs = _leg_pairs(states, degrees, plan_meta, plan_idx) if bp_iterations else None
+
+    def step(carry, inputs):
         st, weights = carry
-        st_list = [jnp.einsum("ij,...j->...i", single, s) for s in st]
+        rotation, interaction = inputs
+        st_list = [jnp.einsum("ij,...j->...i", rotation, s) for s in st]
         new_weights = []
         for layer_meta, layer_idx, layer_w in zip(plan_meta, plan_idx, weights):
             lw = tuple(
-                _apply_group(st_list, degrees, meta, idx, w, gate)
+                _apply_group(st_list, degrees, meta, idx, w, interaction)
                 for meta, idx, w in zip(layer_meta, layer_idx, layer_w)
             )
             new_weights.append(lw)
-        st_out = tuple(st_list)
-        return (st_out, tuple(new_weights)), _measure(st_out, degrees, inv_order)
+        result = tuple(st_list), tuple(new_weights)
+        if bp_iterations:
+            result = _regauge(*result, pairs, bp_iterations)
+        z = _measure(result[0], degrees, inv_order)
+        if return_entropy:
+            probs = jnp.concatenate(jax.tree.leaves(result[1])) ** 2
+            entropy = -jnp.sum(jax.scipy.special.xlogy(probs, probs), axis=1) / jnp.log(
+                2.0
+            )
+            return result, (z, entropy.mean())
+        return result, z
 
-    _, rows = jax.lax.scan(step, (states, spectra), None, periods)
-    return jnp.vstack([_measure(states, degrees, inv_order), rows])
+    rotations = jnp.broadcast_to(single, (periods, 2, 2))
+    gates = jnp.broadcast_to(gate, (periods, 2, 2, 2, 2))
+    _, rows = jax.lax.scan(step, (states, spectra), (rotations, gates))
+    initial = _measure(states, degrees, inv_order)
+    if return_entropy:
+        return jnp.vstack((initial, rows[0])), jnp.pad(rows[1], (1, 0))
+    return jnp.vstack((initial, rows))
 
 
 def graph_magnetization(
@@ -195,7 +319,10 @@ def graph_magnetization(
     gate: jax.Array,
     chi: int,
     periods: int,
-) -> jax.Array:
+    *,
+    bp_iterations: int = 0,
+    return_entropy: bool = False,
+) -> jax.Array | tuple[jax.Array, jax.Array]:
     """
     Return local Z at steps 0 through periods from normalized product spinors.
 
@@ -206,6 +333,11 @@ def graph_magnetization(
     QR/SVD workspace bounded. Keep up to chi Schmidt values on each edge.
     The product environment used for truncation and readout is approximate on
     loops. On trees it is exact in the absence of truncation.
+
+    Either gate can have a leading period axis. A positive bp_iterations
+    runs that many cavity updates and restores the Vidal gauge after each
+    period. With return_entropy also return the mean bond entropy in bits
+    from the squared singular values, an estimate on graphs with cycles.
     """
     degrees, bucket_sites, inv_order, plan_meta, plan_idx = _prepare(len(start), layers)
     return _run(
@@ -214,9 +346,11 @@ def graph_magnetization(
         inv_order,
         plan_idx,
         single,
-        gate.reshape(2, 2, 2, 2),
+        gate.reshape(-1, 2, 2, 2, 2),
         degrees,
         plan_meta,
         chi,
         periods,
+        bp_iterations,
+        return_entropy,
     )
