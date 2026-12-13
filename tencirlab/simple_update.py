@@ -9,7 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 
 
-def _pair(a, b, singular, gate):
+def _pair(a, b, singular, gate, cap=None):
     """Update a bond with its shared leg on axis -1 and physical spin on axis -2."""
     chi = singular.size
     spec_a, spec_b = a.shape[:-2], b.shape[:-2]
@@ -34,6 +34,8 @@ def _pair(a, b, singular, gate):
     u, s, vh = jnp.linalg.svd(
         theta.reshape(ra_dim * 2, rb_dim * 2), full_matrices=False
     )
+    if cap is not None:
+        chi = min(cap, s.size)
     rank = min(chi, s.size)
     sk = s[:rank] / jnp.linalg.norm(s[:rank])
     a_core = (u[:, :rank] * sk).reshape(ra_dim, 2, rank)
@@ -354,3 +356,90 @@ def graph_magnetization(
         bp_iterations,
         return_entropy,
     )
+
+
+_grow = jax.jit(_pair, static_argnames=("cap",))
+
+
+@jax.jit
+def _incoming(site, messages):
+    result = site
+    for axis, m in enumerate(messages):
+        result = jnp.moveaxis(jnp.tensordot(m, result, axes=((1,), (axis,))), 0, axis)
+    return result
+
+
+@jax.jit
+def _message(site, weight, others):
+    # The outgoing leg is last before the physical index.
+    dressed = _incoming(site, others)
+    inv = jnp.where(weight > 1e-12, 1 / weight, 0)
+    a = site.swapaxes(-2, -1).reshape(-1, weight.size)
+    b = dressed.swapaxes(-2, -1).reshape(-1, weight.size)
+    gram = (a.conj().T @ b) * inv[:, None] * inv[None, :]
+    return gram / jnp.linalg.norm(gram)
+
+
+def lightcone_magnetization(
+    start: jax.Array,
+    layers: list[list[tuple[int, int]]],
+    singles: list[jax.Array],
+    diagonals: list[jax.Array],
+    chi: int,
+    site: int,
+    *,
+    bp_iterations: int = 3,
+) -> jax.Array:
+    """
+    Approximate final Z at one vertex with simple updates in its causal cone.
+
+    Start from normalized spinors of shape (sites, 2). Each period applies
+    singles[t] everywhere, then the symmetric diagonal gate diagonals[t]
+    (shape 2 x 2 x 2 x 2) on every edge in matching order. Pass one extra
+    single-site gate for the final readout. As the two-site gates commute,
+    the cone expands by one graph edge per period, independent of coloring.
+
+    Each bond starts at rank one and grows by at most a factor of two per
+    diagonal gate up to chi. Compile the pair and message contractions per
+    local shape, since the ranks change across layers. Use bp_iterations
+    cavity steps from identity at readout (arXiv:2306.14887, Eqs. 7–10).
+    """
+    pairs = [edge for layer in layers for edge in layer]
+    live = {site}
+    cones = []
+    for _ in diagonals:
+        bonds = [(i, j) for i, j in pairs if i in live or j in live]
+        live = live.union(*bonds)
+        cones.append((live, bonds))
+    adj = {i: [] for i in live}
+    weights = {}
+    for i, j in cones[-1][1]:
+        adj[i].append(j)
+        adj[j].append(i)
+        weights[i, j] = jnp.ones(1, dtype=start.real.dtype)
+    state = {i: start[i].reshape((1,) * len(adj[i]) + (2,)) for i in live}
+    for rx, g, (active, bonds) in zip(singles[:-1], diagonals, reversed(cones)):
+        for i in active:
+            state[i] = state[i] @ rx.T
+        for i, j in bonds:
+            x, y = adj[i].index(j), adj[j].index(i)
+            a = jnp.moveaxis(state[i], x, -1)
+            b = jnp.moveaxis(state[j], y, -1)
+            cap = min(chi, 2 * weights[i, j].size)
+            a, b, weights[i, j] = _grow(a, b, weights[i, j], g, cap)
+            state[i] = jnp.moveaxis(a, -1, x)
+            state[j] = jnp.moveaxis(b, -1, y)
+
+    def message(i, j, depth):
+        leg = adj[i].index(j)
+        s = weights[i, j] if (i, j) in weights else weights[j, i]
+        if not depth:
+            return jnp.eye(s.size, dtype=state[site].dtype)
+        others = tuple(message(k, i, depth - 1) for k in adj[i] if k != j)
+        return _message(jnp.moveaxis(state[i], leg, -2), s, others)
+
+    root = state[site] @ singles[-1].T
+    incoming = tuple(message(k, site, bp_iterations) for k in adj[site])
+    dressed = _incoming(root, incoming)
+    prob = (root.conj() * dressed).real.reshape(-1, 2).sum(0)
+    return (prob[0] - prob[1]) / prob.sum()

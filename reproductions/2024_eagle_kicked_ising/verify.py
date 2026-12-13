@@ -58,14 +58,45 @@ def rms(diff):
     return np.sqrt(np.mean(diff**2, axis=-1))
 
 
-def check_default(v, ref):
+def check_echoes(v, ref):
+    points = v["markers"]
+    np.testing.assert_allclose(v["angles"][points], np.r_[np.arange(1, 16) / 10, 1.56])
+    np.testing.assert_array_equal(v["echo_bonds"], [32, 64, 128])
+    np.testing.assert_allclose(v["echo"][:, :, -1], 1.0, rtol=0, atol=1e-10)
     err = np.max(np.abs(v["mean"] - v["exact"][0]))
-    echo = rms(v["echo"] - v["exact"][1:])
-    print(f"Fig. 3 max mean error {err:.4g}, echo RMS by bond\n{echo}")
     assert err < 1e-11
-    np.testing.assert_allclose(v["echo"][:, :, -1], 1.0, atol=1e-10, rtol=0)
-    assert np.all(echo < [[0.03, 0.06], [0.02, 0.035], [0.012, 0.02]])
+    diff = v["echo"] - v["exact"][1:]
+    print("Fig. 3 max mean error", err)
+    for sample in (points, np.delete(np.arange(len(v["angles"])), points)):
+        delta = rms(diff[:, :, sample])
+        print("Echo RMS by bond", delta)
+        assert np.all(delta < [[0.002, 0.01], [0.0002, 0.001], [0.00008, 0.0001]])
+    assert np.max(np.abs(diff[-1])) < 0.0003
 
+    # Use the common visible positions in each of the two log-error plots.
+    for i, (name, visible, common) in enumerate(
+        [
+            ("weight10", points, points[:-1]),
+            ("weight17", points[np.r_[0, 7:16]], points[7:-1]),
+        ]
+    ):
+        paper = ref[name + "_readings"]
+        bars = ref[name + "_errors"]
+        ours = v["echo"][-2:, i][:, visible]
+        print(name, "RMS vs digitized upper markers", rms(ours - paper))
+        print(
+            name, "RMS on common lower markers", rms(diff[-2:, i][:, common]), rms(bars)
+        )
+        assert np.all(rms(ours - paper) < [0.004, 0.00025])
+        # Check that the log and linear digitizations describe the same data.
+        shown = paper[:, 1:-1] if i else paper[:, :-1]
+        np.testing.assert_allclose(
+            abs(shown - v["exact"][i + 1, common]), bars, atol=4e-5, rtol=0
+        )
+
+
+def check_default(v, ref):
+    check_echoes(v, ref)
     np.testing.assert_allclose(v["grid"][1:-1], ref["theta"], atol=1e-14, rtol=0)
     for key, limit in [("bp", 0.18), ("pauli", 0.02)]:
         diff = v[key][1:-1, -1] - ref["z20"]
@@ -125,7 +156,7 @@ def main():
         np.testing.assert_allclose(
             data[:, 1], -q * np.log2(q) - (1 - q) * np.log2(1 - q), atol=1e-10
         )
-    if len(v["angles"]) == 17:
+    if len(v["echo_bonds"]) > 1:
         path = Path(__file__).resolve().parent / "reference" / "tindall.npz"
         check_default(v, dict(np.load(path)))
     print("Eagle checks passed")

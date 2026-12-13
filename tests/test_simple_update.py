@@ -4,7 +4,12 @@ import jax.numpy as jnp
 import numpy as np
 import tensorcircuit as tc
 
-from tencirlab.simple_update import _prepare, _regauge, graph_magnetization
+from tencirlab.simple_update import (
+    _prepare,
+    _regauge,
+    graph_magnetization,
+    lightcone_magnetization,
+)
 
 
 def _exact_tree(start, layers, ry_angle, rzz_angle, periods):
@@ -94,3 +99,28 @@ def test_clifford_echo_and_edge_entropy():
         )
         np.testing.assert_allclose(spin, [[1, 1], [0, 0], [0, 0], [1, 1]], atol=1e-12)
         np.testing.assert_allclose(entropy, [0, 1, 0, 0], atol=1e-12)
+
+
+def test_diagonal_cone_on_tree():
+    """With sufficient bond rank, pruning even a deep branch preserves local Z."""
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        layers = [[(0, 1), (3, 4)], [(1, 2), (4, 5)], [(1, 3), (5, 6)]]
+        start = jnp.eye(2, dtype=complex)[jnp.array([0, 1, 0, 1, 1, 0, 1])]
+        singles = [tc.gates.rx_gate(theta=x).tensor for x in (0.88, 1.12, -0.63, 0.41)]
+        diagonals = [tc.gates.rzz_gate(theta=x).tensor for x in (0.53, -1.2, 1.07)]
+        initial = start[0]
+        for spinor in start[1:]:
+            initial = jnp.kron(initial, spinor)
+        circuit = tc.Circuit(7, inputs=initial)
+        for step, gate in enumerate(singles):
+            for i in range(7):
+                circuit.apply_general_gate(tc.gates.any_gate(unitary=gate), i)
+            if step < len(diagonals):
+                for layer in layers:
+                    for i, j in layer:
+                        circuit.apply_general_gate(
+                            tc.gates.any_gate(unitary=diagonals[step]), i, j
+                        )
+        exact = circuit.expectation_ps(z=[2])
+        value = lightcone_magnetization(start, layers, singles, diagonals, 8, 2)
+        np.testing.assert_allclose(value, exact, atol=1e-11, rtol=0)

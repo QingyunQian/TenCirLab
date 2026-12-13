@@ -24,9 +24,10 @@ python verify.py
 The test scale keeps the graph and depths, and reduces bond dimensions,
 cluster size and angular sampling. The published arrays were computed in
 separate CPU stages with the same kernels and parameters as the default
-command. Their measured times total about 41 min 5 s including assembly
-and rendering. The largest individual peak RSS was 1.12 GiB. Peak memory for a single combined run has not been measured.
-The four-core test command took 68 s with 781 MiB peak RSS.
+command. Their measured times total about 48 min 42 s including assembly
+and rendering. The largest individual peak RSS was 1.84 GiB. Peak memory
+for a single combined run has not been measured. The four-core test
+command took 71 s with 743 MiB peak RSS.
 
 ## Circuit and contraction
 
@@ -42,7 +43,7 @@ U(\theta_h) =
 $$
 
 `tencirlab.simple_update.graph_magnetization` updates the two tensors on
-each bond by a truncated SVD. For the echoes, long traces and periodic
+each bond by a truncated SVD. For the 20-step traces and the periodic
 cell, each period ends with two synchronous belief propagation (BP)
 iterations from identity messages. A directed message contracts the
 double tensor with the incoming messages on all other legs. Factoring
@@ -56,11 +57,11 @@ the answer. The default of zero iterations preserves the previous API.
 ![Mean Z and signed Clifford echoes with absolute errors](outputs/figure3.png)
 
 For the mean $M_z$ we cancel the final diagonal gates, then use ordinary
-simple updates at $\chi=16$. A separate solver pulls the observable through
+simple updates at $\chi=32$. A separate solver pulls the observable through
 the last ZZ layer and exactly eliminates binary indices within the remaining
 light cone. The radius-four neighborhoods of individual spins are trees,
 so isomorphic rooted cones share a contraction. The maximum error over
-17 angles is $3.55\times10^{-15}$.
+33 angles is $7.66\times10^{-15}$.
 
 For the strings we append the inverse of the five-period Clifford circuit
 at $\theta_h=\pi/2$ and measure $Z_{13}$ or $Z_{58}$ (Eq. 4). Adjacent
@@ -70,14 +71,57 @@ $X_{13,29,31}Y_{9,30}Z_{8,12,17,28,32}$ and
 $-X_{37,41,52,56,57,58,62,79}Y_{75}Z_{38,40,42,63,72,80,90,91}$.
 The latter sign makes the Clifford endpoint positive as plotted. The
 verifier derives both words and signs, and tests the light-cone solver
-against a five-qubit state vector with a loop. Panel (c) retains the
-whole angular range. Zero errors have no marker on a log scale.
+against a five-qubit state vector with a loop. The dashed reference
+curves and error panels use the independent 127-site light cones.
 
-| $\chi$ | Weight 10 RMS | Weight 17 RMS | Weight 17 max |
-| ---: | ---: | ---: | ---: |
-| 16 | 0.02045 | 0.04409 | 0.12258 |
-| 24 | 0.01100 | 0.02059 | 0.05896 |
-| 32 | 0.00666 | 0.01194 | 0.03368 |
+### Bond growth and the angular grid
+
+`lightcone_magnetization` evolves the Clifford echo backwards in support
+and forwards in time. Because the ZZ gates commute, one diagonal layer
+expands the backwards cone by only one edge. In forward order the cone
+shrinks. On each edge a diagonal qubit gate has operator Schmidt rank
+at most two, so the bond starts at one and at most doubles per layer.
+Limiting this growth separately on each edge avoids allocating $\chi^3$
+at every three-leg site from the outset. The cap becomes active only
+near the end of the eight interacting layers at $\chi=64,128$.
+
+The short echoes use simple updates with three BP message iterations
+at readout. We omit intermediate regauging for this shallow circuit
+(see the discussion on p. 11 of the preprint). The cone restriction
+preserves an exact expectation. It changes the effects of truncation,
+so the finite-bond error curves can differ from the paper.
+At $\theta_h=1.2$ we checked
+zero, three and five BP iterations at both 64 and 128. The two echoes
+changed by at most $5\times 10^{-16}$ in this check.
+
+The plotted crosses use the 16 angular positions read from the paper,
+$0.1,0.2,\ldots,1.5,1.56$ radians. Panel (c) shows 0.1 and 0.8 through
+1.56 with the original axis break. We also simulate all the omitted
+angles and a separate 17-point uniform grid including both Clifford
+endpoints. `markers` indexes the paper grid within the sorted 33 angles.
+The upper panels show the mean at bond 32 and both echoes at bonds 64
+and 128. Some errors fall below the lower panels' log ranges.
+
+| Bond cap | Weight 10 RMS | Weight 17 RMS | Weight 10 max | Weight 17 max |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 3.95e-4 | 2.81e-3 | 1.01e-3 | 7.72e-3 |
+| 64 | 4.28e-5 | 3.29e-4 | 1.14e-4 | 9.88e-4 |
+| 128 | 2.97e-5 | 3.87e-5 | 8.64e-5 | 1.03e-4 |
+
+The table uses **all 16 angles** for each string. With only the ten
+visible angles in (c), the bond-128 RMS is 4.89e-5. At that bond the
+RMS deviations from the digitized upper markers are 6.41e-5 in (b)
+and 1.20e-4 in (c). On the common visible error markers of the lower
+panels (15 and 8 positions), our RMS errors are 3.07e-5 and 5.47e-5,
+compared with roughly 9.28e-5 and 1.84e-4 read from the paper.
+
+On the original 17 uniform angles, the full-graph bond-32 echoes gave
+RMS errors of 0.00666 and 0.01194. With the new cone schedule at the
+same bond they are 0.000388 and 0.00276, falling to 0.0000291 and
+0.0000379 at bond 128. The improvement includes both the change in gate
+schedule and the higher bond dimension. Over all 33 angles, the warmed
+two-echo cost per angle averaged 0.64, 3.07 and 21.52 s for bonds 32,
+64 and 128 respectively (first angle excluded).
 
 ## Figure 4(b–f) · Central spin
 
@@ -157,8 +201,16 @@ Only plotting and verification use `reference/tindall.npz`. Its
 `theta`, `z20`, `series` (ordered by `large_bonds`) and `traces` are
 from [the authors' archive](https://github.com/JoeyT1994/BP-TNS-Data/tree/713db15e3f9073c4bd5510cebfba2c4b270a05eb/IBMHeavyHexData),
 files `Z62TrotterSteps20BPTNS.npz` and
-`DynamicsThetah{0.6,0.8,1.0}BPTNSChiInfty.npz`. The remaining arrays
-are vector readings from [Figure 5, page 7](https://arxiv.org/pdf/2306.14887v3#page=7).
+`DynamicsThetah{0.6,0.8,1.0}BPTNSChiInfty.npz`. We extracted the
+blue cross centers from [Figure 3, page 5](https://arxiv.org/pdf/2306.14887v3#page=5).
+The `weight10_readings` and `weight17_readings` rows are calibrated using
+the zero and unit ticks of the upper panels, in order of increasing
+angle for bonds 64 and 128. The corresponding `_errors` arrays use
+the logarithmic ticks on the common angular range 0.1–1.5 for (b)
+and 0.8–1.5 for (c). The linear and log readings agree to about
+$3\times10^{-5}$ after subtraction of the exact values.
+
+The remaining arrays are vector readings from [Figure 5, page 7](https://arxiv.org/pdf/2306.14887v3#page=7).
 We calibrated the two dashed-curve panels against their axis ticks
 and linearly interpolated entropy paths at integer steps. The finite
 magnetization path retains its original vertex coordinates.

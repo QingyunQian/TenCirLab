@@ -18,7 +18,7 @@ import tensorcircuit as tc
 from figures import plot
 from tencirlab._reproduction_io import add_output_argument, output_directory
 from tencirlab.pauli_propagation import ising_z_evolution
-from tencirlab.simple_update import graph_magnetization
+from tencirlab.simple_update import graph_magnetization, lightcone_magnetization
 
 
 def eagle():
@@ -82,34 +82,30 @@ def cell_scan(angles, bond, length):
     return {"finite": finite, "cell": np.array(magnet), "entropy": np.array(entropy)}
 
 
-def shallow(h, chi, echo):
-    """Cancel the adjacent inverse ZZ layers in the Clifford echo of Eq. (4)."""
+def magnetization(h, chi):
+    """Drop the final diagonal gates in the five-kick mean."""
     single, zz = gates(h)
     identity = jnp.eye(4, dtype=complex).reshape(2, 2, 2, 2)
-    if echo:
-        inv = tc.gates.rx_gate(theta=-np.pi / 2).tensor
-        rotations = [single] * 4 + [inv @ single] + [inv] * 4
-        gates_zz = [zz] * 4 + [zz.conj()] * 4 + [identity]
-    else:
-        # The final diagonal layer cancels for a Z measurement.
-        rotations = [single] * 5
-        gates_zz = [zz] * 4 + [identity]
     start = jnp.tile(jnp.array([1.0, 0.0]), (127, 1))
     z = graph_magnetization(
-        start,
-        eagle(),
-        jnp.stack(rotations),
-        jnp.stack(gates_zz),
-        chi,
-        len(rotations),
-        bp_iterations=2 if echo else 0,
+        start, eagle(), single, jnp.stack([zz] * 4 + [identity]), chi, 5
     )
-    return np.asarray(z[-1])
+    return np.asarray(z[-1]).mean()
 
 
-def short_scan(grid, bond, echo):
-    rows = np.array([shallow(float(h), bond, echo) for h in grid])
-    return rows[:, [13, 58]].T if echo else rows.mean(axis=1)
+def echoes(h, chi):
+    """Measure the two Clifford echoes after cancelling the middle ZZ layers."""
+    single, zz = gates(h)
+    inv = tc.gates.rx_gate(theta=-np.pi / 2).tensor
+    rotations = [single] * 4 + [inv @ single] + [inv] * 4
+    interactions = [zz] * 4 + [zz.conj()] * 4
+    start = jnp.tile(jnp.array([1.0, 0.0]), (127, 1))
+    return np.array(
+        [
+            lightcone_magnetization(start, eagle(), rotations, interactions, chi, site)
+            for site in (13, 58)
+        ]
+    )
 
 
 def strings():
@@ -251,12 +247,16 @@ def reference_curves(grid):
 
 def settings(scale):
     if scale == "default":
+        # Retain the uniform control grid and add the published markers.
+        markers = np.r_[np.arange(1, 16) / 10, 1.56]
+        angles = np.sort(np.r_[np.linspace(0, np.pi / 2, 17), markers])
         grid = np.r_[0.0, 0.01, np.arange(1, 32) / 20, np.pi / 2]
         return {
             "grid": grid,
-            "angles": np.linspace(0, np.pi / 2, 17),
+            "angles": angles,
+            "markers": np.searchsorted(angles, markers),
             "bonds": np.array([16, 20, 24, 32]),
-            "echo_bonds": np.array([16, 24, 32]),
+            "echo_bonds": np.array([32, 64, 128]),
             "cluster": 7,
             "cell_angles": np.arange(1, 10) / 10,
             "cell_bonds": np.array([24, 48]),
@@ -264,6 +264,7 @@ def settings(scale):
     return {
         "grid": np.array([0.0, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, np.pi / 2]),
         "angles": np.linspace(0, np.pi / 2, 3),
+        "markers": np.arange(3),
         "bonds": np.array([2, 3, 4, 5]),
         "echo_bonds": np.array([2]),
         "cluster": 3,
@@ -276,8 +277,15 @@ def compute(v):
     grid, angles = v["grid"], v["angles"]
     first, second, third, fourth = map(int, v["bonds"])
     probes = np.arange(6, 12) / 10
-    v["mean"] = short_scan(angles, first, False)
-    v["echo"] = np.stack([short_scan(angles, int(c), True) for c in v["echo_bonds"]])
+    v["mean"] = np.array(
+        [magnetization(float(h), int(v["echo_bonds"][0])) for h in angles]
+    )
+    v["echo"] = np.stack(
+        [
+            np.array([echoes(float(h), int(c)) for h in angles]).T
+            for c in v["echo_bonds"]
+        ]
+    )
     v["exact"] = reference_curves(angles)
     v["bp"] = deep_scan(grid, first, 20)
     v["pauli"] = pauli_scan(grid, v["cluster"], 20)

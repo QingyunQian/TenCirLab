@@ -19,17 +19,45 @@ def angle_axis(ax):
     ax.set_xlabel(THETA)
 
 
-def panel(ax, letter):
-    ax.text(-0.11, 1.04, letter + ")", transform=ax.transAxes, weight="bold", size=13)
+def panel(ax, letter, x=-0.11):
+    ax.text(x, 1.04, letter + ")", transform=ax.transAxes, weight="bold", size=13)
+
+
+def split_axis(left, right):
+    left.set_xlim(0, 0.12)
+    left.set_xticks([0], ["0"])
+    left.spines["right"].set_visible(False)
+    right.set_xlim(0.75, np.pi / 2 + 0.02)
+    right.set_xticks(np.arange(2, 5) * np.pi / 8, [r"$\pi/4$", r"$3\pi/8$", r"$\pi/2$"])
+    right.spines["left"].set_visible(False)
+    right.tick_params(axis="y", which="both", left=False, labelleft=False)
+    for ax, x in [(left, 1), (right, 0)]:
+        ax.plot(
+            [x, x],
+            [0, 1],
+            ls="none",
+            marker=[(-0.55, -0.7), (0.55, 0.7)],
+            ms=7,
+            color="black",
+            mew=0.9,
+            clip_on=False,
+            transform=ax.transAxes,
+        )
 
 
 def figure3(v):
-    fig, axes = plt.subplots(
+    fig = plt.figure(figsize=(12, 4.85))
+    grid = fig.add_gridspec(
         2,
         3,
-        figsize=(12, 4.9),
-        gridspec_kw={"height_ratios": [2.6, 1]},
-        layout="constrained",
+        height_ratios=[2.45, 1],
+        width_ratios=[1, 1, 0.84],
+        hspace=0.59,
+        wspace=0.21,
+        left=0.047,
+        right=0.985,
+        top=0.916,
+        bottom=0.12,
     )
     names = [
         r"Magnetization $M_z$",
@@ -37,31 +65,63 @@ def figure3(v):
         r"$O=-\langle X_{37,41,52,56,57,58,62,79}"
         r"Y_{75}Z_{38,40,42,63,72,80,90,91}\rangle$",
     ]
-    angles = v["angles"]
-    for i, (top, err) in enumerate(axes.T):
-        panel(top, "abc"[i])
-        top.set_title(names[i], fontsize=9 if i == 2 else 11, pad=8)
-        top.axhline(0, color=".65", lw=0.5)
-        top.plot(angles, v["exact"][i], "k--", lw=1, label="Exact")
-        values = v["echo"][:, i - 1] if i else [v["mean"]]
-        colors = ["#8397b5", "#405eb1", "#001fb5"] if i else ["#496486"]
-        for c, y, color in zip(v["echo_bonds"], values, colors):
-            top.plot(angles, y, "x", ms=5, c=color, label=rf"$\chi={c}$")
-            diff = np.abs(y - v["exact"][i])
-            use = diff > 0
-            err.plot(angles[use], diff[use], "x", ms=4, c=color)
-        top.legend(
-            loc="upper left" if i else "upper right", title="TNS (BP)" if i else "TNS"
+    angles, points = v["angles"], v["markers"]
+    bonds = v["echo_bonds"]
+    for i, name in enumerate(names):
+        if i == 2:
+            sub = grid[:, i].subgridspec(
+                2,
+                2,
+                width_ratios=[0.14, 1],
+                height_ratios=[2.45, 1],
+                hspace=0.59,
+                wspace=0.11,
+            )
+            tops = [fig.add_subplot(sub[0, k]) for k in range(2)]
+            errs = [fig.add_subplot(sub[1, k]) for k in range(2)]
+        else:
+            tops = [fig.add_subplot(grid[0, i])]
+            errs = [fig.add_subplot(grid[1, i])]
+        ref = v["exact"][i]
+        series = v["echo"][-2:, i - 1] if i else [v["mean"]]
+        dims = bonds[-2:] if i else bonds[:1]
+        colors = ["#3861e1", "#00008a"] if i else ["#6e7d8f"]
+        for top, err in zip(tops, errs):
+            top.axhline(0, color=".65", lw=0.5)
+            top.plot(angles, ref, "k--", lw=1, label="Exact")
+            top.set(yticks=[0, 0.5, 1], ylim=(-0.055, 1.07))
+            for c, y, color in zip(dims, series, colors):
+                top.plot(
+                    angles[points], y[points], "x", ms=5, c=color, label=rf"$\chi={c}$"
+                )
+                diff = np.abs(y - ref)
+                use = points[diff[points] > 0]
+                err.plot(angles[use], diff[use], "x", ms=4.8, c=color)
+            err.set_yscale("log")
+            err.set_ylim([(1e-19, 1e-13), (1e-10, 0.1), (1e-8, 0.2)][i])
+            err.set_yticks(
+                [[1e-18, 1e-16, 1e-14], [1e-10, 1e-6, 1e-2], [1e-7, 1e-4, 0.1]][i]
+            )
+        panel(tops[0], "abc"[i], -1.16 if i == 2 else -0.11)
+        tops[-1].set_title(
+            name, fontsize=9.4 if i == 2 else 11, pad=8, x=0.39 if i == 2 else 0.5
         )
-        top.set(yticks=[0, 0.5, 1], ylim=(-0.055, 1.07))
-        err.set_yscale("log")
-        err.set_ylim((1e-10, 0.5) if i else (1e-19, 1e-13))
-        err.set_yticks([1e-9, 1e-5, 0.1] if i else [1e-18, 1e-16, 1e-14])
-        err.set_title(
+        errs[-1].set_title(
             r"$|O-O_{\rm Exact}|$" if i else r"$|M_z-M_{z,\rm Exact}|$", pad=3
         )
-        for ax in (top, err):
-            angle_axis(ax)
+        if i == 2:
+            for row in (tops, errs):
+                split_axis(*row)
+                row[-1].set_xlabel(THETA)
+        else:
+            tops[0].legend(
+                loc="upper left" if i else "upper right",
+                title="TNS (BP)" if i else "TNS",
+            )
+            for ax in (tops[0], errs[0]):
+                angle_axis(ax)
+        for ax in (tops[-1], errs[-1]):
+            ax.xaxis.labelpad = 0
     return fig
 
 
