@@ -1,4 +1,4 @@
-"""Commutator layers and exact real rotations in a fixed bitstring sector."""
+"""Commutator layers and exact real rotations in a fixed U(1) sector."""
 
 from collections import defaultdict
 from collections.abc import Sequence
@@ -58,26 +58,35 @@ def commutator_layers(
 
 
 def compile_rotations(
-    layers: Sequence[tcp.PauliOperator], basis: np.ndarray, depth: int
+    layers: Sequence[tcp.PauliOperator], sector: tcp.U1Sector, depth: int
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    Compile real commutator layers into pair rotations in a sorted bitstring basis.
+    Compile real commutator layers into pair rotations in a U(1) sector.
 
-    Site zero is the most significant bit. Each generator has one common
-    bit-flip mask, so −iG is a set of antisymmetric two-state blocks. States
-    with vanishing coupling and layers beyond the schedule act as identities.
+    Indices follow the sector's ascending basis, with site zero as the most
+    significant bit. Each generator has one common bit-flip mask, so −iG is a
+    set of antisymmetric two-state blocks. Couplings between sector states are
+    evaluated from the mask, which drops the charge leakage that round-off
+    leaves in nested commutators. States with vanishing coupling and layers
+    beyond the schedule act as identities.
     """
+    basis = sector.basis_words_packed()[:, 0]
+    bits = np.uint64(1) << np.arange(sector.nqubits - 1, -1, -1, dtype=np.uint64)
     partners = np.broadcast_to(
         np.arange(len(basis), dtype=np.int32), (depth, len(basis))
     )
     partners = partners.copy()
     rates = np.zeros((depth, len(basis)))
     for index, generator in enumerate(layers):
-        coo = generator.coo()
-        selected_mask = np.isin(coo.row, basis)
-        rows = np.searchsorted(basis, coo.row[selected_mask])
-        partners[index, rows] = np.searchsorted(basis, coo.column[selected_mask])
-        rates[index, rows] = coo.data.imag[selected_mask]
+        codes = np.array([term.word.to_codes() for term in generator.terms])
+        values = np.array([term.coefficient.real for term in generator.terms])
+        targets = basis ^ bits[np.isin(codes[0], (1, 2))].sum()
+        rows = np.flatnonzero(np.bitwise_count(targets) == sector.particle_number)
+        partners[index, rows] = np.searchsorted(basis, targets[rows])
+        # Im <b|P|t> = (-1)^((nY - 1) / 2) (-1)^(t on the Y and Z sites of P).
+        phases = values * (-1.0) ** (((codes == 2).sum(1) - 1) // 2)
+        parity = np.bitwise_count(targets[rows, None] & ((codes >= 2) @ bits)) % 2
+        rates[index, rows] = (1 - 2.0 * parity) @ phases
     return partners, rates
 
 
