@@ -39,7 +39,13 @@ def charge_haar_gates(
         return blocks[..., order[:, None], order]
     block_key, phase_key = jax.random.split(key)
     block = haar_gates(block_key, shape, dtype, dim=2)
-    phases = haar_gates(phase_key, (*shape, 2), dtype, dim=1)[..., 0, 0]
+    if jnp.issubdtype(dtype, jnp.complexfloating):
+        real = jnp.empty((), dtype=dtype).real.dtype
+        phases = jnp.exp(
+            2j * jnp.pi * jax.random.uniform(phase_key, (*shape, 2), dtype=real)
+        )
+    else:
+        phases = jax.random.rademacher(phase_key, (*shape, 2)).astype(dtype)
     gates = jnp.zeros((*shape, 4, 4), dtype=dtype).at[..., 1:3, 1:3].set(block)
     return gates.at[..., 0, 0].set(phases[..., 0]).at[..., 3, 3].set(phases[..., 1])
 
@@ -47,8 +53,10 @@ def charge_haar_gates(
 @partial(jax.jit, static_argnames=("colors",))
 def charge_haar_twirl(colors: int = 1) -> tuple[jax.Array, jax.Array, jax.Array]:
     """
-    Two-copy Haar projector for charge_haar_gates and its local pairing vectors.
+    Two-copy Haar projector for complex charge_haar_gates and local pairings.
 
+    This averages over the complex unitary ensemble of charge_haar_gates;
+    real dtypes instead sample orthogonal blocks with different fourth moments.
     Return the two-site projector, identity pairings and swap pairings.
     Each pairing array has rows indexed by the two replica spins 00, 01, 10,
     11, in an orthonormal local space of dimension 6 for one color and 8
