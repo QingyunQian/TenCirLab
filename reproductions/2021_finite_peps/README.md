@@ -76,7 +76,10 @@ training variability, finite-$D$ bias and contraction errors.
 - We estimate $M^2=N^{-2}\sum_{ij}\eta_i\eta_j\langle\mathbf S_i\cdot\mathbf S_j\rangle$ with checkerboard sign $\eta_i$. Each sample includes
   every longitudinal pair, the on-site transverse term $1/(2N)$, and 16
   uniformly drawn up-down pairs with replacement. Half filling gives the
-  transverse exchange average a prefactor of $1/4$.
+  transverse exchange average a prefactor of $1/4$. Because these pairs span
+  arbitrary distances, the default run evaluates their amplitude ratios with
+  exact `model.amplitude` at this small $D$; larger $D$ or widths would
+  require `BoundaryMPS.amplitude`.
 
 ![Energy during the four-stage gradient schedule with the last 20 steps in the inset](outputs/figure2.png)
 

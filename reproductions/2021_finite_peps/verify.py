@@ -45,14 +45,16 @@ def frustrated(v):
     np.testing.assert_allclose(exact, TRI_ED, atol=6e-8, rtol=0)
     np.testing.assert_allclose(kg, KAGOME[-1], atol=6e-11, rtol=0)
     diff = v["triangle"] - exact
-    assert min(diff) > -1e-11 and min(v["kagome"] - kg) > -1e-11
+    kag_diff = v["kagome"] - kg
+    assert np.isfinite(diff).all() and np.isfinite(kag_diff).all()
+    assert np.min(diff) > -1e-11 and np.min(kag_diff) > -1e-11
     print("Triangle excess per site over independent ED", diff)
-    print("Kagome excess per site over independent ED", v["kagome"] - kg)
+    print("Kagome excess per site over independent ED", kag_diff)
     if v["tri_bond"] == 8:
         np.testing.assert_allclose(v["triangle"], TRI_PEPS, atol=2.5e-6, rtol=0)
-        assert max(diff) < 5e-8
-        assert v["kagome"][0] - kg < 0.002
-        assert abs(v["kagome"][1] - kg) < 1e-9
+        assert np.max(diff) < 5e-8
+        assert kag_diff[0] < 0.002
+        assert abs(kag_diff[1]) < 1e-9
 
 
 def scores_check():
