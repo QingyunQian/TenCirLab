@@ -58,10 +58,26 @@ Start with a central $Z$ and propagate backwards through local noise, $R_X$,
 $R_Z$ and nearest-neighbor $R_{ZZ}$ rotations. Every angle is independently
 uniform over a full period. Each square block includes every horizontal
 and vertical bond. Each chain block uses both alternating bond sets on a
-ring. The square depth and precise schedule are reconstruction choices.
-The exact path sum at four blocks gives noiseless tail masses of 0.81924,
-0.49778 and 0.01399 at $k=5,10,25$, consistent with the two noiseless
-series. Translation symmetry makes the origin immaterial.
+ring. Translation symmetry makes the origin immaterial.
+
+The journal text (pp. 8–9 and 43) describes each forward circuit block as
+single-qubit $R_X$ and $R_Z$ rotations followed by $R_{ZZ}$ and local noise
+($R_X \to R_Z \to R_{ZZ} \to \text{noise}$). Because the Heisenberg-picture
+propagation here applies local noise, then $R_X$, $R_Z$, and $R_{ZZ}$, the
+implemented forward block is reversed to
+$R_{ZZ} \to R_Z \to R_X \to \text{noise}$. Two exact checks against the
+published markers motivate this implemented schedule over the printed forward
+order (with end-of-block noise in both cases):
+
+* On the Figure 6 chain at depth 2 and $\gamma=0.2$, exact two-layer path
+  summation gives $0.19120$ for the printed forward order versus $0.18479$
+  for the implemented order, compared with the published marker $0.18466$.
+* On four noiseless $6\times 6$ square blocks, the printed forward order
+  leaves the initial $Z$ unchanged by the first $R_{ZZ}$ and $R_Z$ layers,
+  capping the cumulative path weight at $1+1+5+13=20$ and giving zero
+  truncation error at $k=25$. By contrast, the implemented order gives exact
+  noiseless tail masses of $0.81924$, $0.49778$ and $0.01399$ at
+  $k=5, 10, 25$, matching the published markers ($\approx 0.014$ at $k=25$).
 
 * Use the path weight $W$ of Eq. (18), adding the number of nonidentity
   Paulis before every adjoint noise step. Retain $W\leq k$, following the

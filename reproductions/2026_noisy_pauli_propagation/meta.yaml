@@ -14,8 +14,10 @@ scales:
 card_title: "Figure 3 · Pauli paths under amplitude damping"
 summary: "On 36 qubits, stronger damping reduces the error from discarding Pauli paths of large cumulative weight."
 setup: >-
-  Propagate a central Z through local noise and independent full-period
-  RX, RZ and nearest-neighbor RZZ rotations in Heisenberg order. TenCirPauli
+  Propagate a central Z backwards through local noise, then independent
+  full-period RX, RZ and nearest-neighbor RZZ rotations in Heisenberg order
+  (corresponding to the forward block RZZ -> RZ -> RX -> noise, reversed from
+  the journal's printed RX -> RZ -> RZZ -> noise order). TenCirPauli
   supplies both adjoint channel matrices. TCNG two-site Pauli transfers
   average the final block exactly for each readout. Sample paths from squared
   transfers, accumulating the Pauli weight before each noise step. Sum discarded mass for
@@ -23,7 +25,13 @@ setup: >-
   Use a periodic 6 × 6 lattice and a 60-site chain.
 description: >-
   Figures 3(a,b), 4(a,b) and 6 are the targets. Four square-lattice blocks
-  and the gate order are inferred from the published curves. We keep weights
+  and the reversed forward gate order (RZZ -> RZ -> RX -> noise instead of
+  the printed RX -> RZ -> RZZ -> noise) are motivated by exact checks against
+  the published markers: at Figure 6 depth 2 and gamma=0.2, exact two-layer
+  summation gives 0.19120 for the printed order vs 0.18479 for the implemented
+  order (published marker 0.18466), and on four noiseless square blocks the
+  printed order caps cumulative weight at 1+1+5+13=20 (zero tail at k=25, vs
+  0.01399 exact and ~0.014 published). We keep weights
   up to and including k. RMS errors against 113 visible markers in Figures
   3(a,b) and 4(a,b) are 3.27e-4, 6.62e-5, 1.07e-3 and 2.08e-4, respectively.
   Median relative errors are below 0.8% on each panel. The largest relative
