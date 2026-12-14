@@ -16,7 +16,10 @@ import tensorcircuit as tc
 def qudit_magic_t(d: int, coeff: int = 1) -> jax.Array:
     """Return the diagonal third-hierarchy magic gate ``T = sum_b w^{c b^3} |b><b|``."""
     if d == 2:
-        return jnp.diag(jnp.array([1.0, np.exp(0.25j * np.pi)], dtype=jnp.complex128))
+        exp = coeff % 8
+        return jnp.diag(
+            jnp.array([1.0, np.exp(0.25j * np.pi * exp)], dtype=jnp.complex128)
+        )
     mod = 9 if d == 3 else d
     exp = (coeff * (np.arange(d, dtype=np.int64) ** 3)) % mod
     return jnp.diag(jnp.exp(2j * jnp.pi * jnp.asarray(exp, dtype=jnp.float64) / mod))

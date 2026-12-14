@@ -15,9 +15,22 @@ from tencirlab.random_circuits import (
 
 def test_charge_conserving_brickwork():
     gates = charge_haar_gates(jax.random.key(9), (2, 2), jnp.complex64)
+    _, phase_key = jax.random.split(jax.random.key(9))
+    expected_phases = jnp.exp(
+        2j * jnp.pi * jax.random.uniform(phase_key, (2, 2, 2), dtype=jnp.float32)
+    )
+    np.testing.assert_allclose(gates[..., 0, 0], expected_phases[..., 0], atol=1e-7)
+    np.testing.assert_allclose(gates[..., 3, 3], expected_phases[..., 1], atol=1e-7)
     charge = np.diag([0, 1, 1, 2])
     for gate in np.asarray(gates).reshape(-1, 4, 4):
         np.testing.assert_allclose(gate.conj().T @ gate, np.eye(4), atol=1e-6)
+        np.testing.assert_allclose(gate @ charge, charge @ gate, atol=1e-7)
+    real_gates = np.asarray(charge_haar_gates(jax.random.key(11), (8,), jnp.float32))
+    assert real_gates.dtype == np.float32
+    np.testing.assert_array_equal(np.abs(real_gates[:, 0, 0]), 1.0)
+    np.testing.assert_array_equal(np.abs(real_gates[:, 3, 3]), 1.0)
+    for gate in real_gates:
+        np.testing.assert_allclose(gate.T @ gate, np.eye(4), atol=1e-6)
         np.testing.assert_allclose(gate @ charge, charge @ gate, atol=1e-7)
     initial = jnp.eye(16, dtype=jnp.complex64)[5]
     with tc.runtime_backend("jax"), tc.runtime_dtype("complex64"):

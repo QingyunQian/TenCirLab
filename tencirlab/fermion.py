@@ -15,8 +15,9 @@ import jax.numpy as jnp
 def slater_amplitude(orbitals: jax.Array, s: jax.Array) -> jax.Array:
     """``<s|U> = det U[occupied rows]``."""
     n = orbitals.shape[1]
-    occupied = jnp.sort(jnp.argsort(-s, stable=True)[:n])
-    return jnp.linalg.det(orbitals[occupied])
+    occupied = jnp.nonzero(s, size=n)[0]
+    det = jnp.linalg.det(orbitals[occupied])
+    return jnp.where(jnp.sum(s != 0) == n, det, 0)
 
 
 def slater_sample(orbitals: jax.Array, key: jax.Array) -> jax.Array:
