@@ -1,10 +1,12 @@
 """
 Run reproductions at --scale test, then their verify.py.
 
-The test scale runs from a temporary copy of the allowed tracked files.
-Declared comparison data is copied when meta.yaml gives a cold_run_reference
-reason. The legacy paths listed in check_meta.py also carry over. verify.py
-runs in the original folder with access to the published outputs/.
+The test scale runs from a temporary copy of the allowed tracked files and
+checks that the run wrote every expected declared output with valid, non-empty
+contents. Declared comparison data is copied when
+meta.yaml gives a cold_run_reference reason. The legacy paths listed in
+check_meta.py also carry over. verify.py runs in the original folder with
+access to the published outputs/.
 
     python scripts/run_reproductions.py               # all reproductions
     python scripts/run_reproductions.py --base REF    # those affected since REF
@@ -17,13 +19,17 @@ affects every reproduction.
 """
 
 import argparse
+import csv
+import json
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 from check_meta import (
@@ -124,6 +130,59 @@ def cold_copy(folder, target):
     return target
 
 
+# Outputs that require published reference/ data absent during a cold test run.
+DEFAULT_ONLY_OUTPUTS = {
+    "2025_rydberg_fragments": {
+        "outputs/figure4_comparison.png",
+        "outputs/figure5_comparison.png",
+    },
+}
+
+
+def _valid_output(path):
+    if not path.is_file() or path.stat().st_size == 0:
+        return False
+    try:
+        if path.suffix == ".npz":
+            with np.load(path, allow_pickle=False) as archive:
+                return bool(archive.files) and all(
+                    isinstance(arr := archive[name], np.ndarray) and arr.size > 0
+                    for name in archive.files
+                )
+        if path.suffix == ".json":
+            return bool(json.loads(path.read_text(encoding="utf-8")))
+        if path.suffix == ".csv":
+            with path.open(encoding="utf-8", newline="") as handle:
+                rows = [
+                    row
+                    for row in csv.reader(handle)
+                    if any(cell.strip() for cell in row)
+                ]
+            return len(rows) >= 2
+    except (EOFError, OSError, ValueError, zipfile.BadZipFile):
+        return False
+    return True
+
+
+def check_outputs(folder, out):
+    """Check that cold test output wrote every expected declared output."""
+    meta = yaml.safe_load((folder / "meta.yaml").read_text())
+    exempt = DEFAULT_ONLY_OUTPUTS.get(folder.name, set())
+    missing = []
+    for entry in meta.get("outputs", ()):
+        rel = Path(entry["path"])
+        if rel.as_posix() in exempt:
+            continue
+        target = out / (
+            rel.relative_to("outputs") if rel.parts[0] == "outputs" else rel
+        )
+        if not _valid_output(target):
+            missing.append(rel.as_posix())
+    if missing:
+        print(f"  missing or invalid test outputs: {', '.join(missing)}")
+    return not missing
+
+
 def run(cmd, cwd):
     start = time.time()
     code = subprocess.run(cmd, cwd=cwd, check=False).returncode
@@ -141,8 +200,12 @@ def main():
         print(folder.name, flush=True)
         with tempfile.TemporaryDirectory() as tmp:
             copy = cold_copy(folder, Path(tmp) / folder.name)
-            out = str(Path(tmp) / "test_output")
-            ok = run([sys.executable, "main.py", "--scale", "test", "--out", out], copy)
+            out = Path(tmp) / "test_output"
+            ok = run(
+                [sys.executable, "main.py", "--scale", "test", "--out", str(out)],
+                copy,
+            )
+            ok = ok and check_outputs(folder, out)
         if (folder / "verify.py").exists():
             ok = run([sys.executable, "verify.py"], folder) and ok
         if not ok:
