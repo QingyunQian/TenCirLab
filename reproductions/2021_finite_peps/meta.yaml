@@ -9,47 +9,72 @@ features: [jit, vmap, scan, autodiff]
 components: [tencirlab.peps, tencirlab.vmc]
 status: partial
 scales:
-  test: {device: cpu, runtime: "84 s on four CPU cores", memory: "608 MiB peak RSS"}
-  default: {device: cpu, runtime: "7 min 6 s on four CPU cores", memory: "965 MiB peak RSS"}
+  test: {device: cpu, runtime: "13 s on CPU", memory: "642 MiB peak RSS"}
+  default: {device: cpu, runtime: "3 min 49 s on CPU", memory: "798 MiB peak RSS"}
 card_title: "Figure 1 · Random and sequential PEPS sampling"
 summary: >-
   Random and sequential finite-PEPS samplers agree on an 8×8 square, and projected PEPS match ED on frustrated clusters.
 setup: >-
   Compare random antiparallel-bond exchanges with sequential boundary-MPS
-  sweeps on an open spin-1/2 Heisenberg square at zero magnetization. Estimate
-  the energy and staggered order, optimize by random sign-gradient steps and
-  check the boundary cutoff against exact amplitudes. For Table III contract
-  finite PEPS explicitly in the zero-magnetization sector, differentiate the
-  Rayleigh quotient and compare against independent sparse diagonalization.
+  sweeps on an open spin-1/2 Heisenberg square at zero magnetization, wiring
+  BoundaryMPS.amplitude into warmup, random proposals and long-distance
+  staggered order while retaining exact PEPS.amplitude for small-system checks.
+  Estimate the energy and staggered order, optimize by random sign-gradient
+  steps with O(P) streamed energy_gradient and check the boundary cutoff
+  against exact or large-Dc1 boundary-MPS reference amplitudes. For Table III
+  contract finite PEPS explicitly in the zero-magnetization sector,
+  differentiate the Rayleigh quotient and compare against independent sparse
+  diagonalization.
 description: >-
   On the open 4×4 triangular lattice at D=8, all eight energies per site are
-  within 1.9e-6 of the published PEPS values and 6.24e-10 of independent ED.
+  within 1.9e-6 of the published PEPS values and 7.53e-10 of independent ED.
   We use exact summation, symmetry projection and L-BFGS-B. On the 12-site kagome
-  torus D=3 reaches -0.4537396014, while D=2 gives -0.4535127111 versus the
+  torus D=3 reaches -0.4537396014, while D=2 gives -0.4535193959 versus the
   paper's -0.4519551985. D=4 through 8 on kagome are omitted.
-  Fig. 1 uses 32 chains of 320 sweeps on an 8×8 square at D=2 and Dc=3.
-  Random and sequential energies are -0.607818 and -0.607973 versus -0.619019
-  at D=8. Staggered M² is 0.15369 and 0.15233 versus 0.13503. Fig. 2 keeps
-  all 170 steps on this smaller square with tied coefficients, one SR
-  initialization step and 32 draws per update. Fig. 11(a) tests four
-  configurations at cutoffs 1 through 8. The Table I extrapolation uses
-  published Table IV data. The large square-lattice scans remain open.
+  Fig. 1 uses 32 chains of 320 sweeps on an 8×8 square at D=2 and Dc=3 with
+  BoundaryMPS amplitudes on both arms. Random and sequential energies are
+  -0.607896 and -0.607973 versus -0.619019 at D=8. Staggered M² is 0.15332
+  and 0.15233 versus 0.13503. Fig. 2 keeps all 170 steps on this smaller
+  square with 18 tied coefficients, one SR initialization step, O(P)
+  energy_gradient accumulation and 32 draws per update (with independent
+  tensors also supported). Fig. 11(a) tests four configurations at cutoffs 1
+  through 8 using exact amplitudes (and supports a boundary-MPS reference
+  cutoff). The Table I extrapolation uses published Table IV data. The large
+  square-lattice scans remain open.
 paper_scale: >-
-  Fig. 1 runs to 160,000 sweeps on 8×8 at D=8 and Dc=24. With four CPU cores
-  and one real configuration, warmed sequential sweep and local energy medians
-  were 0.045 and 0.168 s at D=4, Dc=12 (464 MiB peak RSS), rising to 2.04
-  and 5.10 s at D=8, Dc=24 (1.41 GiB). At the latter rate the sequential arm
-  alone would take about 318 four-core wall hours. With a separate 10.18 s
-  random sweep benchmark using boundary amplitudes, the random arm including
-  energy would take about 679 hours. Fig. 2 uses 32×32, D=8
-  and 170 updates with 45,000 sweeps each. Linear area scaling at fixed Dc=24
-  suggests about 243,000 unbatched four-core wall hours and 23 GiB per
-  worker, before gradients and changes in contraction cost. The paper reports
-  about four days on 500 cores. These CPU estimates exceed 48 hours by 6.6,
-  14 and 5,060 times respectively. GPU throughput is unmeasured. Large runs need
-  independent site tensors, batched boundary contractions for proposals and
-  tiled local energies and gradients. The exact amplitude and small-cluster
-  paths are limited to small width.
+  Fig. 1 runs 160,000 sweeps on 8×8 at D=8 and Dc=24 (real float64 bosonic
+  PEPS, single chain warmed medians on CPU). At D=4, Dc=12: sequential sweep
+  0.0144 s (0.38 GiB), random boundary-MPS sweep 0.146 s (0.35 GiB), local
+  energy 0.0113 s (0.42 GiB) and 16-pair M² 0.0344 s (0.40 GiB). At D=8,
+  Dc=24: sequential sweep 0.395 s (0.45 GiB), random boundary-MPS sweep
+  3.702 s (0.40 GiB), local energy 0.432 s (1.12 GiB) and 16-pair M² 0.462 s
+  (0.59 GiB). For 160,000 sweeps on CPU, sweep plus local energy takes 36.8 h
+  sequential and 183.7 h random (1.12 GiB peak RSS); also measuring the
+  16-pair M² on every sweep brings this to 57.3 h sequential and 204.3 h
+  random. Fig. 2 uses 32×32, D=8, Dc=24 (7,496,192 independent parameters)
+  for 170 updates of 45,000 sweeps. A compiled full Eq. (10) step (sweep plus
+  BoundaryMPS.estimators scores/local energy plus O(P) vmc.energy_gradient
+  accumulation in complex128) with independent site tensors at D=4, Dc=12
+  takes 0.0239 s at 4×4 (P=3,200, 0.40 GiB), 0.121 s at 8×8 (P=21,632,
+  0.56 GiB; 0.133 s/sample, 0.59 GiB at chunk=2) and 0.288 s at 12×12
+  (P=56,448, 0.66 GiB, matching L(L-1) scaling to 1%). At 8×8, D=8, Dc=24
+  (P=320,000) the full step takes 3.40 s/sample with 2.56 GiB peak RSS at
+  chunk=1 and 3.36 GiB at chunk=2 (+0.80 GiB per chunk sample). Scaling by
+  L^2 to L(L-1) (16x–17.7x) gives 54–60 s/sample, or 115,000–128,000
+  unbatched CPU hours (the paper reports four days on 500 cores). While
+  vmc.energy_gradient keeps the three O(P) gradient vectors at 0.34 GiB,
+  unstreamed BoundaryMPS band environments (1.12 GiB/sample analytically for
+  lefts+rights) scale working memory to ~13 GiB per chunk sample (~36 GiB at
+  chunk=1). For Fig. 11(a), sequential four-configuration BoundaryMPS.amplitude
+  (real float64) on 8×8, D=8 takes 0.225, 0.676, 1.41, 3.18 and 7.21 s at
+  Dc1=24, 48, 64, 96 and 128 (0.37–0.56 GiB peak RSS). Scaling from Dc1=128
+  to 32×32, D=8, Dc1=200 gives 6.5–9.2 min on CPU for the four-configuration
+  reference (10–14 min including a Dc1=16..128 scan) and ~2.6 GiB peak RSS
+  (78 MiB per boundary MPS). GPU throughput is unmeasured. Remaining
+  large-lattice gaps—lazy exact path and flat padded tensors in PEPS,
+  band-streamed environments, real-valued bosonic scores without
+  holomorphic=True, simple-update initialization and batched sampling—are
+  tracked in #142.
 outputs:
   - {target: "Figure 1 · Random and sequential visits", path: outputs/figure1.png}
   - {target: "Figure 2(a,b) · Sign-gradient optimization", path: outputs/figure2.png}

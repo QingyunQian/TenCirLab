@@ -32,13 +32,13 @@ only for comparison.
 
 - At $D=8$ all eight triangular points are within $1.9\times10^{-6}$ of the
   six-decimal PEPS column. The largest excess over independently diagonalizing
-  the spin-exchange Hamiltonian is $6.24\times10^{-10}$ per site.
+  the spin-exchange Hamiltonian is $7.53\times10^{-10}$ per site.
   The first point used 180 iterations and subsequent points used 90 each,
   warm-started at the preceding coupling. Every point reached the iteration cap.
 - On kagome we start each $D$ independently. At $D=3$ we obtain
-  $-0.453739601414$ after 130 iterations, within $2\times10^{-14}$ of ED.
-  At $D=2$ we hit 1,350 iterations at $-0.453512711060$ compared with the
-  published $-0.4519551985$. Our projected state remains $2.27\times10^{-4}$
+  $-0.453739601414$ after 130 iterations, within $2.2\times10^{-14}$ of ED.
+  At $D=2$ we hit 1,350 iterations at $-0.453519395935$ compared with the
+  published $-0.4519551985$. Our projected state remains $2.20\times10^{-4}$
   above ED. The ansatz and optimizer differ, so this comparison does not
   establish a better optimum for the original ansatz. We omit $D=4$ through 8.
 
@@ -53,33 +53,33 @@ paper's $D=8$ and $D_c=24$ in Fig. 1. The two samplers start from the same
 
 | Method | Energy per site | Staggered $M^2$ |
 | --- | ---: | ---: |
-| Random | $-0.607818\pm0.000262$ | $0.15369\pm0.00075$ |
+| Random | $-0.607896\pm0.000271$ | $0.15332\pm0.00076$ |
 | Sequential | $-0.607973\pm0.000332$ | $0.15233\pm0.00079$ |
 | Liu et al., Table IV, $L=8$ | $-0.619019$ | $0.13503$ |
 
 Uncertainties are the standard errors across 32 chain means at fixed optimized
 parameters. Each chain contributes 320 sweeps. The horizontal axis pools the
 chains, giving 10,240 sweeps per sampler. The inset enlarges the last three
-quarters of the run. The two energy estimates differ by 0.000155, much less than
+quarters of the run. The two energy estimates differ by 0.000077, much less than
 their approximately 0.011 gap to the $D=8$ reference. The chain errors exclude
 training variability, finite-$D$ bias and contraction errors.
 
 - For Eq. (8), `exchange_sweep` chooses an antiparallel nearest-neighbor pair
   uniformly and attempts $N$ exchanges per sweep. If $K(s)$ counts eligible bonds,
   `exchange_metropolis` uses the acceptance ratio
-  $|\psi(s')/\psi(s)|^2 K(s)/K(s')$. This branch contracts each trial amplitude
-  exactly at this small $D$.
+  $|\psi(s')/\psi(s)|^2 K(s)/K(s')$. Both warmup and random proposals evaluate
+  `BoundaryMPS.amplitude` rather than exact `PEPS.amplitude`, so the sampling
+  path scales polynomially with lattice width.
 - For Eq. (9), `BoundaryMPS.sweep` visits every horizontal and vertical bond
   once per sweep, reusing the environments of two adjacent rows. The boundary
   compression makes the sampling approximate. Both methods use `pauli_local`
-  and `local_energy` with the same boundary ratios for the energy.
+  and `local_energy` with `BoundaryMPS.ratios` for the energy.
 - We estimate $M^2=N^{-2}\sum_{ij}\eta_i\eta_j\langle\mathbf S_i\cdot\mathbf S_j\rangle$ with checkerboard sign $\eta_i$. Each sample includes
   every longitudinal pair, the on-site transverse term $1/(2N)$, and 16
   uniformly drawn up-down pairs with replacement. Half filling gives the
-  transverse exchange average a prefactor of $1/4$. Because these pairs span
-  arbitrary distances, the default run evaluates their amplitude ratios with
-  exact `model.amplitude` at this small $D$; larger $D$ or widths would
-  require `BoundaryMPS.amplitude`.
+  transverse exchange average a prefactor of $1/4$. Their amplitude ratios
+  also use `BoundaryMPS.amplitude`, keeping exact `PEPS.amplitude` solely as
+  the small-system reference check in `verify.py` and `cutoff_errors`.
 
 ![Energy during the four-stage gradient schedule with the last 20 steps in the inset](outputs/figure2.png)
 
@@ -95,10 +95,12 @@ We use eight burn-in sweeps with `sample_sweeps` and one stochastic
 reconfiguration step (`sr_solve`, shift 0.25, step 0.055) in place of the
 paper's simple-update initialization. The following 170 updates use the
 random sign-gradient rule in Eq. (10). `BoundaryMPS.estimators` computes
-scores and amplitude ratios together. `sr_moments` streams the energy-score
-covariance in blocks of 16. Each tied coefficient receives an independent
-uniform step multiplier. Step lengths 0.005, 0.002, 0.001 and 0.0005 last
-25, 65, 60 and 20 iterations respectively.
+scores and amplitude ratios together, and `vmc.energy_gradient` streams the
+energy-score covariance in chunks without forming a $P\times P$ metric matrix.
+`optimize(..., tied=False)` also supports independent site tensors for
+arbitrary $(L, D)$. Each parameter receives an independent uniform step
+multiplier. Step lengths 0.005, 0.002, 0.001 and 0.0005 last 25, 65, 60 and
+20 iterations respectively.
 
 Our first 10 and final 20 steps average $-0.60136$ and $-0.60693$.
 With one sweep per chain per update the trace is noisier than Fig. 2, where
@@ -111,32 +113,42 @@ The comparison tests the update rule and energy trend only.
 
 Four independent uniform configurations in the zero-magnetization sector
 (seed 275) give a median relative amplitude error of 0.186 at $D_{c1}=1$,
-$2.89\times10^{-5}$ at 3 and $2.05\times10^{-11}$ at 8. The denominator
-uses the exact amplitude of our optimized $8\times8$, $D=2$ state. The
-paper uses $D_{c1}=200$ as its reference at $32\times32$, $D=8$. Individual
-errors need not decrease monotonically. We omit panel (b).
+$6.14\times10^{-5}$ at 3 and $2.05\times10^{-11}$ at 8. At this small $8\times8$,
+$D=2$ lattice the default denominator uses exact `PEPS.amplitude`; passing
+`reference_chi` to `cutoff_errors` switches the denominator to a sequential
+`BoundaryMPS.amplitude` reference (such as $D_{c1}=200$ at $32\times32$, $D=8$)
+and `verify.py` checks both paths against each other. Individual errors need
+not decrease monotonically. We omit panel (b).
 
-## Single-chain sweep timings
+## Representative scaling benchmarks
 
-A separate four-core CPU benchmark isolates the cost of visiting the bonds.
-For this comparison both methods use boundary MPS. The random sampler calls
-`exchange_sweep` with `BoundaryMPS.amplitude` for every proposal, while
-`BoundaryMPS.sweep` reuses the row environments. Neither timing includes
-the local energy or gradient. The random sampler here therefore differs from
-the exact-amplitude baseline in the small-$D$ energy plot.
+Isolated single-process CPU benchmarks (warmed medians, synchronized via
+`block_until_ready`, seed 42 real bosonic PEPS for Fig. 1 and Fig. 11(a),
+independent `complex128` site tensors for Fig. 2):
 
-| $8\times8$ | Random (s) | Sequential (s) | Speedup |
-| --- | ---: | ---: | ---: |
-| $D=4$, $D_c=12$ | 0.342 | 0.0328 | 10.42× |
-| $D=8$, $D_c=24$ | 10.177 | 3.009 | 3.38× |
+| Benchmark | Representative point | Median time | Peak RSS |
+| --- | --- | ---: | ---: |
+| Fig. 1 sequential sweep | $8\times8$, $D=4/8$, $D_c=12/24$ | 0.0144 / 0.395 s | 0.38 / 0.45 GiB |
+| Fig. 1 random boundary sweep | $8\times8$, $D=4/8$, $D_c=12/24$ | 0.146 / 3.702 s | 0.35 / 0.40 GiB |
+| Fig. 1 local energy (`ratios`) | $8\times8$, $D=4/8$, $D_c=12/24$ | 0.0113 / 0.432 s | 0.42 / 1.12 GiB |
+| Fig. 1 16-pair $M^2$ | $8\times8$, $D=4/8$, $D_c=12/24$ | 0.0344 / 0.462 s | 0.40 / 0.59 GiB |
+| Fig. 2 full step (`chunk=1`) | $8\times8$, $D=4$, $D_c=12$, $P=21{,}632$ | 0.121 s/sample | 0.56 GiB |
+| Fig. 2 full step (`chunk=1`) | $12\times12$, $D=4$, $D_c=12$, $P=56{,}448$ | 0.288 s/sample | 0.66 GiB |
+| Fig. 2 full step (`chunk=1/2`) | $8\times8$, $D=8$, $D_c=24$, $P=320{,}000$ | 3.40 s/sample | 2.56 / 3.36 GiB |
+| Fig. 11(a) 4-config reference | $8\times8$, $D=8$, $D_{c1}=64/96/128$ | 1.41 / 3.18 / 7.21 s | 0.45 / 0.55 / 0.56 GiB |
 
-For each row use one checkerboard configuration and a real bosonic PEPS
-with independent normal entries divided by $D$ (JAX seed 42). Set the sweep
-key to 60, warm each compiled function once and take the median of three
-synchronized calls with the same inputs. These measurements compare proposal
-costs on random tensors. Effective independent samples per second also
-depend on autocorrelations. Separate runs including local energy measurements
-supply the scale estimates in `meta.yaml`.
+At $8\times8$, $D=8$, $D_c=24$, sequential sampling is $9.4\times$ faster than
+random boundary-MPS proposals ($10.1\times$ at $D=4, D_c=12$). Over 160,000
+sweeps on CPU, sweep plus local energy takes 36.8 h sequential and 183.7 h
+random (57.3 h and 204.3 h when also evaluating 16-pair $M^2$ on every sweep).
+For Fig. 2 ($32\times32$, $D=8$, $P=7{,}496{,}192$), scaling the compiled
+independent-parameter full step (`sweep` + `estimators` + `vmc.energy_gradient`)
+gives 115,000–128,000 unbatched CPU hours and ~13 GiB working memory per chunk
+sample (~36 GiB at `chunk=1`) due to unstreamed band environments. For
+Fig. 11(a), the 4-configuration $32\times32$, $D=8$, $D_{c1}=200$ reference
+extrapolates to 6.5–9.2 min on CPU (10–14 min with a $D_{c1}=16\dots128$ scan)
+and ~2.6 GiB peak RSS. Remaining large-lattice component gaps are tracked in
+[#142](https://github.com/tensorcircuit/TenCirLab/issues/142).
 
 ## Checks and scope
 
@@ -151,9 +163,12 @@ python verify.py
 
 `verify.py` constructs each sparse Hamiltonian independently from diagonal
 spin products and opposite-spin swaps. It compares `vmc.scores` with boundary
-scores on $3\times3$ and checks four sampled local energies against exact
-contraction. The maximum local-energy difference is $1.04\times10^{-6}$ per
-site at the default scale.
+scores on $3\times3$, verifies `cutoff_errors(..., reference_chi=...)` against
+exact-denominator errors, exercises an independent-tensor `optimize(..., tied=False)`
+step with `vmc.energy_gradient`, and checks four sampled local energies and
+amplitudes against exact contraction. The maximum local-energy difference is
+$8.87\times10^{-7}$ per site and the maximum relative amplitude difference is
+$5.42\times10^{-6}$ at the default scale.
 
 A separate quadratic fit in $1/L$ to the **published** 11 whole-lattice rows of
 Table IV gives $E_\infty=-0.669402$, $M_\infty^2=0.09266$ and

@@ -80,6 +80,12 @@ def test_streamed_sr_moments():
         vmc.sr_solve(jnp.array(o), jnp.array(e), ridge),
         atol=1e-5,
     )
+    fg, eg, vg = vmc.energy_gradient(
+        lambda i: (jnp.array(o)[i[0]], jnp.array(e)[i[0]]), index, 4
+    )
+    np.testing.assert_allclose(fg, f, atol=1e-5)
+    np.testing.assert_allclose(eg, energy, atol=1e-5)
+    np.testing.assert_allclose(vg, variance, atol=1e-5)
 
 
 def test_rk4_and_importance_estimates():

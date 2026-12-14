@@ -10,7 +10,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.linalg import eigsh
 
 from figures import TRI_ED, TRI_PEPS, KAGOME
-from main import square, operator, kagome
+from main import cutoff_errors, kagome, operator, optimize, square
 from tencirlab import vmc
 from tencirlab.peps import PEPS, BoundaryMPS
 from tencirlab._reproduction_io import add_output_argument, output_directory
@@ -76,14 +76,17 @@ def energy_check(v):
 
     def compare(theta, state):
         direct = vmc.local_energy(model.amplitude, theta, state, h)
-        band = vmc.local_energy(model.amplitude, theta, state, h, ratios=b.ratios)
-        return (band - direct).real / model.nsites
+        band = vmc.local_energy(b.amplitude, theta, state, h, ratios=b.ratios)
+        amp_rel = jnp.abs(b.amplitude(theta, state) / model.amplitude(theta, state) - 1)
+        return (band - direct).real / model.nsites, amp_rel
 
-    delta = jax.jit(jax.vmap(compare, (None, 0)))(
+    delta, amp_rel = jax.jit(jax.vmap(compare, (None, 0)))(
         jnp.asarray(v["theta"]), jnp.asarray(v["checks"])
     )
     print("Boundary minus exact local energies per site", np.array(delta))
+    print("Boundary vs exact amplitude rel error", np.array(amp_rel))
     assert np.max(np.abs(delta)) < 1e-4
+    assert np.max(np.abs(amp_rel)) < 1e-2
 
 
 def statistics(v):
@@ -145,8 +148,35 @@ def cutoff_check(v):
     print("Median amplitude errors by cutoff", np.median(eps, axis=1))
     assert np.isfinite(eps).all()
     assert np.median(eps[-1]) < np.median(eps[0])
-    if v["length"] == 8:
+    # Also verify the scalable boundary-MPS reference denominator path.
+    length = int(v["length"])
+    ref_chi = int(v["cutoffs"][-1]) if length == 8 else 4
+    scaled = cutoff_errors(length, v["theta"], v["cutoffs"][:2], reference_chi=ref_chi)[
+        "epsilon"
+    ]
+    np.testing.assert_allclose(scaled, eps[:2], rtol=1e-4, atol=1e-6)
+    if length == 8:
         assert np.max(eps[-1]) < 1e-6
+
+
+def untied_step_check():
+    """Exercise independent-tensor sign-gradient update with O(P) energy_gradient."""
+    model = PEPS(3, 3, 2, fermionic=False)
+    h = vmc.pauli_local(operator(model.nsites, square(3)))
+    boundary = BoundaryMPS(model, 3)
+    states = jnp.tile(jnp.arange(9, dtype=jnp.int32) % 2, (4, 1))
+    theta, _, _, hist = optimize(
+        model,
+        boundary,
+        h,
+        states,
+        jax.random.key(19),
+        [1, 0, 0, 0],
+        1,
+        tied=False,
+        chunk=2,
+    )
+    assert theta.shape == (model.nparams,) and np.isfinite(hist).all()
 
 
 def main():
@@ -161,6 +191,7 @@ def main():
         published_fit()
         scores_check()
         energy_check(v)
+        untied_step_check()
 
 
 if __name__ == "__main__":

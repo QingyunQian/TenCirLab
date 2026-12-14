@@ -191,34 +191,47 @@ def coefficients(peps):
     return jnp.array(labels), jnp.array(signs)
 
 
-def optimize(model, boundary, h, states, key, iterations, burn):
+def optimize(
+    model, boundary, h, states, key, iterations, burn, *, tied=True, chunk=None
+):
     """One SR step for initialization, then the random sign update of Eq. (10)."""
-    idx, sign = coefficients(model)
-    w = jnp.tile(jnp.array([1.0, 0.40, 0.09, 0.04, 0.01, 0.09]), 3)
     batch = states.shape[0]
+    chunk = chunk or max(1, batch // 2)
+    if tied:
+        idx, sign = coefficients(model)
+        w = jnp.tile(jnp.array([1.0, 0.40, 0.09, 0.04, 0.01, 0.09]), 3)
+    else:
+        idx = sign = None
+        key, init_key = jax.random.split(key)
+        w = jax.random.normal(init_key, (model.nparams,)) / model.bond_dim
+
+    def unpack(x):
+        return (x[idx] * sign if tied else x).astype(complex)
 
     def sample(params, c):
         diagonal, elements, flips = vmc.connected(h, c)
         o, ratios = boundary.estimators(params, c, flips)
-        score = jnp.zeros_like(w).at[idx].add(sign * o.real)
+        score = jnp.zeros_like(w).at[idx].add(sign * o.real) if tied else o.real
         return score, (diagonal + elements @ ratios).real
 
     def sweep(params, s, k):
-        return boundary.sweep(params, s, k, batch)
+        return boundary.sweep(params, s, k, chunk)
 
     @jax.jit
     def initialize(w, s, k):
-        params = (w[idx] * sign).astype(complex)
+        params = unpack(w)
         s, _, k = vmc.sample_sweeps(sweep, params, s, k, burn)
-        o, e = jax.vmap(sample, (None, 0))(params, s)
-        w = w - 0.055 * vmc.sr_solve(o, e, 0.25)
-        return (w.reshape(3, 6) / w[::6, None]).ravel(), s, k
+        if tied:
+            o, e = jax.vmap(sample, (None, 0))(params, s)
+            w = w - 0.055 * vmc.sr_solve(o, e, 0.25)
+            w = (w.reshape(3, 6) / w[::6, None]).ravel()
+        return w, s, k
 
     def step(carry, rate):
         w, s, k = carry
-        params = (w[idx] * sign).astype(complex)
+        params = unpack(w)
         s, _, k = sweep(params, s, k)
-        _, force, mean, _ = vmc.sr_moments(lambda c: sample(params, c), s, batch // 2)
+        force, mean, _ = vmc.energy_gradient(lambda c: sample(params, c), s, chunk)
         k, r = jax.random.split(k)
         w = w - rate * jax.random.uniform(r, w.shape) * jnp.sign(force)
         return (w, s, k), mean / model.nsites
@@ -227,12 +240,12 @@ def optimize(model, boundary, h, states, key, iterations, burn):
     (weights, states, key), history = jax.lax.scan(
         step, initialize(w, states, key), rates
     )
-    return weights[idx] * sign, states, key, np.array(history)
+    return (weights[idx] * sign if tied else weights), states, key, np.array(history)
 
 
 def sampler(model, boundary, h, batch, rounds):
     random = vmc.exchange_sweep(
-        model.amplitude, batch, bonds=jnp.asarray(square(model.rows))
+        boundary.amplitude, batch, bonds=jnp.asarray(square(model.rows))
     )
 
     def sequential(theta, states, key):
@@ -260,7 +273,7 @@ def sampler(model, boundary, h, batch, rounds):
 
         def measure(state, key):
             energy = vmc.local_energy(
-                model.amplitude, theta, state, h, ratios=boundary.ratios
+                boundary.amplitude, theta, state, h, ratios=boundary.ratios
             )
             # All diagonal pairs and a uniform estimator of the transverse ones.
             u = jax.random.uniform(key, (16, n))
@@ -268,11 +281,11 @@ def sampler(model, boundary, h, batch, rounds):
             j = jnp.argmax(jnp.where(state == 0, u, -1.0), axis=1)
 
             def exchange(a, b):
-                return model.amplitude(theta, state.at[a].set(0).at[b].set(1))
+                return boundary.amplitude(theta, state.at[a].set(0).at[b].set(1))
 
-            ratios = jax.vmap(exchange)(i, j) / model.amplitude(theta, state)
+            ratios = jax.vmap(exchange)(i, j) / boundary.amplitude(theta, state)
             staggered = (parity @ (1 - 2 * state)) ** 2 / (4 * n * n) + 0.5 / n
-            order = staggered + 0.25 * jnp.mean(parity[i] * parity[j] * ratios)
+            order = staggered + 0.25 * jnp.mean(parity[i] * parity[j] * ratios.real)
             return jnp.array([energy.real / n, order])
 
         return jax.lax.map(
@@ -300,7 +313,9 @@ def heisenberg(length, chi, batch, iterations, burn, rounds):
     print("training", history[:4], history[-4:], perf_counter() - t0, flush=True)
     k1, k2, k3 = jax.random.split(key, 3)
     warmup = jax.jit(
-        lambda p, s, k: vmc.exchange_metropolis(model.amplitude, p, s, k, 3 * n, batch)
+        lambda p, s, k: vmc.exchange_metropolis(
+            boundary.amplitude, p, s, k, 3 * n, batch
+        )
     )
     states, _, _ = warmup(theta, states, k1)
     chains, evaluate = sampler(model, boundary, h, batch, rounds)
@@ -322,9 +337,9 @@ def heisenberg(length, chi, batch, iterations, burn, rounds):
     }
 
 
-def cutoff_errors(length, theta, cutoffs):
+def cutoff_errors(length, theta, cutoffs, bond_dim=2, reference_chi=None):
     """Appendix D. Four independently drawn configurations at half filling."""
-    model = PEPS(length, length, 2, fermionic=False)
+    model = PEPS(length, length, bond_dim, fermionic=False)
     rng = np.random.default_rng(275)
     sample = np.array(
         [rng.permutation(length**2) < length**2 // 2 for _ in range(4)], np.int32
@@ -332,14 +347,20 @@ def cutoff_errors(length, theta, cutoffs):
 
     def amplitudes(fn):
         return np.asarray(
-            jax.jit(jax.vmap(fn, (None, 0)))(jnp.asarray(theta), jnp.asarray(sample))
+            jax.jit(lambda p, s: jax.lax.map(lambda c: fn(p, c), s))(
+                jnp.asarray(theta), jnp.asarray(sample)
+            )
         )
 
-    exact = amplitudes(model.amplitude)
+    reference = amplitudes(
+        model.amplitude
+        if reference_chi is None
+        else BoundaryMPS(model, reference_chi).amplitude
+    )
     errors = []
     for chi in cutoffs:
         current = amplitudes(BoundaryMPS(model, chi).amplitude)
-        errors.append(np.abs((current - exact) / exact))
+        errors.append(np.abs((current - reference) / reference))
     return {"cutoffs": np.asarray(cutoffs), "epsilon": np.asarray(errors)}
 
 

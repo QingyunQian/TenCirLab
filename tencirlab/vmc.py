@@ -292,6 +292,53 @@ def sr_moments(
     return s / n, f / n, e_mean, v / n
 
 
+def energy_gradient(
+    per_sample: Callable[[jax.Array], tuple[jax.Array, jax.Array]],
+    states: jax.Array,
+    batch_size: int,
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """
+    Centered force ``F = Obar^dag Ebar / N`` and the mean and variance of ``E``,
+    streamed over blocks of ``batch_size`` samples without forming the ``P x P``
+    metric matrix. ``batch_size`` must divide ``N`` and
+    ``per_sample(s) -> (O(s), E(s))``.
+    """
+    n = states.shape[0]
+    blocks = states.reshape(n // batch_size, batch_size, *states.shape[1:])
+    o_shape, e_shape = jax.eval_shape(per_sample, states[0])
+    p, dtype = o_shape.shape[0], o_shape.dtype
+    mixed = jnp.result_type(dtype, e_shape.dtype)
+
+    def merge(moments, block):
+        index, batch = block
+        o_mean, e_mean, f, v = moments
+        o, e = jax.vmap(per_sample)(batch)
+        o_block, e_block = o.mean(axis=0), e.mean()
+        weight = jnp.sqrt(batch_size * index / (index + 1))
+        rows = jnp.concatenate(
+            [o - o_block, (weight * (o_block - o_mean)).astype(dtype)[None]]
+        )
+        column = jnp.concatenate(
+            [e - e_block, (weight * (e_block - e_mean)).astype(e.dtype)[None]]
+        )
+        moments = (
+            o_mean + (o_block - o_mean) / (index + 1),
+            e_mean + (e_block - e_mean) / (index + 1),
+            f + rows.conj().T @ column,
+            v + jnp.vdot(column, column).real,
+        )
+        return moments, None
+
+    zero = (
+        jnp.zeros(p, dtype),
+        jnp.zeros((), e_shape.dtype),
+        jnp.zeros(p, mixed),
+        jnp.zeros((), jnp.finfo(e_shape.dtype).dtype),
+    )
+    (_, e_mean, f, v), _ = jax.lax.scan(merge, zero, (jnp.arange(len(blocks)), blocks))
+    return f / n, e_mean, v / n
+
+
 def rk4_step(
     velocity: Velocity[Carry], theta: jax.Array, carry: Carry, dt: float
 ) -> tuple[jax.Array, Carry, jax.Array]:
