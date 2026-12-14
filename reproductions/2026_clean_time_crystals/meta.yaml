@@ -1,0 +1,82 @@
+title: "Unveiling clean two-dimensional discrete time crystals on a digital quantum computer"
+arxiv_id: "2403.16718"
+journal: "npj Quantum Inf. 12, 41 (2026)"
+url: "https://doi.org/10.1038/s41534-026-01193-3"
+year: 2026
+authors: ["Kazuya Shinjo", "Kazuhiro Seki", "Tomonori Shirakawa", "Rong-Yang Sun", "Seiji Yunoki"]
+tags: [floquet-dynamics, many-body-physics, tensor-network, matrix-product-state]
+features: [jit, vmap, scan, autodiff, pauli-propagation]
+components: [tencirlab.simple_update, tencirlab.brickwork_mps, tencirlab.pauli_propagation]
+status: partial
+scales:
+  test: {device: cpu, runtime: "36.1 s on four CPU cores", memory: "617 MiB peak RSS"}
+  default: {device: cpu, runtime: "22 min 0 s on four CPU cores", memory: "8.07 GiB peak RSS"}
+card_title: "Figure 3 · Floquet sidebands on 133 spins"
+summary: "A clean kicked Ising lattice retains a period-doubled response and develops sidebands as the longitudinal field increases."
+setup: >-
+  Apply TCNG X and Z rotations and commuting ZZ gates at angle −π/2 to
+  striped initial states. Compare a full 28-spin state vector and a
+  bond-32 simple update on the 133-site heavy hexagon to the published
+  simulations. Propagate the central-row mean Z in the Pauli basis
+  on 133 spins with connected clusters of up to six sites. Repeat with
+  five. Fourier transform steps 0–99 for three transverse and nine
+  longitudinal fields. Use a bond-64 MPS for the open 112-site control.
+description: >-
+  Figure 1(b,d) overlays the published error-mitigated ibm_torino series
+  (with error bars) alongside the published and reproduced classical
+  simulations. Our state-vector and bond-32 traces differ from the published
+  state vector and bond-200 tensor network by 0.0000135 and 0.0187 RMS over
+  50 periods (and from ibm_torino by 0.0386 and 0.0604 RMS, vs 0.0478 for
+  the paper's bond-200 trace). The graph update stores sites by actual
+  degree, approximates environments by independent branches, and omits
+  iterative regauging. In Figure 2(a–i) the RMS discrepancy from mitigated
+  hardware traces is 0.1126, rising to 0.1354 over periods 51–100.
+  Figure 2(j–l) recovers the decay with 0.0264 RMS discrepancy. Pauli
+  projection discards extended operators. The simulation excludes device
+  noise and mitigation. Figure 3 covers panels (a–d) only. All 27 spectra
+  peak at 0.5 in drive units. Twelve of 15 frequency offsets agree exactly
+  and three differ by one bin (0.01). The spectra differ by 0.01074 RMS,
+  with higher central peaks at zero longitudinal field. Figure S15(a,b)
+  differs from the bond-1000 MPS by 0.0030 and 0.0374 RMS. The second
+  trace retains excess late-time oscillations.
+paper_scale: >-
+  The default covers the target lattices, times and field grids. It took
+  22 min 0 s on four CPU cores with 8.07 GiB peak RSS, including compilation and
+  plotting. A single-precision 28-spin state occupies 2 GiB. The paper
+  measured 16384 shots per hardware point. We compute expectations directly.
+  The two cluster scans took 121.5 s together, propagating 306705 and 1903377
+  coefficients per trace at cluster sizes five and six.
+  The paper's 133-site numerical comparison goes up to bond 200 and adds
+  gauge sweeps. Storing sites by actual degree (39 degree-three, 89
+  degree-two, 5 degree-one) cuts the complex128 state at bond 200 from
+  31.7 GiB padded to 9.40 GiB, avoids QR on degree-two and degree-one
+  bonds, and scans degree-three bonds sequentially to bound workspace.
+  Warmed four-step CPU runs on the revised path took 0.053, 0.553, 1.655
+  and 4.291 s per step at bonds 16, 32, 48 and 64 with process peak RSS
+  of 456, 671, 815 and 1269 MiB; full 50-step runs with saturated ranks
+  took 0.082 s per step (462 MiB) at 16 and 0.984 s per step (571 MiB) at
+  32. Projecting cubic (SVD) to quartic (QR) scaling gives 1.8–5.7 hours
+  from the four-step bond-64 rate and 3.3–20.9 hours from the saturated
+  50-step bond-32 rate for one 50-step trace at bond 200 before regauging.
+  A cubic fit to the four RSS measurements projects roughly 23.5 GiB peak
+  memory (~2.4x the 9.40 GiB state). Allocator effects and the actual
+  Schmidt ranks make these long extrapolations uncertain.
+  The two 112-site, 50-step MPS traces took 45.5 s at bond 32 and
+  149.5 s at 64 in a separate run peaking at 793 MiB. Cubic scaling
+  from 64 suggests about 158 hours for both at bond 1000, with 3.34 GiB
+  per padded tensor stack before SVD workspace. These are CPU projections.
+outputs:
+  - {target: "Figure 3(a–d) · Spectra and envelope frequencies", path: outputs/figure3.png}
+  - {target: "Figure 2(a–l) · Heavy-hexagon magnetization dynamics", path: outputs/figure2.png}
+  - {target: "Figure 1(b,d) · Checks on 28 and 133 spins", path: outputs/figure1.png}
+  - {target: "Figure S15(a,b) · Open chain of 112 spins", path: outputs/figureS15.png}
+  - {target: "Time series, fields, spectra and envelope frequencies", path: outputs/observables.npz}
+references:
+  - path: reference/readings.npz
+    source: >-
+      Vector readings from Figures 1(b,d), 2, 3(a–d) and S15 of Shinjo et al.,
+      arXiv:2403.16718v2, https://arxiv.org/src/2403.16718v2.
+      The source PDFs are figures/fig2.pdf, fig3.pdf, fig4.pdf and figs15.pdf,
+      including the error-mitigated ibm_torino series and error bars from
+      fig2.pdf for Figure 1(b,d). NaN pads the shorter 50-period series in Figure 2.
+contributors: ["QingyunQian"]
