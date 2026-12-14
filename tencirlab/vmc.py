@@ -130,27 +130,45 @@ def exchange_metropolis(
     key: jax.Array,
     n_steps: int,
     batch_size: int | None = None,
+    *,
+    bonds: jax.Array | None = None,
 ) -> tuple[jax.Array, jax.Array, jax.Array]:
     """
     Metropolis chains at fixed particle number, sampling ``|psi|^2``.
 
-    Each step moves one uniformly chosen particle of every chain to a uniformly
-    chosen empty site, so the proposal is symmetric. Returns the states, the
-    acceptance rate, and the new key.
+    By default move a uniformly chosen particle to a uniformly chosen empty
+    site. With a connected edge list ``bonds`` of shape (edges, 2), choose
+    uniformly among bonds with unequal occupations. The Hastings ratio then
+    includes the old and new numbers of eligible bonds (arXiv:1908.09359,
+    Eq. 8). Returns the states, the acceptance rate, and the new key.
     """
+
+    def eligible(s):
+        return s[:, bonds[:, 0]] != s[:, bonds[:, 1]]
 
     def log_prob(s):
         values = jax.lax.map(lambda c: amplitude(theta, c), s, batch_size=batch_size)
-        return 2 * jnp.log(jnp.abs(values))
+        log_weight = 2 * jnp.log(jnp.abs(values))
+        if bonds is None:
+            return log_weight
+        return log_weight - jnp.log(eligible(s).sum(axis=1))
 
     def step(carry, _):
         states, current, accepted, key = carry
         key, k1, k2 = jax.random.split(key, 3)
-        u = jax.random.uniform(k1, states.shape)
-        occupied = jnp.argmax(jnp.where(states == 1, u, -1.0), axis=1)
-        empty = jnp.argmax(jnp.where(states == 0, u, -1.0), axis=1)
         rows = jnp.arange(states.shape[0])
-        proposal = states.at[rows, occupied].set(0).at[rows, empty].set(1)
+        if bonds is None:
+            u = jax.random.uniform(k1, states.shape)
+            i = jnp.argmax(jnp.where(states == 1, u, -1.0), axis=1)
+            j = jnp.argmax(jnp.where(states == 0, u, -1.0), axis=1)
+        else:
+            mask = eligible(states)
+            u = jax.random.uniform(k1, mask.shape)
+            pick = jnp.argmax(jnp.where(mask, u, -1.0), axis=1)
+            i, j = bonds[pick, 0], bonds[pick, 1]
+        proposal = (
+            states.at[rows, i].set(states[rows, j]).at[rows, j].set(states[rows, i])
+        )
         proposed = log_prob(proposal)
         accept = jnp.log(jax.random.uniform(k2, current.shape)) < proposed - current
         states = jnp.where(accept[:, None], proposal, states)
@@ -163,10 +181,15 @@ def exchange_metropolis(
     return states, accepted / n_steps, key
 
 
-def exchange_sweep(amplitude: Amplitude, batch_size: int | None = None) -> Sampler:
-    """One sweep of ``exchange_metropolis``: one global exchange per site."""
+def exchange_sweep(
+    amplitude: Amplitude,
+    batch_size: int | None = None,
+    *,
+    bonds: jax.Array | None = None,
+) -> Sampler:
+    """One sweep of ``exchange_metropolis``: one global or bond proposal per site."""
     return lambda theta, states, key: exchange_metropolis(
-        amplitude, theta, states, key, states.shape[1], batch_size
+        amplitude, theta, states, key, states.shape[1], batch_size, bonds=bonds
     )
 
 
@@ -267,6 +290,53 @@ def sr_moments(
         merge, zero, (jnp.arange(len(blocks)), blocks)
     )
     return s / n, f / n, e_mean, v / n
+
+
+def energy_gradient(
+    per_sample: Callable[[jax.Array], tuple[jax.Array, jax.Array]],
+    states: jax.Array,
+    batch_size: int,
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """
+    Centered force ``F = Obar^dag Ebar / N`` and the mean and variance of ``E``,
+    streamed over blocks of ``batch_size`` samples without forming the ``P x P``
+    metric matrix. ``batch_size`` must divide ``N`` and
+    ``per_sample(s) -> (O(s), E(s))``.
+    """
+    n = states.shape[0]
+    blocks = states.reshape(n // batch_size, batch_size, *states.shape[1:])
+    o_shape, e_shape = jax.eval_shape(per_sample, states[0])
+    p, dtype = o_shape.shape[0], o_shape.dtype
+    mixed = jnp.result_type(dtype, e_shape.dtype)
+
+    def merge(moments, block):
+        index, batch = block
+        o_mean, e_mean, f, v = moments
+        o, e = jax.vmap(per_sample)(batch)
+        o_block, e_block = o.mean(axis=0), e.mean()
+        weight = jnp.sqrt(batch_size * index / (index + 1))
+        rows = jnp.concatenate(
+            [o - o_block, (weight * (o_block - o_mean)).astype(dtype)[None]]
+        )
+        column = jnp.concatenate(
+            [e - e_block, (weight * (e_block - e_mean)).astype(e.dtype)[None]]
+        )
+        moments = (
+            o_mean + (o_block - o_mean) / (index + 1),
+            e_mean + (e_block - e_mean) / (index + 1),
+            f + rows.conj().T @ column,
+            v + jnp.vdot(column, column).real,
+        )
+        return moments, None
+
+    zero = (
+        jnp.zeros(p, dtype),
+        jnp.zeros((), e_shape.dtype),
+        jnp.zeros(p, mixed),
+        jnp.zeros((), jnp.finfo(e_shape.dtype).dtype),
+    )
+    (_, e_mean, f, v), _ = jax.lax.scan(merge, zero, (jnp.arange(len(blocks)), blocks))
+    return f / n, e_mean, v / n
 
 
 def rk4_step(

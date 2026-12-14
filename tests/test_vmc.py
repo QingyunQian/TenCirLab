@@ -80,6 +80,12 @@ def test_streamed_sr_moments():
         vmc.sr_solve(jnp.array(o), jnp.array(e), ridge),
         atol=1e-5,
     )
+    fg, eg, vg = vmc.energy_gradient(
+        lambda i: (jnp.array(o)[i[0]], jnp.array(e)[i[0]]), index, 4
+    )
+    np.testing.assert_allclose(fg, f, atol=1e-5)
+    np.testing.assert_allclose(eg, energy, atol=1e-5)
+    np.testing.assert_allclose(vg, variance, atol=1e-5)
 
 
 def test_rk4_and_importance_estimates():
@@ -102,3 +108,15 @@ def test_rk4_and_importance_estimates():
     np.testing.assert_allclose(result["observables"], [0.8])
     np.testing.assert_allclose(result["infidelity"], 0.5)
     np.testing.assert_allclose(result["effective_samples"], 100 / 34)
+
+
+def test_bond_exchange_corrects_for_eligible_count():
+    # A particle at the middle site has twice as many moves as at either end.
+    bonds = jnp.array([[0, 1], [1, 2]])
+    psi = jnp.array([1.0, 1.0, 1.0])
+    start = jnp.tile(jnp.array([1, 0, 0]), (4096, 1))
+    sweep = vmc.exchange_sweep(jnp.dot, 512, bonds=bonds)
+    sample = jax.jit(lambda k: vmc.sample_sweeps(sweep, psi, start, k, 6))
+    states, _, _ = sample(jax.random.key(72))
+    np.testing.assert_array_equal(states.sum(axis=1), 1)
+    np.testing.assert_allclose(states.mean(axis=0), 1 / 3, atol=0.035)
