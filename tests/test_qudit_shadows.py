@@ -330,3 +330,29 @@ def test_global_fidelity_shots_unbiased_and_variance(
     v_emp = float(np.var(est, ddof=1))
     v_se = float(np.std((est - np.mean(est)) ** 2, ddof=1) / np.sqrt(shots))
     assert abs(v_emp - true_var) < max(4.5 * v_se, 0.06 * true_var)
+
+
+def test_shadow_norm_dense_batch_real_input() -> None:
+    """Real symmetric Hermitian inputs must promote to complex before the DFT."""
+    rng = np.random.default_rng(7)
+    for d, n in ((3, 1), (3, 2)):
+        dim = d**n
+        plan = qs.prepare_shadow_norm_plan(d, n)
+        khats = jnp.stack([qs.clifford_orbit_kappa_hat(d, n, k)[1] for k in (1, 2)])
+        raw = rng.normal(size=(4, dim, dim))
+        ops = 0.5 * (raw + np.swapaxes(raw, -1, -2))
+        ops -= np.trace(ops, axis1=-2, axis2=-1)[:, None, None] / dim * np.eye(dim)
+        from_real = np.asarray(
+            qs.shadow_norm_dense_batch(jnp.asarray(ops, jnp.float64), khats, plan)
+        )
+        from_complex = np.asarray(
+            qs.shadow_norm_dense_batch(jnp.asarray(ops, jnp.complex128), khats, plan)
+        )
+        np.testing.assert_allclose(from_real, from_complex, rtol=1e-12, atol=1e-12)
+        from_f32 = np.asarray(
+            qs.shadow_norm_dense_batch(jnp.asarray(ops, jnp.float32), khats, plan)
+        )
+        from_c64 = np.asarray(
+            qs.shadow_norm_dense_batch(jnp.asarray(ops, jnp.complex64), khats, plan)
+        )
+        np.testing.assert_allclose(from_f32, from_c64, rtol=1e-6, atol=1e-6)

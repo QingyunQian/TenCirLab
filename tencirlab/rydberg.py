@@ -232,16 +232,18 @@ def split_rydberg(
     the clock and integrates its phase exactly. The transverse flow applies a
     layer of TCNG RX gates at fixed clock, using Yoshida's symmetric composition.
     """
+    dtype = jnp.result_type(initial.dtype, jnp.complex64)
+    initial = initial.astype(dtype)
     energy, population = rydberg_diagonal(occupation, interactions, site_detuning)
     dt = (times[1] - times[0]) / substeps
     outer = 1 / (2 - 2 ** (1 / 3))
     inner = 1 - 2 * outer
     intervals = (outer / 2, (outer + inner) / 2, (outer + inner) / 2, outer / 2)
     diagonal = tuple(
-        jnp.exp(-1j * dt * width * energy).astype(initial.dtype) for width in intervals
+        jnp.exp(-1j * dt * width * energy).astype(dtype) for width in intervals
     )
     rotations = tuple(
-        tc.gates.rx_gate(theta=dt * weight * rabi).tensor.astype(initial.dtype)
+        tc.gates.rx_gate(theta=dt * weight * rabi).tensor.astype(dtype)
         for weight in (outer, inner, outer)
     )
 
@@ -260,7 +262,7 @@ def split_rydberg(
             end = time + dt * width
             integrated = detuning_primitive(end, parameters)
             integrated -= detuning_primitive(time, parameters)
-            field = jnp.exp(1j * integrated * population).astype(initial.dtype)
+            field = jnp.exp(1j * integrated * population).astype(dtype)
             state = state * phase * field
             if gate is not None:
                 state = rotate(state, gate)

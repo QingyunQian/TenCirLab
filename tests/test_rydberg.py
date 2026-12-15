@@ -203,6 +203,33 @@ def test_split_evolution_includes_clock_and_interaction_phases():
     np.testing.assert_allclose(
         np.abs(np.asarray(adaptive)) ** 2, np.abs(expected) ** 2, atol=2e-8, rtol=0
     )
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        from_f32 = split_rydberg(
+            initial.real.astype(np.float32),
+            clock,
+            occupation,
+            couplings,
+            local,
+            rabi,
+            sinusoidal_detuning_integral,
+            parameters,
+            substeps=5,
+        )
+        from_f64 = split_rydberg(
+            initial.real.astype(np.float64),
+            clock,
+            occupation,
+            couplings,
+            local,
+            rabi,
+            sinusoidal_detuning_integral,
+            parameters,
+            substeps=5,
+        )
+    assert from_f32.dtype == jnp.complex64
+    assert from_f64.dtype == jnp.complex128
+    np.testing.assert_allclose(from_f32, actual, atol=1e-6, rtol=1e-6)
+    np.testing.assert_allclose(from_f64, expected, atol=7e-6, rtol=7e-6)
 
 
 def test_forward_scattering_levels_in_a_blockaded_pair():

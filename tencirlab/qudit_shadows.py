@@ -354,7 +354,10 @@ def shadow_norm_dense_batch(
         plan[k]
         for k in ("gemm_i2", "gemm_i3", "gemm_inv1", "fft_i2", "fft_i3", "fft_inv1")
     )
-    dft = _fourier(plan["d"]).astype(operators.dtype)
+    operators = jnp.asarray(operators)
+    dtype = jnp.result_type(operators.dtype, jnp.complex64)
+    operators = operators.astype(dtype)
+    dft = _fourier(plan["d"]).astype(dtype)
     return _shadow_norm_dense_batch_jit(
         operators, weights, indices, dft, plan["d"], plan["n"]
     )
