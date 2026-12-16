@@ -1,0 +1,106 @@
+title: "Efficient Tensor Network Simulation of IBM's Eagle Kicked Ising Experiment"
+arxiv_id: "2306.14887"
+journal: "PRX Quantum 5, 010308 (2024)"
+url: "https://doi.org/10.1103/PRXQuantum.5.010308"
+year: 2024
+authors: ["Joseph Tindall", "Matthew Fishman", "E. Miles Stoudenmire", "Dries Sels"]
+tags: [floquet-dynamics, tensor-network, many-body-physics]
+features: [jit, vmap, scan, pauli-propagation]
+components: [tencirlab.simple_update, tencirlab.pauli_propagation, tencirlab.influence]
+status: partial
+scales:
+  test: {device: cpu, runtime: "25 s on CPU", memory: "873 MiB peak RSS"}
+  default: {device: cpu, runtime: "109 min summed over earlier four-core stages (plus 8.6 min cut-bond/BP refresh on one CPU)", memory: "1.09 GiB peak stage RSS (0.78 GiB Eagle bond 48, 0.82 GiB cell bond 96 after per-site BP)"}
+card_title: "Figure 3 · Clifford echoes on 127 spins"
+summary: "Five kicks give a precise magnetization on Eagle, while measurements of long Pauli strings reveal the effect of bond truncation."
+setup: >-
+  Start from all spins up on the 127-site heavy hexagon. Apply uniform X
+  rotations and ZZ gates at −π/2 in three matchings. Perform simple updates
+  with two parallel belief propagation iterations per period for the
+  long trajectories, and benchmark 0, 2, 10 and 20 BP iterations at high
+  field. For five kicks, drop the last diagonal gates for mean Z and evolve
+  the Clifford echoes in their causal cones with per-edge rank growth and
+  three BP iterations at readout. Independently contract the light cones
+  without truncation using opt_einsum. Compare the depth-20 Z62 scan
+  against Pauli propagation on connected clusters of at most seven sites.
+  Independently compress temporal influence messages on a subdivided
+  trivalent tree at ranks 32 and 48. Evolve a periodic five-site cell and
+  measure the cut-bond spatial entropy across bridge edge (2, 1) through
+  50 steps.
+description: >-
+  In Figure 3(a) mean Z agrees with the light cones within 6.7e-15 over
+  33 angles at bond 32. In 3(b,c), over all 16 paper angles, the two
+  RMS errors are 4.28e-5 and 3.29e-4 at bond 64, then 2.97e-5 and 3.87e-5
+  at bond 128. The finite-bond errors differ from the paper because the
+  echo cancels inverse layers and prunes gates before truncation.
+  Against the authors' BP extrapolation, Figure 4(b) has 0.00599 RMS
+  error over 32 angles using tree influence messages, compared with
+  0.01152 for Pauli propagation and 0.1496 for spatial BP at bond 16.
+  The tree omits loops and boundaries. In 4(d–f) its rank-48 traces
+  differ by 0.00314, 0.00217 and 0.00423 RMS. In 4(c) refitting the
+  archived bonds 250–500 recovers the reported intercepts. At angle
+  1.0 the independent fit for 127 spins at bonds 16–48 gives 0.1554
+  versus 0.0191. Figure 5 (right) has a 0.00633 RMS separation between
+  the finite lattice and the cell at bond 24. Its 21 paper samples span
+  50 printed steps but match independent checks at indices 1 and 20.
+  At angle 0.9 the tree differs by 0.01370 RMS on these indexed samples.
+  At step 50 the cut-bond (2, 1) entropy increases from 3.041 bits at
+  bond 48 to 3.815 at bond 96 (3.548 and 2.889 bits RMS) versus the
+  paper's extrapolated 7.682; through angle 0.5 the RMS stays below
+  0.0204 bits. At step 40 and angle 0.8 it grows from 1.493 to 2.709 bits
+  across bonds 24–80 (linear 1/chi intercept 3.087 versus 6.209). Comparing
+  2 versus 20 BP iterations changes Eagle Z62 at bond 24, angle 1.0 by
+  0.00638 RMS (versus 0.1363 truncation RMS) and cell cut-bond entropy at
+  bond 48, angle 0.9 by 0.0220 bits at step 50 (0.0430 RMS versus the
+  4.66-bit truncation gap), while the six-bond spread drops from 0.208 bits
+  at 0 iterations to 0.0370 at 2 and 0.00434 at 20. The high-field entropy
+  and spatial bond convergence remain partial. Explicitly omits Figure 4(a),
+  Eagle hardware data, competitor tensor-network simulations (MPS, isoTNS,
+  TNO, MPO), the Figure 4(d–f) MPS gate-error and BP–MPS insets (our
+  residual traces live in diagnostics.png), and the Figure 5 lattice
+  sketches; Figure 5's shaded band spans our finite bonds 48–64/96 rather
+  than the paper's 800–infinity band.
+paper_scale: >-
+  The archived default curves were accumulated across four-core CPU stages
+  totalling 109 min (original batched-BP peak 2.34 GiB RSS; bond-128 echoes
+  1.09 GiB; bond-48 Eagle 311–313 s; cell bond-64/96 114 and 610 s), and
+  cut-bond cell and BP-convergence arrays were refreshed in 8.6 min on one
+  CPU after refactoring BP to sequential lax.map with a shared cavity
+  kernel. Figure 3 uses the paper’s bond limits 32, 64 and 128 (echoes took
+  66, 157 and 771 s over 33 angles). For longer circuits the paper uses
+  bonds 250–500 for Figure 4, 400 for Figure 5 magnetization and up to 1000
+  for cell entropy. In unified isolated single-process CPU benchmarks
+  (complex128, bp_iterations=2, including compilation), 20-step Eagle runs
+  at theta_h=1.0 took 4.10, 9.31, 21.08 and 71.26 s with 0.501, 0.552,
+  0.641 and 0.782 GiB peak RSS at bonds 16, 24, 32 and 48; 50-step cell
+  runs at theta_h=0.9 took 12.33, 26.21, 50.23 and 93.17 s with 0.546,
+  0.572, 0.695 and 0.821 GiB peak RSS at bonds 48, 64, 80 and 96.
+  Cubic-to-quartic extrapolation from these unified timings gives 22.4–233
+  CPU-hours per angle for Eagle at bond 500 (717–7460 hours for 32 angles;
+  98–1017 four-core hours per angle from the earlier 311 s stage run) and
+  29.3–305 CPU-hours for one 50-step cell run at bond 1000 (191–1994
+  four-core hours from the earlier 610 s stage run). At bond 500 one
+  complex128 Eagle state copy takes 134.8 GiB (3.73 GiB per degree-three
+  site); adding overlapping scan/update/regauge state buffers (measured
+  ~2.3x incremental at bond 48, 2.3–3.0x analytically) plus sequential
+  per-site BP (~7.5 GiB) and QR (~3.7 GiB) workspaces puts estimated peak
+  memory at ~320–420 GiB. At bond 1000 one cell state copy takes 59.7 GiB
+  (29.8 GiB per degree-three site); overlapping state buffers (2–3x) plus
+  per-site BP (~60 GiB) and QR (~30 GiB) workspaces put estimated peak
+  memory at ~210–270 GiB (up to ~360 GiB at the measured ~6x incremental
+  ratio at bond 96 including XLA overhead). Both exceed a single 80 GiB
+  GPU and the CPU budget.
+outputs:
+  - {target: "Figure 3(a–c) · Mean magnetization and two Pauli strings", path: outputs/figure3.png}
+  - {target: "Figure 4(b–f) · Twenty-step Z62 and bond dependence", path: outputs/figure4.png}
+  - {target: "Figure 5 (right) · Bulk magnetization and cut-bond entropy", path: outputs/figure5.png}
+  - {target: "Diagnostics · Trace residuals, BP convergence and six-bond spread", path: outputs/diagnostics.png}
+  - {target: "Light cones, echoes, spin dynamics and bond entropies", path: outputs/observables.npz}
+references:
+  - path: reference/tindall.npz
+    source: >-
+      Tindall et al., https://github.com/JoeyT1994/BP-TNS-Data/tree/713db15e3f9073c4bd5510cebfba2c4b270a05eb/IBMHeavyHexData,
+      Z62TrotterSteps20BPTNS.npz and DynamicsThetah{0.6,0.8,1.0}BPTNSChiInfty.npz.
+      Figure 3(b,c) upper and logarithmic error markers on page 5 and Figure 5
+      dashed vector paths on page 7 of https://arxiv.org/pdf/2306.14887v3.
+contributors: ["QingyunQian"]
