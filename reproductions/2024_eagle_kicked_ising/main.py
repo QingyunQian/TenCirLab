@@ -13,6 +13,7 @@ from time import perf_counter
 import jax
 import jax.numpy as jnp
 import numpy as np
+import opt_einsum as oe
 import tensorcircuit as tc
 
 from figures import plot
@@ -43,8 +44,9 @@ def gates(h):
     return tc.gates.rx_gate(theta=h).tensor, tc.gates.rzz_gate(theta=-np.pi / 2).tensor
 
 
-def evolve(h, chi, periods, cell=False, iterations=2):
+def evolve(h, chi, periods, cell=False, iterations=2, all_bonds=False):
     # The periodic unit cell in Fig. 5 has two hubs and three links.
+    # Edge 0, (2, 1), is the vertical bridge crossed by the Fig. 5 red cut.
     if cell:
         layers = [[(2, 1), (0, 3)], [(2, 3), (0, 4)], [(2, 4), (0, 1)]]
     else:
@@ -61,7 +63,7 @@ def evolve(h, chi, periods, cell=False, iterations=2):
     )
     if cell:
         z, entropy = values
-        return np.asarray(z[:, 2]), np.asarray(entropy)
+        return np.asarray(z[:, 2]), np.asarray(entropy if all_bonds else entropy[:, 0])
     return np.asarray(values[:, 62])
 
 
@@ -156,36 +158,22 @@ def cone_terms(edges, x, z, depth):
     return sign, terms
 
 
-def elimination(terms):
-    """Eliminate a binary variable that adds the fewest edges to the factor graph."""
-    links = {}
-    for _, legs in terms:
-        for v in legs:
-            links.setdefault(v, set()).update(set(legs) - {v})
-
-    def key(v):
-        nb = links[v]
-        return (sum(len(nb - links[u]) - 1 for u in nb), len(nb), v)
-
-    path = []
-    while links:
-        v = min(links, key=key)
-        nb = links.pop(v)
-        for i in nb:
-            links[i] = (links[i] | nb) - {v, i}
-        path.append(v)
-    return path
-
-
 def exact_cone(edges, x, z, angles):
     sign, terms = cone_terms(edges, x, z, 5)
-    ops = {a: np.asarray(getattr(tc.gates, a.lower())().tensor) for a in "XYZ"}
-    path = elimination(terms)
+    ops = {a: jnp.asarray(getattr(tc.gates, a.lower())().tensor) for a in "XYZ"}
+    uniq = sorted({v for _, axes in terms for v in axes})
+    symbols = {v: oe.get_symbol(i) for i, v in enumerate(uniq)}
+    eq = ",".join("".join(symbols[v] for v in axes) for _, axes in terms) + "->"
+    shapes = [(2,) * len(axes) for _, axes in terms]
+    path, _ = oe.contract_path(
+        eq, *shapes, shapes=True, optimize=oe.RandomGreedy(max_repeats=64)
+    )
+    _, zz = gates(0.0)
+    phase = jnp.diag(zz.reshape(4, 4)).reshape(2, 2)
 
-    def factor(h):
-        r, g = map(np.asarray, gates(h))
-        phase = np.diag(g.reshape(4, 4)).reshape(2, 2)
-        return {
+    def evaluate(h):
+        r = tc.gates.rx_gate(theta=h).tensor
+        table = {
             "r": r,
             "rc": r.conj(),
             "r0": r[:, 0],
@@ -194,31 +182,11 @@ def exact_cone(edges, x, z, angles):
             "zzc": phase.conj(),
             **{a: r.conj().T @ o @ r for a, o in ops.items()},
         }
+        return (
+            sign * jnp.einsum(eq, *(table[op] for op, _ in terms), optimize=path).real
+        )
 
-    # Cache the binary factor elimination order across field angles.
-    legs = [axes for _, axes in terms]
-    plan = []
-    for v in path:
-        group = [i for i, axes in enumerate(legs) if v in axes]
-        out = tuple(sorted(set().union(*(legs[i] for i in group)) - {v}))
-        slots = {q: i for i, q in enumerate((v,) + out)}
-        indices = [[slots[q] for q in legs[i]] for i in group]
-        plan.append((group, indices, list(range(1, len(out) + 1))))
-        for i in group:
-            legs[i] = ()
-        legs.append(out)
-
-    def calculate(table):
-        vals = [table[op] for op, _ in terms]
-        for group, indices, out in plan:
-            inputs = []
-            for i, axes in zip(group, indices):
-                inputs.extend([vals[i], axes])
-                vals[i] = None
-            vals.append(np.einsum(*inputs, out))
-        return sign * vals[-1].real
-
-    return np.array([calculate(factor(h)) for h in angles])
+    return np.asarray(jax.jit(jax.vmap(evaluate))(jnp.asarray(angles, jnp.float64)))
 
 
 def reference_curves(grid):
@@ -262,6 +230,9 @@ def settings(scale):
             "cell_angles": np.arange(1, 10) / 10,
             "cell_bonds": np.array([24, 48, 64, 80, 96]),
             "temporal_bonds": np.array([32, 48]),
+            "bp_check_iters": np.array([0, 2, 10, 20]),
+            "bp_check_bond": 24,
+            "bp_cell_bond": 48,
         }
     return {
         "grid": np.array([0.0, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, np.pi / 2]),
@@ -273,6 +244,9 @@ def settings(scale):
         "cell_angles": np.array([0.3, 0.9]),
         "cell_bonds": np.array([2, 2, 4, 4, 4]),
         "temporal_bonds": np.array([4, 8]),
+        "bp_check_iters": np.array([0, 2, 6]),
+        "bp_check_bond": 2,
+        "bp_cell_bond": 2,
     }
 
 
@@ -318,6 +292,28 @@ def compute(v):
         [evolve(float(x), higher, 50, cell=True) for x in probes[:5]]
     )
     v["cell_peak"] = np.stack(evolve(0.9, largest, 50, cell=True))
+    v["cell_step40_hi"] = evolve(0.8, check, 40, cell=True)[1]
+
+    # Quantify BP iteration sensitivity and six-bond symmetry spread separately.
+    v["bp_eagle"] = np.stack(
+        [
+            evolve(1.0, int(v["bp_check_bond"]), 20, iterations=int(m))
+            for m in v["bp_check_iters"]
+        ]
+    )
+    bp_cell_runs = [
+        evolve(
+            0.9,
+            int(v["bp_cell_bond"]),
+            50,
+            cell=True,
+            iterations=int(m),
+            all_bonds=True,
+        )
+        for m in v["bp_check_iters"]
+    ]
+    v["bp_cell_z"] = np.stack([z for z, _ in bp_cell_runs])
+    v["bp_cell_bonds"] = np.stack([e for _, e in bp_cell_runs])
 
     # Keep the periodic-cell fit separate from the finite Eagle data.
     def pair(chi):

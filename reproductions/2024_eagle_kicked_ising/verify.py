@@ -163,6 +163,65 @@ def check_default(v, ref):
     assert np.all(ent[:5] < 0.045) and max(ent) < 4
     assert v["larger"][-1, 1, -1] > v["entropy"][-1, -1]
 
+    # Step-40 theta_h=0.8 inverse-bond check for the Fig. 5 inset.
+    s40 = np.array(
+        [
+            v["entropy"][7, 40],
+            v["larger"][7, 1, 40],
+            v["cell_scan"][2, 1, 40],
+            v["cell_step40_hi"][40],
+        ]
+    )
+    s40_fit = np.polyfit(1 / v["cell_bonds"][:4], s40, 1)[1]
+    print(
+        "Fig. 5 step-40 theta_h=0.8 cut entropy (24,48,64,80)",
+        s40,
+        "1/chi intercept",
+        s40_fit,
+        "paper",
+        ref["published_entropy"][7, 40],
+    )
+    assert np.all(np.diff(s40) > 0)
+
+    # Separate BP iteration sensitivity and six-bond symmetry spread from truncation.
+    bp_eagle_rms = rms(v["bp_eagle"] - traces[2])
+    eagle_conv = np.max(np.abs(v["bp_eagle"][-1] - v["bp_eagle"][-2]))
+    eagle_iter_rms = rms(v["bp_eagle"][1] - v["bp_eagle"][-1])
+    print(
+        "BP sensitivity Eagle chi=24 h=1.0: RMS by iters",
+        bp_eagle_rms,
+        "z20",
+        v["bp_eagle"][:, -1],
+        "iter2-vs-20 RMS",
+        eagle_iter_rms,
+        "10-vs-20 max",
+        eagle_conv,
+    )
+    assert eagle_conv < 0.005
+    assert eagle_iter_rms < 0.15 * bp_eagle_rms[-1]
+
+    cut = v["bp_cell_bonds"][:, :, 0]
+    spread = np.ptp(v["bp_cell_bonds"], axis=-1).max(axis=-1)
+    cell_conv = np.max(np.abs(cut[-1] - cut[-2]))
+    cell_iter_rms = rms(cut[1] - cut[-1])
+    cell_iter_max = np.max(np.abs(cut[1] - cut[-1]))
+    cell_trunc_gap = abs(ref["published_entropy"][-1, -1] - cut[-1, -1])
+    print(
+        "BP sensitivity cell chi=48 h=0.9: cut_ent50",
+        cut[:, -1],
+        "6-bond max spread",
+        spread,
+        "iter2-vs-20 RMS/max",
+        cell_iter_rms,
+        cell_iter_max,
+        "10-vs-20 max/end",
+        cell_conv,
+        abs(cut[-1, -1] - cut[-2, -1]),
+    )
+    assert cell_conv < 0.01 and abs(cut[-1, -1] - cut[-2, -1]) < 0.001
+    assert cell_iter_rms < 0.05 and cell_iter_max < 0.02 * cell_trunc_gap
+    assert spread[1] < 0.05 and spread[-1] < 0.01 and spread[-1] < spread[1] / 5
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -187,12 +246,22 @@ def main():
         atol=1e-8,
         rtol=0,
     )
+    np.testing.assert_allclose(v["bp_eagle"][:, 0], 1, atol=1e-10)
+    np.testing.assert_allclose(v["bp_eagle"][:, 1], np.cos(1.0), atol=1e-10)
+    np.testing.assert_allclose(v["bp_cell_z"][:, 0], 1, atol=1e-10)
+    np.testing.assert_allclose(v["bp_cell_z"][:, 1], np.cos(0.9), atol=1e-10)
     bonds = v["cell_bonds"]
     for data, bond, angles in (
         (v["entropy"], bonds[0], v["cell_angles"]),
         (v["larger"][:, 1], bonds[1], v["cell_angles"]),
         (v["cell_scan"][:, 1], bonds[2], np.arange(6, 11) / 10),
+        (v["cell_step40_hi"][None], bonds[3], np.array([0.8])),
         (v["cell_peak"][None, 1], bonds[-1], np.array([0.9])),
+        (
+            v["bp_cell_bonds"].transpose(0, 2, 1).reshape(-1, 51),
+            int(v["bp_cell_bond"]),
+            np.full(v["bp_cell_bonds"].shape[0] * 6, 0.9),
+        ),
     ):
         assert data.min() > -1e-10 and data.max() <= np.log2(bond) + 1e-10
         q = (1 - np.sqrt(1 - np.sin(angles) ** 4)) / 2

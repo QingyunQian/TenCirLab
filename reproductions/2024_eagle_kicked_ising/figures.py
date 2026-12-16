@@ -217,27 +217,19 @@ def figure4(v, ref):
         panel(ax, "def"[i])
         bp = v["scan"][-1, 2 * i]
         pp = v["pauli"][np.argmin(abs(v["grid"] - h))]
-        ax.plot(bp, "x-", color=BLUE, ms=4, lw=0.7)
-        ax.plot(pp, color=ORANGE)
+        ax.plot(bp, "x-", color=BLUE, ms=4, lw=0.7, label=rf"TNS (BP), $\chi={hi}$")
+        ax.plot(pp, color=ORANGE, label=f"Pauli, {v['cluster']} sites")
         bulk = bulk_z[np.argmin(abs(v["grid"] - h))]
         ax.plot(bulk, color=GREEN, label=rf"Tree IF, $D={larger}$")
-        if i == 0:
-            ax.legend(loc="upper right", fontsize=9)
         if ref:
-            truth = ref["traces"][i]
-            ax.plot(truth, "--", color=BLUE)
-            inset = ax.inset_axes([0.32, 0.09 if i == 0 else 0.60, 0.63, 0.28])
-            for row, col in [(pp, ORANGE), (bp, BLUE), (bulk, GREEN)]:
-                inset.semilogy(np.maximum(1e-16, np.abs(row - truth)), c=col, lw=1)
-            inset.set(
-                xlim=(0, 20),
-                ylim=(1e-16, 1),
-                xticks=[],
-                yticks=[1e-16, 1e-8, 1],
-                ylabel="Abs. diff.",
+            ax.plot(
+                ref["traces"][i],
+                "--",
+                color=BLUE,
+                label=r"TNS (BP), $\chi\to\infty$ (paper)",
             )
-            inset.tick_params(labelsize=8)
-            inset.yaxis.label.set_size(8)
+        if i == 0:
+            ax.legend(loc="lower left", fontsize=8.5)
         ax.set(
             xlim=(0, 20),
             ylim=(-0.035, 1.04),
@@ -252,8 +244,8 @@ def figure4(v, ref):
 
 
 def figure5(v, ref):
-    fig, (mag, entropy) = plt.subplots(2, 1, figsize=(7.2, 6.6), layout="constrained")
-    small, large, higher, _, largest = v["cell_bonds"]
+    fig, (mag, entropy) = plt.subplots(2, 1, figsize=(7.2, 6.8), layout="constrained")
+    small, large, higher, check, largest = v["cell_bonds"]
     mag.plot(
         v["cell"][-1],
         "x",
@@ -291,6 +283,9 @@ def figure5(v, ref):
     mag.set(
         ylabel=r"$\langle Z\rangle(\theta_h=0.9)$", ylim=(0, 1.05), yticks=[0, 0.5, 1]
     )
+
+    steps = np.arange(v["larger"].shape[-1])
+    angle_idx = {round(10 * float(h)): i for i, h in enumerate(v["cell_angles"])}
     for i, h in enumerate(v["cell_angles"]):
         col = plt.get_cmap("Blues")(0.25 + 0.8 * h)
         entropy.plot(
@@ -304,16 +299,34 @@ def figure5(v, ref):
                 c=col,
                 label=r"$\chi\to\infty$ (paper)" if i == 0 else None,
             )
+    band_labeled = False
     for i, h in enumerate([0.6, 0.7, 0.8, 0.9]):
+        col = plt.get_cmap("Blues")(0.25 + 0.8 * h)
         entropy.plot(
             v["cell_scan"][i, 1],
             "o",
             ms=3.8,
             markevery=4,
             mfc="none",
-            c=plt.get_cmap("Blues")(0.25 + 0.8 * h),
+            c=col,
             label=rf"$\chi={higher}$" if i == 0 else None,
         )
+        key = round(10 * h)
+        if key in angle_idx:
+            top = v["cell_peak"][1] if key == 9 else v["cell_scan"][i, 1]
+            entropy.fill_between(
+                steps,
+                v["larger"][angle_idx[key], 1],
+                top,
+                color=col,
+                alpha=0.18,
+                label=(
+                    rf"$\chi={large}$–${higher}/{largest}$ band"
+                    if not band_labeled
+                    else None
+                ),
+            )
+            band_labeled = True
     entropy.plot(
         v["cell_peak"][1],
         "x-",
@@ -323,16 +336,160 @@ def figure5(v, ref):
         c=GREEN,
         label=rf"$\chi={largest}$, $\theta_h=0.9$",
     )
-    entropy.set(ylabel="Entanglement Entropy", ylim=(0, 10 if ref else None))
-    entropy.legend(loc="upper left", ncol=2)
+    if 8 in angle_idx and "cell_step40_hi" in v:
+        i8 = angle_idx[8]
+        fit_bonds = np.array([small, large, higher, check], dtype=float)
+        fit_vals = np.array(
+            [
+                v["entropy"][i8, 40],
+                v["larger"][i8, 1, 40],
+                v["cell_scan"][2, 1, 40],
+                v["cell_step40_hi"][40],
+            ]
+        )
+        inv = 1.0 / fit_bonds
+        x_line = np.array([0.0, inv.max() * 1.05])
+        fit = np.polyfit(inv, fit_vals, 1)
+        y_top = ref["published_entropy"][7, 40] if ref else fit_vals[-1]
+        entropy.plot([40, 40], [fit_vals[1], y_top], "--", color=RED, lw=0.9, alpha=0.8)
+        inset = entropy.inset_axes([0.075, 0.58, 0.30, 0.34])
+        inset.plot(x_line, np.polyval(fit, x_line), "--", color=RED, lw=1.0)
+        inset.plot(inv, fit_vals, "x", color=BLUE, ms=4.5)
+        if ref:
+            inset.plot(
+                0.0, ref["published_entropy"][7, 40], "D", ms=4, mfc="none", color="k"
+            )
+            inset.text(
+                0.42,
+                0.78,
+                r"$\diamond$ paper, $\chi\to\infty$",
+                fontsize=7.5,
+                transform=inset.transAxes,
+            )
+        inset.set_title(r"EE ($\theta_h=0.8$, step 40)", fontsize=8.5, pad=2)
+        inset.set_xlabel(r"$1/\chi$", fontsize=8.5, labelpad=1)
+        inset.set_xlim(-0.002, inv.max() * 1.1)
+        inset.tick_params(labelsize=8)
+    entropy.set(ylabel="Entanglement Entropy", ylim=(0, 10.6 if ref else None))
+    entropy.legend(loc="upper right", ncol=2, fontsize=8.8)
     entropy.annotate(
         THETA,
-        xy=(30, 3.4 if ref else 1.5),
-        xytext=(31, 0.7),
+        xy=(28, 3.3 if ref else 1.5),
+        xytext=(29, 0.6),
         arrowprops={"arrowstyle": "->"},
     )
     for ax in (mag, entropy):
         ax.set(xlim=(0, 50), xticks=[0, 25, 50], xlabel="Trotter Steps")
+    return fig
+
+
+def diagnostics(v, ref):
+    fig = plt.figure(figsize=(11.6, 6.2), layout="constrained")
+    gs = fig.add_gridspec(2, 1, height_ratios=[1.0, 1.15])
+    top = gs[0].subgridspec(1, 3)
+    hi = v["bonds"][3]
+    larger = v["temporal_bonds"][1]
+    bulk_z = v["influence"].real.copy()
+    bulk_z[v["refinement"]] = v["refined"].real
+    for i, h in enumerate([0.6, 0.8, 1.0]):
+        ax = fig.add_subplot(top[i])
+        panel(ax, "abc"[i])
+        bp = v["scan"][-1, 2 * i]
+        pp = v["pauli"][np.argmin(abs(v["grid"] - h))]
+        bulk = bulk_z[np.argmin(abs(v["grid"] - h))]
+        truth = ref["traces"][i] if ref else bulk
+        for row, col, label in [
+            (bp, BLUE, rf"TNS (BP), $\chi={hi}$"),
+            (pp, ORANGE, f"Pauli, {v['cluster']} sites"),
+            (bulk, GREEN, rf"Tree IF, $D={larger}$"),
+        ]:
+            ax.semilogy(
+                np.maximum(1e-16, np.abs(row - truth)), color=col, lw=1.2, label=label
+            )
+        ax.set(
+            xlim=(0, 20),
+            ylim=(1e-16, 1.5),
+            xticks=[0, 10, 20],
+            yticks=[1e-16, 1e-12, 1e-8, 1e-4, 1],
+            xlabel="Trotter Step",
+            title=rf"$\theta_h={h:.1f}$",
+        )
+        if i == 0:
+            ax.set_ylabel(
+                r"$|\langle Z_{62}\rangle - \langle Z_{62}\rangle_{\rm archive}|$"
+                if ref
+                else "Abs. diff."
+            )
+            ax.legend(loc="lower right", fontsize=8.5)
+
+    bot = gs[1].subgridspec(1, 2)
+    iters = v["bp_check_iters"]
+    styles = [("#7a7a7a", ":"), (BLUE, "-"), (ORANGE, "-."), (GREEN, "--")]
+
+    ax = fig.add_subplot(bot[0])
+    panel(ax, "d", x=-0.09)
+    for k, m in enumerate(iters):
+        col, ls = styles[k % len(styles)]
+        ax.plot(v["bp_eagle"][k], ls=ls, color=col, label=f"BP iters = {int(m)}")
+    if ref:
+        ax.plot(ref["traces"][2], "k--", lw=1.1, label=r"Paper, $\chi\to\infty$")
+    ax.set(
+        xlim=(0, 20),
+        ylim=(-0.03, 1.05),
+        xticks=[0, 10, 20],
+        yticks=[0, 0.5, 1],
+        xlabel="Trotter Step",
+        ylabel=r"$\langle Z_{62}\rangle(\theta_h=1.0)$",
+        title=rf"Eagle BP convergence ($\chi={int(v['bp_check_bond'])}$)",
+    )
+    ax.legend(loc="upper right", fontsize=8.5)
+
+    ax = fig.add_subplot(bot[1])
+    panel(ax, "e", x=-0.09)
+    steps = np.arange(v["bp_cell_bonds"].shape[1])
+    for k, m in enumerate(iters):
+        col, ls = styles[k % len(styles)]
+        bonds = v["bp_cell_bonds"][k]
+        ax.plot(steps, bonds[:, 0], ls=ls, color=col, label=f"BP iters = {int(m)}")
+        ax.fill_between(
+            steps, bonds.min(axis=-1), bonds.max(axis=-1), color=col, alpha=0.18
+        )
+    if ref:
+        ax.plot(
+            steps,
+            ref["published_entropy"][-1],
+            "k--",
+            lw=1.1,
+            label=r"Paper, $\chi\to\infty$",
+        )
+    if int(v["bp_cell_bond"]) >= 16:
+        inset = ax.inset_axes([0.50, 0.46, 0.46, 0.31])
+        for k in range(len(iters)):
+            col, ls = styles[k % len(styles)]
+            bonds = v["bp_cell_bonds"][k]
+            inset.plot(steps[35:], bonds[35:, 0], ls=ls, color=col, lw=1.1)
+            inset.fill_between(
+                steps[35:],
+                bonds[35:].min(axis=-1),
+                bonds[35:].max(axis=-1),
+                color=col,
+                alpha=0.22,
+            )
+        inset.set(xlim=(35, 50), xticks=[35, 42, 50])
+        inset.set_title("Late-time cut bond & 6-bond band", fontsize=8, pad=2)
+        inset.tick_params(labelsize=7.5)
+    ax.set(
+        xlim=(0, 50),
+        xticks=[0, 25, 50],
+        ylim=(0, 8.6 if ref else None),
+        xlabel="Trotter Steps",
+        ylabel="Cut-Bond Entropy (bits)",
+        title=(
+            r"Cell BP & 6-bond spread "
+            rf"($\theta_h=0.9$, $\chi={int(v['bp_cell_bond'])}$)"
+        ),
+    )
+    ax.legend(loc="upper left", fontsize=8.5)
     return fig
 
 
@@ -349,6 +506,12 @@ def plot(v, out):
             "legend.fontsize": 10,
         }
     ):
-        for n, fig in enumerate((figure3(v), figure4(v, ref), figure5(v, ref)), 3):
-            fig.savefig(out / f"figure{n}.png", dpi=180)
+        figs = [
+            ("figure3.png", figure3(v)),
+            ("figure4.png", figure4(v, ref)),
+            ("figure5.png", figure5(v, ref)),
+            ("diagnostics.png", diagnostics(v, ref)),
+        ]
+        for name, fig in figs:
+            fig.savefig(out / name, dpi=180)
             plt.close(fig)

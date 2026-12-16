@@ -48,7 +48,7 @@ def test_degree_bucketing_and_adjacent_degree_three_tree():
     with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
         # Two adjacent degree-3 hubs (1, 2), four leaves (0, 3, 4, 5), isolated site 6.
         layers = [[(0, 1), (2, 4)], [(1, 3), (2, 5)], [(1, 2)]]
-        degrees, bucket_sites, _, _, _ = _prepare(7, layers)
+        degrees, bucket_sites, *_ = _prepare(7, layers)
         assert degrees == (0, 1, 3)
         assert [len(b) for b in bucket_sites] == [1, 4, 2]
         start = jnp.eye(2, dtype=complex)[jnp.array([1, 0, 1, 0, 1, 0, 1])]
@@ -102,7 +102,7 @@ def test_clifford_echo_and_edge_entropy():
             return_entropy=True,
         )
         np.testing.assert_allclose(spin, [[1, 1], [0, 0], [0, 0], [1, 1]], atol=1e-12)
-        np.testing.assert_allclose(entropy, [0, 1, 0, 0], atol=1e-12)
+        np.testing.assert_allclose(entropy, [[0], [1], [0], [0]], atol=1e-12)
 
 
 def test_diagonal_cone_on_tree():

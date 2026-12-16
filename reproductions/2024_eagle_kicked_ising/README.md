@@ -22,18 +22,20 @@ python verify.py
 ~~~
 
 The test scale keeps the graph and depths, and reduces bond dimensions,
-cluster size and angular sampling. The published arrays were computed in
-separate CPU stages with the same kernels and parameters as the default
-command. The measured stage times total about 109 min
-on four cores per stage, including plotting and extra convergence probes
-in the same batches. The archived run peaked at 2.34 GiB RSS before
-switching BP cavity and gauge updates on degree-three sites to sequential
-`jax.lax.map`, which lowered the bond-48 Eagle stage from 2.36 to 0.90 GiB
-peak RSS (leaving bond-128 echoes at 1.09 GiB as the largest single stage)
-while matching the archived bond-48 result to $5\times 10^{-13}$. This is
-a sum of separate runs, with no measurement of the combined process's
-peak memory. The test command took 14 s wall time (11.1 s compute) with
-739 MiB peak RSS on CPU.
+cluster size and angular sampling. The archived Eagle and echo curves
+were computed in separate four-core CPU stages totalling about 109 min
+(peaking at 2.34 GiB RSS before sequential per-site BP, and 1.09 GiB for
+bond-128 echoes); after refactoring `tencirlab/simple_update.py` to
+sequential `jax.lax.map` with a shared cavity Gram kernel, the cut-bond
+cell arrays, exact `opt_einsum` light cones and BP-convergence diagnostics
+were refreshed in 8.6 min on one CPU. In unified single-process CPU
+benchmarks on the refactored code (`complex128`, `bp_iterations=2`,
+including compilation), 20-step Eagle runs at $\theta_h=1.0$ took 4.10,
+9.31, 21.08 and 71.26 s (0.501, 0.552, 0.641 and 0.782 GiB peak RSS) at
+bonds 16, 24, 32 and 48, while 50-step periodic-cell runs at $\theta_h=0.9$
+took 12.33, 26.21, 50.23 and 93.17 s (0.546, 0.572, 0.695 and 0.821 GiB
+peak RSS) at bonds 48, 64, 80 and 96. The test command took 25 s wall
+time (23.9 s compute) with 873 MiB peak RSS on CPU.
 
 ## Circuit and contraction
 
@@ -54,13 +56,17 @@ cell, each period ends with two synchronous belief propagation (BP)
 iterations from identity messages. A directed message contracts the
 double tensor with the incoming messages on all other legs. Factoring
 the two resulting environments and taking an SVD across the bond gives
-the Vidal gauge update. Both the cavity contractions and the Vidal gauge
-transforms map degree-three and higher sites sequentially via
+the Vidal gauge update. Both the fixed-rank (`graph_magnetization`) and growing-rank
+(`lightcone_magnetization`) BP paths share the same cavity Gram kernel
+(`_cavity_gram`) and leg-contraction primitive while keeping their
+respective message schedules. Both the cavity contractions and the Vidal
+gauge transforms map degree-three and higher sites sequentially via
 `jax.lax.map` so temporary BP workspace stays $O(\chi^3)$ per site
 rather than scaling with all 36 hubs simultaneously. The fixed iteration
-count only approximates a BP fixed point. Truncation and the product
-environment on loops both affect
-the answer. The default of zero iterations preserves the previous API.
+count only approximates a BP fixed point; we quantify the iteration
+residual separately from bond truncation in the diagnostics below.
+Truncation and the product environment on loops both affect the answer.
+The default of zero iterations preserves the previous API.
 
 ## Figure 3 · Five kicks
 
@@ -68,10 +74,13 @@ the answer. The default of zero iterations preserves the previous API.
 
 For the mean $M_z$ we cancel the final diagonal gates, then use ordinary
 simple updates at $\chi=32$. A separate solver pulls the observable through
-the last ZZ layer and exactly eliminates binary indices within the remaining
-light cone. The radius-four neighborhoods of individual spins are trees,
+the last ZZ layer and contracts the remaining exact double-layer light cone
+via `opt_einsum.contract_path(..., optimize=oe.RandomGreedy(max_repeats=64))`
+and `jax.vmap(jnp.einsum)` (shrinking the weight-17 cone's largest
+intermediate from $2^{24}$ to $2^{17}$, with 0.089 s warm evaluation over
+33 angles). The radius-four neighborhoods of individual spins are trees,
 so isomorphic rooted cones share a contraction. The maximum error over
-33 angles is $7.66\times10^{-15}$.
+33 angles is $6.66\times10^{-15}$.
 
 For the strings we append the inverse of the five-period Clifford circuit
 at $\theta_h=\pi/2$ and measure $Z_{13}$ or $Z_{58}$ (Eq. 4). Adjacent
@@ -185,9 +194,12 @@ bonds (350, 400, 500) recovers the three step-20 endpoints of panels
 the verifier and plots. An independent simulation at those spatial
 bond dimensions remains open.
 
-* **(d–f)** Insets give absolute deviations from the archived BP traces,
-  floored at $10^{-16}$ for display. Each RMS includes steps 0–20. The
-  maximum absolute error of the tree traces is below 0.0093 in all three.
+* **(d–f)** The paper's insets show MPS ($\chi=2500$) gate error and the
+  BP–MPS difference; because MPS is out of scope here, panels (d–f) omit
+  insets and our absolute residuals against the archived BP traces are
+  plotted separately in `outputs/diagnostics.png`. Each RMS below includes
+  steps 0–20. The maximum absolute error of the tree traces is below
+  0.0093 in all three.
 
 | Method | 0.6 | 0.8 | 1.0 |
 | --- | ---: | ---: | ---: |
@@ -198,12 +210,13 @@ bond dimensions remains open.
 | Pauli, seven sites | 0.04747 | 0.02739 | 0.00967 |
 | Tree influence, $D=48$ | 0.00314 | 0.00217 | 0.00423 |
 
-The six-step observable in Figure 4(a), hardware measurements and
-competitor simulations are outside the scope of these panels.
+Explicitly omitted from Figure 4: panel (a) (six-step weight-17 string),
+Eagle hardware measurements, competitor tensor-network simulations
+(MPS, isoTNS, TNO, MPO) and the panels (d–f) MPS insets.
 
 ## Figure 5 · Finite and periodic lattices
 
-![Bulk Z and entanglement per bond for the five-site unit cell](outputs/figure5.png)
+![Bulk Z and cut-bond entanglement for the five-site unit cell](outputs/figure5.png)
 
 We compare $Z_{62}$ on Eagle with $Z_3$ (one-based label in the paper)
 in the five-site periodic cell at $\theta_h=0.9$. With $\chi=24$ their
@@ -224,18 +237,30 @@ infinite-bond estimate of 0.07866. Its step-50 prediction of 0.00377
 has no corresponding reference here. The tree estimate cannot test
 finite-size agreement at matched $\chi=400$.
 
-The lower panel uses the mean over the six cell bonds of
-$-\sum_i p_i\log_2 p_i$, with $p_i=\lambda_i^2$ from normalized bond
-spectra. Solid curves use $\chi=48$, dashed curves the paper's
-extrapolation, with $\theta_h=0.1,0.2,\ldots,0.9$ from light to dark.
-Circles add $\chi=64$ for 0.6–0.9 and green crosses add $\chi=96$
-at 0.9. Through angle 0.5 the RMS difference stays below 0.021 bits.
+Following Eq. (2) and the red dotted vertical partition in Figure 5 of
+the paper, the lower panel measures the entanglement entropy
+$-\sum_i p_i\log_2 p_i$ ($p_i=\lambda_i^2$) on the designated vertical
+bridge bond `(2, 1)` (edge index 0) rather than averaging over all six
+cell bonds, since sequential finite-$\chi$ matching updates break
+six-bond symmetry slightly (by 0.0370 bits at `bp_iterations=2` and
+0.00434 bits at converged `bp_iterations=20` for $\chi=48, \theta_h=0.9$).
+Solid curves use $\chi=48$, dashed curves the paper's extrapolation, with
+$\theta_h=0.1,0.2,\ldots,0.9$ from light to dark. Circles add $\chi=64$
+for 0.6–0.9, green crosses add $\chi=96$ at 0.9, and shaded bands span
+our finite-bond range ($\chi=48\text{--}64$ for 0.6–0.8 and
+$\chi=48\text{--}96$ at 0.9; distinct from the paper's $\chi=800\text{--}\infty$
+band). The inset shows our step-40 $\theta_h=0.8$ cut-bond entropies at
+$\chi=24, 48, 64, 80$ (1.493, 2.132, 2.458, 2.709 bits), whose linear
+$1/\chi$ intercept (3.087 bits) remains far below the published
+extrapolation (6.209 bits, open diamond). Through angle 0.5 the RMS
+difference stays below 0.0204 bits. Figure 5's left-side lattice and
+unit-cell schematics are omitted.
 
-| Spatial bond cap at 0.9 | Step-50 entropy (bits) | RMS over steps 0–50 (bits) |
+| Spatial bond cap at 0.9 | Step-50 cut-bond entropy (bits) | RMS over steps 0–50 (bits) |
 | ---: | ---: | ---: |
-| 48 | 3.027 | 3.560 |
-| 64 | 3.378 | 3.271 |
-| 96 | 3.801 | 2.900 |
+| 48 | 3.041 | 3.548 |
+| 64 | 3.391 | 3.260 |
+| 96 | 3.815 | 2.889 |
 | Published extrapolation | 7.682 | — |
 
 A finite bond has entropy at most $\log_2\chi$. The printed peak
@@ -244,6 +269,72 @@ bits need at least 206. These are necessary capacities, with no guarantee
 of convergence. The paper cautions that the late-time entropy above
 $\pi/4$ is uncertain. Temporal entanglement in the influence calculation
 measures a different cut and is excluded from this comparison.
+
+## Diagnostics · Trace residuals, BP convergence and six-bond spread
+
+![Trace residuals, Eagle BP convergence and cell six-bond spread](outputs/diagnostics.png)
+
+Panels (a–c) show the absolute residuals $|\langle Z_{62}\rangle - \langle Z_{62}\rangle_{\rm archive}|$
+moved out of Figure 4(d–f). Panels (d–e) separate finite BP iteration
+error (`bp_iterations=2`) from bond truncation and sequential-update
+bond asymmetry:
+
+* **Eagle ($\theta_h=1.0, \chi=24$):** Raising `bp_iterations` from 0 to
+  2, 10 and 20 shifts $\langle Z_{62}\rangle(20)$ through 0.2665, 0.2670,
+  0.2486 and 0.2475 (0–20 RMS against the archived $\chi\to\infty$ trace:
+  0.1267, 0.1390, 0.1365 and 0.1363). Between 10 and 20 iterations the
+  maximum change is 0.00116; the `bp=2` versus `bp=20` difference is
+  0.00638 RMS (0.0195 at step 20), over 20× smaller than the 0.1363 RMS
+  truncation error. Plain simple update (`bp=0`) appears slightly closer
+  to the archive at $\chi=16, 24$ because omitting regauging underestimates
+  polarization relative to converged finite-$\chi$ BP, partially cancelling
+  the positive truncation bias; converged BP (`bp=20`) retains 0.1736,
+  0.1363 and 0.1133 RMS at $\chi=16, 24, 32$.
+* **Five-site cell ($\theta_h=0.9, \chi=48$):** Raising `bp_iterations`
+  from 0 to 2, 10 and 20 shifts step-50 cut-bond entropy through 3.1971,
+  3.0408, 3.0190 and 3.0188 bits (`|bp=20 - bp=10| = 1.7e-4` bits at step
+  50, 0.00505 max over all steps). The `bp=2` versus `bp=20` difference
+  (0.0220 bits at step 50; 0.0430 RMS, 0.0879 max) is more than 50×
+  smaller than the 4.66-bit truncation gap to 7.682 bits. Meanwhile the
+  maximum spread across all six cell bonds drops from 0.2079 bits at
+  `bp=0` to 0.0370 bits at `bp=2` and saturates at 0.00441 / 0.00434 bits
+  at `bp=10` / `20`, isolating a small residual finite-$\chi$ gate-order
+  asymmetry even at the BP fixed point.
+
+## Paper-scale cost and peak memory
+
+Single-process benchmarks on one CPU (`complex128`, `bp_iterations=2`,
+including compilation):
+
+| Lattice / depth | $\chi$ | State (1 copy) | Wall time | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Eagle 127 spins, 20 steps ($\theta_h=1.0$) | 16 | 0.005 GiB | 4.10 s | 0.501 GiB |
+| Eagle 127 spins, 20 steps ($\theta_h=1.0$) | 24 | 0.016 GiB | 9.31 s | 0.552 GiB |
+| Eagle 127 spins, 20 steps ($\theta_h=1.0$) | 32 | 0.038 GiB | 21.08 s | 0.641 GiB |
+| Eagle 127 spins, 20 steps ($\theta_h=1.0$) | 48 | 0.125 GiB | 71.26 s | 0.782 GiB |
+| 5-site cell, 50 steps ($\theta_h=0.9$) | 48 | 0.0068 GiB | 12.33 s | 0.546 GiB |
+| 5-site cell, 50 steps ($\theta_h=0.9$) | 64 | 0.0160 GiB | 26.21 s | 0.572 GiB |
+| 5-site cell, 50 steps ($\theta_h=0.9$) | 80 | 0.0311 GiB | 50.23 s | 0.695 GiB |
+| 5-site cell, 50 steps ($\theta_h=0.9$) | 96 | 0.0537 GiB | 93.17 s | 0.821 GiB |
+
+* **Runtime extrapolation:** Scaling from the unified post-refactor
+  benchmarks with cubic SVD to quartic BP message cost gives 22.4–233
+  CPU-hours per angle at $\chi=500$ for Eagle (717–7460 hours for 32
+  angles; 98–1017 four-core hours per angle from the earlier 311 s
+  four-core stage run) and 29.3–305 CPU-hours for one 50-step cell run at
+  $\chi=1000$ (191–1994 four-core hours from the earlier 610 s stage run).
+* **Peak memory at paper scale:** Above the ~0.49 GiB Python/JAX baseline,
+  Eagle at $\chi=48$ uses ~0.29 GiB (~2.3× state) for overlapping scan,
+  update and regauge state buffers plus sequential per-site BP and QR
+  workspaces. At $\chi=500$ (`complex128`), one Eagle state copy is
+  134.8 GiB (3.73 GiB per degree-three site); 2.3–3.0× overlapping state
+  buffers plus ~7.5 GiB per-site BP and ~3.7 GiB QR workspaces yield an
+  estimated peak memory of **~320–420 GiB**. For the 5-site cell at
+  $\chi=1000$, one state copy is 59.7 GiB (29.8 GiB per degree-three
+  site); 2–3× overlapping state buffers plus ~60 GiB sequential BP
+  workspace and ~30 GiB QR workspace give **~210–270 GiB** analytically
+  (up to **~360 GiB** at the measured ~6× incremental ratio at $\chi=96$
+  including XLA buffer overhead). Both exceed a single 80 GiB GPU.
 
 ## Data provenance
 
@@ -255,10 +346,14 @@ holds bond 20 at 0.7 and 1.0, and `plain` holds 0.6, 0.8 and 1.0.
 `high` adds bond 48 at angles 0.7 and 1.0. `influence` and `refined`
 hold tree traces for the full grid and the indices in `refinement`,
 respectively. `long` is the 50-step tree trace at 0.9.
-`larger` stores periodic-cell magnetization and entropy at bond 48.
-`cell_scan` adds bond 64 from 0.6 to 1.0 in steps of 0.1. `cell_peak`
-stores bond 96 at 0.9. `cell_fit` holds the step-20 values at bonds
-48, 64 and 80 for angles 0.7 and 1.0.
+`larger` stores periodic-cell magnetization and cut-bond `(2, 1)` entropy
+at bond 48. `cell_scan` adds bond 64 from 0.6 to 1.0 in steps of 0.1.
+`cell_peak` stores bond 96 at 0.9. `cell_step40_hi` adds 40-step cut-bond
+entropy at $\theta_h=0.8, \chi=80$ for the Figure 5 inset. `bp_eagle`,
+`bp_cell_z` and `bp_cell_bonds` store the BP-iteration sensitivity scans
+(`bp_check_iters`) and all six cell-bond entropies at $\theta_h=0.9$.
+`cell_fit` holds the step-20 values at bonds 48, 64 and 80 for angles
+0.7 and 1.0.
 
 Only plotting and verification use `reference/tindall.npz`. Its
 `theta`, `z20`, `series` (ordered by `large_bonds`) and `traces` are
