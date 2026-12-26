@@ -1,6 +1,6 @@
 """Robustness of stabilizer extensions and independently solved mixed states."""
 
-from functools import reduce
+from functools import partial, reduce
 from math import comb
 
 import jax.numpy as jnp
@@ -14,7 +14,9 @@ from tencirlab._stabilizer_check import (
     clifford_orbit_atoms,
     sector_bounds,
 )
+from tencirlab._stabilizer_lp import _six_price
 from tencirlab.magic import (
+    _pack_groups,
     RobustnessSolver,
     certified_ensemble,
     symmetric_stabilizer_renyi_entropy,
@@ -307,3 +309,33 @@ def test_dense_mixed_robustness():
         np.testing.assert_allclose(
             [cert.lower, cert.upper, cert.witness @ moments], exact, atol=2e-6, rtol=0
         )
+
+
+def test_six_qubit_pricing_requires_complete_witness_scan():
+    # The computational basis misses a violating Bell stabilizer in the
+    # second group. Check the signed YY contribution and the final scan.
+    d = 64
+    witness = np.zeros(d * d)
+    witness[[0, 3 * d, 3, 3 * d + 3]] = [0.2, 0.4, 0.5, -0.6]
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        solver = RobustnessSolver(6)
+        groups = np.asarray(_pack_groups(solver.catalog, jnp.arange(127)))
+        bell = np.flatnonzero((groups == 3 * d).any(axis=1))[0]
+        table = groups[[0, bell]]
+        price = partial(
+            _six_price,
+            witness,
+            table,
+            jnp.asarray(solver.characters, dtype=jnp.float64),
+            1,
+            solver.stats,
+            np.array([0]),
+            np.empty(0, dtype=int),
+            None,
+            0,
+        )
+        cuts, peak, _ = price(1e-3)
+        assert not cuts.size and np.isinf(peak)
+        cuts, peak, _ = price(1e-12)
+        assert cuts.size and np.all(cuts >= d)
+        np.testing.assert_allclose(peak, 1.7)

@@ -121,11 +121,17 @@ At five logical qubits, a dense Pauli vector can make each simplex reoptimizatio
 
 The row multipliers give signed weights $x$. A weighted least-squares correction reduces the final residual. The primal bound charges $\lVert x\rVert_1+\lVert p-A^T x\rVert_1$, since a normalized Pauli is a signed mixture of stabilizer eigenstates of unit total cost. The lower bound divides the witness by the maximum absolute overlap whenever it exceeds 1. A shortened step cannot certify a witness until it is priced again. Only a gap at most $2\times10^{-6}$ passes. After 128 iterations or a stall, simplex can use the remaining time.
 
+#### Unrestricted six-qubit master
+
+A dense complex state with no conserved Pauli can require all 4,096 witness coordinates. The early Newton directions use up to 30 iterations of conjugate gradients with diagonal preconditioning. This applies the weighted normal matrix through two sparse products. The predictor and corrector switch to a shared Cholesky factor as the complementarity decreases. Only the final primal and dual bounds determine acceptance.
+
+Each of the 4,922,775 commuting groups contributes 64 signed indices. Bit 12 selects the negative copy of the witness. The solver builds this 630,115,200-byte table once per solver on first use. It scores the 64 sign choices with a tiled JAX transform. Intermediate steps rotate through one sixteenth of the groups and recheck up to 45,000 near-tight cuts. The solver also makes periodic full passes. Only an exhaustive pass on the actual trial point can supply the normalization for a certificate. A shortened step invalidates its trial score.
+
 #### Pure states in a real Clifford frame
 
 At zero damping the coherent rotation remains present. Check a candidate diagonal Clifford by requiring every conjugated X mask to have one Walsh frequency. In that frame, search for invertible binary permutations preserving the populations and group real Paulis into signed orbits. The X and Z masks transform by the binary matrix and its inverse transpose. Averaging a stabilizer under these permutations preserves the stabilizer polytope. Distributing a residual uniformly within a signed orbit preserves its one-norm. The upper bound also pays for the full projection error.
 
-For a real witness, only real stabilizers are needed. A stabilizer has uniform support on an affine subspace, with phases given by powers of $i$ times a real quadratic sign. The real and imaginary parts occupy complementary affine slices. Averaging a stabilizer projector with its conjugate therefore gives a mixture of real stabilizers. At six qubits this reduces pricing from 315,057,600 to 9,694,080 states. For $N=12$ encoder 0 the projected master has 1,120 variables. The solver checks the frame anew at each strength. A complex unsplit six-qubit state still uses the unrestricted simplex path.
+For a real witness, only real stabilizers are needed. A stabilizer has uniform support on an affine subspace, with phases given by powers of $i$ times a real quadratic sign. The real and imaginary parts occupy complementary affine slices. Averaging a stabilizer projector with its conjugate therefore gives a mixture of real stabilizers. At six qubits this reduces pricing from 315,057,600 to 9,694,080 states. For $N=12$ encoder 0 the projected master has 1,120 variables. The solver checks the frame anew at each strength. A dense complex state can use the unrestricted interior-point master above.
 
 #### Mixed states near the stabilizer polytope
 
@@ -133,11 +139,11 @@ For a fresh five-qubit master with purity at most $2/d$, the solver first tries 
 
 For moments $p$, atom matrix $A$ (one stabilizer per row) and weights $x$, the identity witness gives 1 and the primal upper bound is $\|x\|_1+\|p-A^T x\|_1$. Each residual Pauli divided by $d$ has a unit-cost expansion in stabilizer eigenstates. The signed LP takes over if the fit stalls or the 24 rounds end without a certificate. Fit time counts toward master time.
 
-#### Fixed-budget pilot
+#### Fixed-budget pilot before the six-qubit extension
 
 Each sweep had a 35 s solver deadline on four shared CPU cores. Counts are certified strengths in encoder order (0, 1, 2), out of 21 on pure damping or 20 on competing noise. The previous run used the simplex master with real orbits. This pilot used a 40-step interior iteration limit. All its dense LP certificates closed within that limit. The longer sweeps motivated raising the limit to 128. Wall times include moment generation and writes. Peak RSS is the process high-water mark. A timeout stops the sweep at the first unfinished strength. Host load can affect the last point reached.
 
-| Cut | N | Previous counts | Current counts | Censored sweeps | Wall (s) | Peak RSS (MiB) |
+| Cut | N | Simplex counts | Pilot counts | Censored sweeps | Wall (s) | Peak RSS (MiB) |
 | --- | ---: | --- | --- | ---: | ---: | ---: |
 | Pure damping | 10 | 21, 3, 4 | 21, 3, 4 | 2 | 79.95 | 567.1 |
 | Competing | 10 | 20, 1, 1 | 19, 5, 6 | 3 | 105.98 | 684.5 |
@@ -177,6 +183,7 @@ We replayed the stored conditional moments with a fresh solver per encoder and a
 | 10 | 0 | 4 | 20/20 | 22.73 | 415.4 |
 | 10 | 1 | 5 | 20/20 | 184.13 | 617.6 |
 | 10 | 2 | 5 | 20/20 | 157.17 | 620.5 |
+| 12 | 0 | 6 | 2/20 | 421.86 | 1,419.9 |
 | 12 | 1 | 5 | 19/20 | 274.74 through $p=0.90$ | 614.0 through $p=0.90$ |
 | 12 | 2 | 4 | 20/20 | 50.72 | 437.5 |
 
@@ -218,7 +225,7 @@ import numpy as np
 from tencirlab.magic import RobustnessSolver
 
 jax.config.update("jax_enable_x64", True)
-for n, seed in ((10, 0), (10, 1), (10, 2), (12, 2), (12, 1)):
+for n, seed in ((10, 0), (10, 1), (10, 2), (12, 0), (12, 2), (12, 1)):
     with np.load(f"ensemble_output/mixed_{n}_seed{seed}.npz") as record:
         moments = record["moments"]
     solver = RobustnessSolver(n // 2)
@@ -232,10 +239,49 @@ for n, seed in ((10, 0), (10, 1), (10, 2), (12, 2), (12, 1)):
         print(n, seed, j, cert.lower, cert.upper, solver.stats)
 ~~~
 
-#### Limits of symmetry reduction
-
 At $p=0.05$ both previously censored $N=10$ states have rank 32 and no conserved nonidentity Pauli. They have 1,023 and 1,024 moments with magnitude above $10^{-12}$, respectively. Both certificates use the full five-qubit problem.
 
-At $N=12$, encoder 0 still times out at $p=0.05$. Its state has rank 64 and purity 0.580541, with 4,094 of 4,096 Pauli moments above the same magnitude threshold. It has no conserved nonidentity Pauli. The verified witness from $p=0$ gives a lower bound of 3.35817 on this state, proving nonstabilizerness. We have no matching upper bound. A fresh 35.01 s trial spent 32.71 s in the master and 1.64 s in pricing, with 455 MiB peak RSS. Only $p=0$ has a complete three-encoder mean at this size on the competing cut. The two reduced encoders cannot set a budget for the unsplit population.
+#### Six-qubit mixed-state certificates
+
+For $N=12$ encoder 0 at $p=0.05$, the density matrix has rank 64 and purity 0.580541. Of its 4,096 Pauli moments, 4,094 exceed $10^{-12}$ in magnitude. No nonidentity Pauli commutes with the state. The $p=0$ witness alone gives a lower bound of 3.35817.
+
+We solved the next two competing-noise points independently on four shared CPU cores, starting with a fresh solver for each. Times include table preparation, compilation and the complete final scan. They exclude generation of the saved Pauli moments. RSS is the process high-water mark.
+
+| $p$ | Lower | Upper | Gap | Solve (s) | Master (s) | Pricing (s) | Peak RSS (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.05 | 3.978576195 | 3.978577076 | 8.81e-7 | 208.50 | 154.64 | 53.84 | 1,360.1 |
+| 0.10 | 3.444355695 | 3.444356029 | 3.33e-7 | 200.12 | 151.45 | 48.07 | 1,376.0 |
+
+In a separate comparison both solvers exhausted a 35 s deadline. The simplex version spent 32.32 s in the master and 1.98 s in pricing (445 MiB). The interior-point version spent 17.34 s and 17.83 s (1,076 MiB). The earlier simplex path still had no certificate at 750.02 s for $p=0.05$ (746.31 s master, 2.81 s pricing, 495.6 MiB peak RSS). This cutoff only bounds that solve.
+
+For the same $p=0.05$ witness, building the packed table took 2.87 s. The first packed scan took 10.33 s including compilation. Two further full scans took 8.05 and 5.09 s, compared with 10.44 and 12.99 s for the original streaming scan on the same host and thread settings. Scanning one sixteenth took 0.63 and 0.32 s, excluding the near-tight rows. Peak process RSS rose from 427 MiB for the first streamed scan to 1,033 MiB with the table. The additional memory buys faster repeated pricing.
+
+We rechecked each witness with the original streaming scan over 315,057,600 stabilizers. Both maximum absolute overlaps were at most 1 within $10^{-10}$. We also checked all signed Pauli products within each of the 14,968 and 15,095 retained stabilizer states, respectively, and independently accumulated their signed coefficients by Pauli label. The residual one-norms were $1.23\times10^{-12}$ and $1.45\times10^{-12}$. The reconstructed upper bounds agreed within $10^{-10}$.
+
+The following means combine the certified lower bounds for the same three encoders at each strength. The reduced encoders come from the extended sweeps. The standalone solves remain separate from the 35 s pilot. These differences include sampling error.
+
+| $p$ | Retained | Mean | SEM | Published mean | Difference |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.00 | 3 | 4.033797 | 0.343477 | 3.835576 | +0.198220 |
+| 0.05 | 3 | 3.541804 | 0.271495 | 3.472336 | +0.069468 |
+| 0.10 | 3 | 3.087088 | 0.208382 | 3.054879 | +0.032209 |
+
+To repeat the standalone measurements, use the imports and JAX configuration above and run each index in a fresh process.
+
+~~~python
+with np.load("ensemble_output/mixed_12_seed0.npz") as record:
+    moments = record["moments"]
+for j in (1, 2):
+    row = moments[j]
+    solver = RobustnessSolver(6)
+    start = perf_counter()
+    cert = solver.certificate(row / row[0], deadline=start + 420)
+    print(j, cert.lower, cert.upper, perf_counter() - start, solver.stats)
+~~~
+
+With the same 420 s deadline for the entire $N=12$ encoder 0 sweep, $p=0$ and $0.05$ finished in 24.95 and 219.60 s. The $p=0.05$ interval matched the standalone one. The sweep stopped at $p=0.10$ after 421.86 s total, with 1,420 MiB peak RSS. Deadlines are checked between Newton steps and pricing tiles. The standalone $p=0.10$ result is excluded from this sweep count.
+
+
+#### Remaining work
 
 [#99](https://github.com/tensorcircuit/TenCirLab/issues/99) tracks the missing ensembles and full-run cost. Figure 1(C) specifies 500 and 300 encoders. Applying those counts to Fig. 2(C) is a budgeting assumption. The reproduction remains `partial`. No production run is scheduled.

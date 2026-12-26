@@ -150,6 +150,12 @@ def _group_rows(catalog, group):
 
 
 @jax.jit
+def _pack_groups(catalog, groups):
+    indices, signs = _group_rows(catalog, groups)
+    return (indices + (signs < 0) * 4096).astype(jnp.uint16)
+
+
+@jax.jit
 def _tile_overlaps(dual, catalog, table, tile, start, groups):
     index = start + tile
     d = catalog[-1].size
@@ -358,6 +364,7 @@ class RobustnessSolver:
         self.batch = min(self.block_groups, max(128, 4 * d))
         self.table = None
         self.host_rows = None
+        self.packed = None
         if qubits <= 4:
             self.table = _group_rows(self.catalog, jnp.arange(self.groups))
             self.host_rows = tuple(np.asarray(field) for field in self.table)
@@ -389,6 +396,10 @@ class RobustnessSolver:
             support, phase = (
                 np.asarray(a)[: len(group)] for a in _group_rows(self.catalog, padded)
             )
+        elif isinstance(table, np.ndarray):
+            code = table[group]
+            support = code % 4096
+            phase = 1 - 2 * (code >= 4096).astype(np.int8)
         else:
             support, phase = (field[group] for field in table)
         values = np.asarray(phase) * self.characters[character]
@@ -479,10 +490,10 @@ class RobustnessSolver:
         """
         Certify normalized logical moments, retaining the basis for the next call.
 
-        The optional perf_counter deadline limits the HiGHS master and is checked
-        between pricing tiles. TimeoutError discards incomplete results. stats reports
-        master (including mixture fitting) and pricing seconds for this call,
-        including all flagged blocks.
+        The optional perf_counter deadline limits HiGHS and is checked between
+        Newton iterations and pricing tiles. TimeoutError discards incomplete
+        results. stats reports master and pricing seconds for this call,
+        including mixture fitting and all flagged blocks.
         """
         self.stats = stats = _SolveStats(deadline)
         stats.check_time()
@@ -703,23 +714,45 @@ class RobustnessSolver:
             atoms, weights = atoms[keep], result.x[keep]
         return None
 
+    def _packed_table(self):
+        """Store six-qubit support and sign in a single 13-bit index."""
+        if self.packed is None:
+            packed = np.empty((self.groups, 64), np.uint16)
+            tile = jnp.arange(self.block_groups, dtype=jnp.int32)
+            for i in range(0, self.groups, self.block_groups):
+                self.stats.check_time()
+                out = packed[i : i + self.block_groups]
+                ids = jnp.minimum(tile + i, self.groups - 1)
+                out[:] = np.asarray(_pack_groups(self.catalog, ids))[: len(out)]
+            self.packed = packed
+        return self.packed
+
     def _dense_certificate(self, paulis, frame):
-        groups = np.arange(self.groups, dtype=np.int32)
         if frame is None:
             rotated = paulis
             lift = sparse.eye(paulis.size, format="csr")
         else:
             rotated, lift, _, _ = frame
-            # Real stabilizers have zero graph diagonal. Conjugate averaging
-            # splits a complex stabilizer into a mixture of two real ones.
-            offsets = np.asarray(self.catalog[0])
-            graph = groups - offsets[np.searchsorted(offsets, groups, side="right") - 1]
-            groups = groups[(graph & int(self.catalog[-2][-1])) == 0]
         start = perf_counter()
         pricing = self.stats.pricing
         try:
-            table = _group_rows(self.catalog, jnp.asarray(groups))
-            rows = partial(self._constraints, table=tuple(np.asarray(a) for a in table))
+            if self.dimension == 64 and frame is None:
+                table = self._packed_table()
+                host = table
+            else:
+                groups = np.arange(self.groups, dtype=np.int32)
+                if frame is not None:
+                    # In the real frame conjugate averaging only needs
+                    # stabilizers with zero graph diagonal.
+                    offsets = np.asarray(self.catalog[0])
+                    graph = (
+                        groups
+                        - offsets[np.searchsorted(offsets, groups, side="right") - 1]
+                    )
+                    groups = groups[(graph & int(self.catalog[-2][-1])) == 0]
+                table = _group_rows(self.catalog, jnp.asarray(groups))
+                host = tuple(np.asarray(a) for a in table)
+            rows = partial(self._constraints, table=host)
             result = dense_lp(
                 rotated,
                 lift,
@@ -753,14 +786,12 @@ class RobustnessSolver:
                 mixture = self._mixture_certificate(paulis)
                 if mixture is not None:
                     return mixture
-            # Full five-qubit pricing fits in memory. Six qubits require
-            # the real projection and its much smaller group catalog.
+            # Use a real Clifford projection when available. Otherwise
+            # dense mixed states need the unrestricted signed master.
             frame = None
             if abs(squared - self.dimension) < 1e-9:
                 frame = _real_orbits(paulis, self.characters)
-            if frame is not None or (
-                self.dimension == 32 and np.count_nonzero(paulis) > paulis.size // 2
-            ):
+            if frame is not None or np.count_nonzero(paulis) > paulis.size // 2:
                 cert = self._dense_certificate(paulis, frame)
                 if cert is not None:
                     return cert
