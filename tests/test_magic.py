@@ -285,3 +285,25 @@ def test_dense_mixture_certificate():
         np.testing.assert_allclose(
             [cert.lower, cert.upper, cert.witness @ moments], 1.0, atol=2e-6, rtol=0
         )
+
+
+def test_dense_mixed_robustness():
+    # The witness above also saturates every (|0> + |j>)/sqrt(2).
+    # Unequal mixture weights break the permutation symmetry but leave
+    # the exact optimum affine on this segment of the stabilizer face.
+    v = np.ones(32)
+    v[0] = 2
+    pairs = np.eye(32)[1:]
+    pairs[:, 0] = 1
+    weights = np.arange(1, 32, dtype=float)
+    weights /= weights.sum()
+    rho = 0.8 * np.outer(v, v) / 35 + 0.1 * (pairs.T * weights) @ pairs
+    moments = _expectations(rho)
+    exact = 0.8 * (229 / 105) + 0.2
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        solver = RobustnessSolver(5)
+        cert = solver.certificate(moments)
+        assert solver.stats.largest_block == 5 and solver.stats.pricing_calls > 0
+        np.testing.assert_allclose(
+            [cert.lower, cert.upper, cert.witness @ moments], exact, atol=2e-6, rtol=0
+        )

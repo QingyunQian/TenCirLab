@@ -14,6 +14,7 @@ from scipy import sparse
 from scipy.optimize import linprog, minimize
 from stim import PauliString, Tableau  # pylint: disable=no-name-in-module
 
+from tencirlab._stabilizer_lp import dense_lp
 from tencirlab.iqp import walsh
 
 
@@ -271,39 +272,47 @@ def _linear_symmetries(weights):
                 pending.append(np.concatenate((span, other)))
 
 
-def _real_orbits(coordinates, characters):
-    """Tie real coherences related by Clifford permutations in a diagonal frame."""
+def _real_orbits(paulis, characters):
+    """Change to a real Clifford frame and tie Paulis under binary permutations."""
     d = len(characters)
-    rho = coordinates.reshape(d, d)
-    # Infer fourth-root phases from the first column. Conjugating each X
-    # generator must produce a Pauli (a phase times a Walsh character).
-    column = rho[0] + 1j * rho[:, 0]
-    column[0] = rho[0, 0]
-    phase = 1j ** np.rint(np.angle(column) * 2 / np.pi).astype(int)
-    bits = 1 << np.arange(d.bit_length() - 1)
-    ratios = phase[bits[:, None] ^ np.arange(d)] * phase.conj()
-    if np.any(np.abs(ratios @ characters).max(axis=1) != d):
+    a = np.arange(d)
+    phase = 1j ** np.bitwise_count(a[:, None] & a)
+    column = (paulis.reshape(d, d) * phase).sum(axis=1)
+    diagonal = 1j ** np.rint(np.angle(column) * 2 / np.pi).astype(int)
+    # Each conjugated X mask must have a single Walsh frequency.
+    ratios = diagonal[a[:, None] ^ a] * diagonal.conj()
+    spectrum = np.abs(ratios @ characters)
+    if np.any(spectrum.max(axis=1) != d):
         return None
+    z = spectrum.argmax(axis=1)[:, None] ^ a
+    signs = (phase * ratios[:, :1] * phase[a[:, None], z].conj()).real.ravel()
+    indices = (a[:, None] * d + z).ravel()
+    rotated = paulis[indices] * signs
 
-    # Connected components close even a subset of generators under composition.
-    generators = _linear_symmetries(rho.diagonal().round(12))
+    # X transforms by the binary matrix, Z by its inverse transpose.
+    populations = rotated[:d] @ characters / d
+    generators = _linear_symmetries(populations.round(12))
     permutations = np.array(list(islice(generators, 32)))
-    i, j = np.indices((d, d)).reshape(2, -1)
-    edges = np.vstack((permutations[:, i] * d + permutations[:, j], j * d + i))
+    pullback = characters[:, permutations].transpose(1, 0, 2) @ characters
+    dual = np.argsort(pullback.argmax(axis=2), axis=1)
+    edges = (permutations[:, :, None] * d + dual[:, None, :]).reshape(
+        len(permutations), -1
+    )
     rows = np.broadcast_to(np.arange(d * d), edges.shape)
     graph = sparse.csr_matrix((np.ones(edges.size), (rows.ravel(), edges.ravel())))
-    count, orbit = sparse.csgraph.connected_components(graph, directed=False)
-    factors = phase[i] * phase[j].conj()
-    signs = np.where(i <= j, factors.real, factors.imag)
-    lift = sparse.csr_matrix((signs, (np.arange(d * d), orbit)), shape=(d * d, count))
-    lift.eliminate_zeros()
-    # Twirling a stabilizer over the generated permutations and complex
-    # conjugation is free. Charge all symmetry defects in the original basis.
-    average = (lift.T @ coordinates) / np.bincount(lift.indices)
-    error = np.abs(coordinates - lift @ average).sum()
-    if error > 1e-9:
+    _, orbit = sparse.csgraph.connected_components(graph, directed=False)
+    # Real projection discards odd-Y Paulis. Even-Y signs convert the
+    # bare XZ product to the Hermitian Pauli convention.
+    real = phase.real.ravel() != 0
+    _, labels = np.unique(orbit[real], return_inverse=True)
+    lift = sparse.csr_matrix(
+        (phase.real.ravel()[real], (np.flatnonzero(real), labels)),
+        shape=(d * d, labels.max() + 1),
+    )
+    average = (lift.T @ rotated) / np.bincount(lift.indices)
+    if np.abs(rotated - lift @ average).sum() > 1e-9:
         return None
-    return lift, error
+    return rotated, lift, indices, signs
 
 
 def _pair_rows(d):
@@ -329,8 +338,9 @@ class RobustnessSolver:
     systems use the Bloch octahedron or a full LP. Larger systems add violated
     constraints to a live simplex basis, or condition on a conserved Pauli.
     For dense pure states, a diagonal Clifford frame can expose real
-    coherences tied by binary linear permutations. On low-purity five-qubit
-    blocks a nonnegative fit can certify unit robustness directly.
+    Pauli orbits under binary linear permutations. On low-purity five-qubit
+    blocks a nonnegative fit can certify unit robustness directly. A dense
+    primal-dual master adds stabilizer cuts between Newton steps.
     Use double precision. block_states limits the stabilizers in each pricing
     tile (at least one commuting group). Call reset between independent sweeps.
     See Hamaguchi et al., Quantum 8, 1461 (2024).
@@ -370,15 +380,17 @@ class RobustnessSolver:
         self.flag = None
         self.sectors = ()
 
-    def _constraints(self, ids):
+    def _constraints(self, ids, table=None):
         group, character = np.divmod(ids, self.dimension)
-        if self.host_rows is None:
+        if table is None:
+            table = self.host_rows
+        if table is None:
             padded = np.pad(group, (0, max(0, self.batch - len(group))))
             support, phase = (
                 np.asarray(a)[: len(group)] for a in _group_rows(self.catalog, padded)
             )
         else:
-            support, phase = (field[group] for field in self.host_rows)
+            support, phase = (field[group] for field in table)
         values = np.asarray(phase) * self.characters[character]
         return sparse.csr_matrix(
             (
@@ -391,8 +403,7 @@ class RobustnessSolver:
 
     def _price(self, dual, tolerance=1e-8):
         """Prefer sparse cuts, but accept a witness only after the full scan."""
-        # Dense orbit witnesses need cuts from large supports early.
-        if self.coordinates is not None and self.coordinates.shape[0] == dual.size:
+        if self.coordinates is not None:
             # X ranks 0, 1 and 2 give states on at most four basis vectors.
             # Each binary plane has six ordered bases and eight symmetric graphs.
             d = self.dimension
@@ -446,10 +457,7 @@ class RobustnessSolver:
         self._add_rows(matrix)
 
     def _add_rows(self, matrix):
-        if self.master.getNumCol() == 2 * matrix.shape[1]:
-            matrix = sparse.hstack((matrix, -matrix), format="csr")
-        else:
-            matrix = matrix.tocsr()
+        matrix = sparse.hstack((matrix, -matrix), format="csr")
         ones = np.ones(matrix.shape[0])
         self.master.addRows(
             len(ones),
@@ -695,54 +703,88 @@ class RobustnessSolver:
             atoms, weights = atoms[keep], result.x[keep]
         return None
 
+    def _dense_certificate(self, paulis, frame):
+        groups = np.arange(self.groups, dtype=np.int32)
+        if frame is None:
+            rotated = paulis
+            lift = sparse.eye(paulis.size, format="csr")
+        else:
+            rotated, lift, _, _ = frame
+            # Real stabilizers have zero graph diagonal. Conjugate averaging
+            # splits a complex stabilizer into a mixture of two real ones.
+            offsets = np.asarray(self.catalog[0])
+            graph = groups - offsets[np.searchsorted(offsets, groups, side="right") - 1]
+            groups = groups[(graph & int(self.catalog[-2][-1])) == 0]
+        start = perf_counter()
+        pricing = self.stats.pricing
+        try:
+            table = _group_rows(self.catalog, jnp.asarray(groups))
+            rows = partial(self._constraints, table=tuple(np.asarray(a) for a in table))
+            result = dense_lp(
+                rotated,
+                lift,
+                table,
+                self.characters,
+                self.block_groups,
+                rows,
+                self.stats,
+            )
+        finally:
+            self.stats.master += perf_counter() - start - (self.stats.pricing - pricing)
+        if result is None:
+            return None
+        witness, upper = result
+        if frame is not None:
+            _, _, indices, signs = frame
+            original = np.empty_like(witness)
+            original[indices] = witness * signs
+            witness = original
+        lower = paulis @ witness
+        if lower < 1:
+            witness = np.zeros_like(paulis)
+            witness[0] = lower = 1.0
+        self.witness = witness
+        return RobustnessCertificate(witness, lower, max(lower, upper))
+
     def _restricted_norm(self, paulis):
-        if self.dimension >= 32 and self.master is None:
-            # At purity <= 2/d try a positive fit before simplex. At six
-            # qubits the larger fit took too long in the pilot.
+        if self.dimension in (32, 64) and self.master is None:
             squared = paulis @ paulis
             if self.dimension == 32 and squared <= 2:
                 mixture = self._mixture_certificate(paulis)
                 if mixture is not None:
                     return mixture
-            self.coordinates = _coherence_map(self.characters)
+            # Full five-qubit pricing fits in memory. Six qubits require
+            # the real projection and its much smaller group catalog.
+            frame = None
             if abs(squared - self.dimension) < 1e-9:
-                reduction = _real_orbits(self.coordinates @ paulis, self.characters)
-                if reduction is not None:
-                    try:
-                        return self._solve_master(paulis, *reduction)
-                    finally:
-                        # The next strength may break these symmetries.
-                        self.master = self.coordinates = None
-        return self._solve_master(paulis)
-
-    def _solve_master(self, paulis, lift=None, error=0.0):
-        # Orbit variables are signed directly. For an unrestricted solve
-        # a tiny L1 penalty selects sparse witnesses on degenerate faces.
+                frame = _real_orbits(paulis, self.characters)
+            if frame is not None or (
+                self.dimension == 32 and np.count_nonzero(paulis) > paulis.size // 2
+            ):
+                cert = self._dense_certificate(paulis, frame)
+                if cert is not None:
+                    return cert
+        # A tiny L1 penalty selects sparse witnesses on degenerate optimal faces.
         # Splitting y into two bounded positive parts keeps the master linear.
         # Since |y_i| <= 1, removing the penalty can increase the optimum by
         # at most 1e-6, included explicitly in the upper bound.
-        size = paulis.size if lift is None else lift.shape[1]
-        penalty = 1e-6 / size
+        penalty = 1e-6 / paulis.size
         if self.master is None:
             self.master = highspy.Highs()
             self.master.setOptionValue("output_flag", False)
             self.master.setOptionValue("solver", "simplex")
             self.master.setOptionValue("primal_feasibility_tolerance", 1e-9)
             self.master.setOptionValue("dual_feasibility_tolerance", 1e-10)
-            if lift is None:
-                self.master.addVars(2 * size, np.zeros(2 * size), np.ones(2 * size))
-            else:
-                self.master.addVars(size, -np.ones(size), np.ones(size))
-            if self.coordinates is not None:
-                rows = _pair_rows(self.dimension)
-                if lift is not None:
-                    self.coordinates = (lift.T @ self.coordinates).tocsr()
-                    rows = rows @ lift
-                self._add_rows(rows)
+            self.master.addVars(
+                2 * paulis.size, np.zeros(2 * paulis.size), np.ones(2 * paulis.size)
+            )
+            if self.dimension >= 32:
+                self.coordinates = _coherence_map(self.characters)
+                self._add_rows(_pair_rows(self.dimension))
         target = paulis if self.coordinates is None else self.coordinates @ paulis
-        costs = np.concatenate((-target, target)) + penalty if lift is None else -target
+        costs = np.concatenate((-target, target)) + penalty
         # Keep the small coherence costs and L1 penalty above simplex tolerances.
-        scale = 1000 if self.coordinates is not None and lift is None else 1
+        scale = 1000 if self.coordinates is not None else 1
         self.master.changeColsCost(costs.size, np.arange(costs.size), costs * scale)
         lower = paulis @ self.witness
         if lower < paulis[0]:
@@ -766,15 +808,7 @@ class RobustnessSolver:
                     self.master.modelStatusToString(self.master.getModelStatus())
                 )
             solution = self.master.getSolution()
-            if lift is not None:
-                # Each reduced cost is spread uniformly over its signed
-                # orbit. This preserves its one-norm in the original basis.
-                upper = (
-                    np.abs(solution.row_dual).sum()
-                    + np.abs(solution.col_dual).sum()
-                    + error
-                )
-            elif self.coordinates is None:
+            if self.coordinates is None:
                 upper = -self.master.getObjectiveValue() + 1e-6
             else:
                 # Row multipliers give signed stabilizer weights. Half the
@@ -785,10 +819,8 @@ class RobustnessSolver:
                 upper = (np.abs(solution.row_dual).sum() + residual) / scale
             if upper - lower <= 2e-6:
                 return RobustnessCertificate(self.witness, lower, max(lower, upper))
-            dual = np.asarray(solution.col_value)
-            if lift is None:
-                positive, negative = dual.reshape(2, -1)
-                dual = positive - negative
+            positive, negative = np.asarray(solution.col_value).reshape(2, -1)
+            dual = positive - negative
             if self.coordinates is not None:
                 dual = self.coordinates.T @ dual
             tolerance = min(1e-8, 5e-7 / max(1.0, paulis @ dual))
