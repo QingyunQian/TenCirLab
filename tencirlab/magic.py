@@ -231,6 +231,41 @@ class _SolveStats:
             raise TimeoutError("robustness sweep budget exhausted")
 
 
+def _coherence_map(characters):
+    """Map Pauli moments to populations and twice the two coherence quadratures."""
+    d = len(characters)
+    i, j = np.indices((d, d)).reshape(2, -1)
+    x = i ^ j
+    z = np.arange(d)
+    phase = 1j ** np.bitwise_count(x[:, None] & z)
+    quadrature = np.where((i <= j)[:, None], phase.real, phase.imag)
+    factors = np.where(i == j, 1.0, 2.0) / d
+    matrix = sparse.csr_matrix(
+        (
+            (factors[:, None] * quadrature * characters[j]).ravel(),
+            (x[:, None] * d + z).ravel(),
+            d * np.arange(d * d + 1),
+        ),
+        shape=(d * d, d * d),
+    )
+    matrix.eliminate_zeros()
+    return matrix
+
+
+def _pair_rows(d):
+    """Both signs of each real or imaginary two-term stabilizer coherence."""
+    i, j = np.nonzero(~np.eye(d, dtype=bool))
+    columns = np.column_stack((i * (d + 1), j * (d + 1), i * d + j))
+    return sparse.csr_matrix(
+        (
+            np.tile([0.5, 0.5, 1, 0.5, 0.5, -1], len(i)),
+            np.repeat(columns, 2, axis=0).ravel(),
+            3 * np.arange(2 * len(i) + 1),
+        ),
+        shape=(2 * len(i), d * d),
+    )
+
+
 class RobustnessSolver:
     """
     Exact signed stabilizer-decomposition norm in Hermitian (X mask, Z mask) order.
@@ -274,6 +309,7 @@ class RobustnessSolver:
         self.witness = np.zeros(self.dimension**2)
         self.witness[0] = 1.0
         self.master = None
+        self.coordinates = None
         self.flag = None
         self.sectors = ()
 
@@ -297,35 +333,63 @@ class RobustnessSolver:
         )
 
     def _price(self, dual, tolerance=1e-8):
-        """Scan from the previous tile, stopping once a violated constraint is found."""
+        """Prefer sparse cuts, but accept a witness only after the full scan."""
+        if self.coordinates is not None:
+            # X ranks 0, 1 and 2 give states on at most four basis vectors.
+            # Each binary plane has six ordered bases and eight symmetric graphs.
+            d = self.dimension
+            groups = 1 + 2 * (d - 1) + 8 * ((d - 1) * (d - 2) // 6)
+            ids, peak = self._scan(dual, tolerance, groups)
+            if ids.size:
+                return ids, peak
+        return self._scan(dual, tolerance, self.groups)
+
+    def _scan(self, dual, tolerance, groups):
+        """Rank sparse cuts across tiles. Stop at the first violated full tile."""
         dual = jnp.asarray(dual)
         if dual.dtype != jnp.float64:
             raise ValueError("Stabilizer pricing requires JAX double precision")
         largest = 0.0
-        ntiles = (self.groups + self.block_groups - 1) // self.block_groups
+        ntiles = (groups + self.block_groups - 1) // self.block_groups
+        self.cursor %= ntiles
+        candidates = []
+        values = []
         for _ in range(ntiles):
             self.stats.check_time()
             start = self.cursor * self.block_groups
             self.cursor = (self.cursor + 1) % ntiles
             peak, overlaps = _tile_overlaps(
-                dual, self.catalog, self.table, self.tile, start, self.groups
+                dual, self.catalog, self.table, self.tile, start, groups
             )
             peak = float(peak)
             largest = max(largest, peak)
             if peak > 1 + tolerance:
                 scores, ids = _top_states(overlaps, self.batch)
-                ids = np.asarray(ids)[np.asarray(scores) > 1 + tolerance]
+                scores = np.asarray(scores)
+                ids = np.asarray(ids)[scores > 1 + tolerance]
                 row, character = np.divmod(ids.astype(np.int64), self.dimension)
-                group = ((start + row) * self.dimension) % self.groups
-                return group * self.dimension + character, largest
+                group = ((start + row) * self.dimension) % groups
+                states = group * self.dimension + character
+                if groups == self.groups:
+                    return states, largest
+                candidates.extend(states)
+                values.extend(scores[: len(states)])
+        if candidates:
+            best = np.argsort(-np.asarray(values))[: self.batch]
+            return np.asarray(candidates)[best], largest
         return np.empty(0, dtype=np.int32), largest
 
     def _add(self, ids):
         matrix = self._constraints(ids)
+        if self.coordinates is not None:
+            matrix = matrix @ self.coordinates.T
+        self._add_rows(matrix)
+
+    def _add_rows(self, matrix):
         matrix = sparse.hstack((matrix, -matrix), format="csr")
-        ones = np.ones(len(ids))
+        ones = np.ones(matrix.shape[0])
         self.master.addRows(
-            len(ids),
+            len(ones),
             -ones,
             ones,
             matrix.nnz,
@@ -450,6 +514,8 @@ class RobustnessSolver:
         observable = np.zeros_like(entries)
         representatives = np.unique((np.arange(d)[:, None] ^ span).min(axis=1))
         solver = RobustnessSolver(4, self.block_states)
+        # Signed blocks must bypass the normalized-state shortcuts.
+        solve = solver._restricted_norm  # pylint: disable=protected-access
         local_phase = phase[:16, :16]
         for offset in representatives:
             indices = span ^ offset
@@ -462,14 +528,19 @@ class RobustnessSolver:
             try:
                 # Scale the LP so its absolute penalty contributes at most
                 # 1e-6 / 16 across all d / 16 blocks.
-                # The signed block must bypass the normalized-state shortcuts.
-                # pylint: disable-next=protected-access
-                cert = solver._restricted_norm(d * target.ravel())
+                cert = solve(d * target.ravel())
+                # The shifted LP gives an upper bound. If the local gap is
+                # large, reuse its basis to optimize the unshifted witness.
+                target[0] += paid[indices] @ solver.characters
+                local = cert.witness
+                gap = cert.upper / d + paid[indices].sum() - target.ravel() @ local
+                if gap > 2e-6 / len(representatives):
+                    local = solve(d * target.ravel()).witness
             finally:
                 self.stats.include(solver.stats)
             upper += cert.upper / d
             observable[np.ix_(span, indices)] = (
-                cert.witness.reshape(16, 16) * local_phase
+                local.reshape(16, 16) * local_phase
             ) @ solver.characters
 
         witness = ((observable @ self.characters) * phase.conj()).real.ravel() / d
@@ -477,6 +548,8 @@ class RobustnessSolver:
         if lower < 1:
             witness.fill(0)
             witness[0] = lower = 1.0
+        if lower > paulis @ self.witness:
+            self.witness = witness
         if upper - lower <= 2e-6:
             return RobustnessCertificate(witness, lower, max(lower, upper))
         return None
@@ -523,8 +596,14 @@ class RobustnessSolver:
             self.master.addVars(
                 2 * paulis.size, np.zeros(2 * paulis.size), np.ones(2 * paulis.size)
             )
-        costs = np.concatenate((-paulis, paulis)) + penalty
-        self.master.changeColsCost(costs.size, np.arange(costs.size), costs)
+            if self.dimension >= 32:
+                self.coordinates = _coherence_map(self.characters)
+                self._add_rows(_pair_rows(self.dimension))
+        target = paulis if self.coordinates is None else self.coordinates @ paulis
+        costs = np.concatenate((-target, target)) + penalty
+        # Keep the small coherence costs and L1 penalty above simplex tolerances.
+        scale = 1000 if self.coordinates is not None else 1
+        self.master.changeColsCost(costs.size, np.arange(costs.size), costs * scale)
         lower = paulis @ self.witness
         if lower < paulis[0]:
             self.witness = np.zeros_like(paulis)
@@ -546,12 +625,22 @@ class RobustnessSolver:
                 raise RuntimeError(
                     self.master.modelStatusToString(self.master.getModelStatus())
                 )
-            upper = -self.master.getObjectiveValue() + 1e-6
+            solution = self.master.getSolution()
+            if self.coordinates is None:
+                upper = -self.master.getObjectiveValue() + 1e-6
+            else:
+                # Row multipliers give signed stabilizer weights. Half the
+                # reduced-cost difference cancels the penalty and gives the
+                # residual. Each coordinate has a unit-cost decomposition.
+                plus, minus = np.asarray(solution.col_dual).reshape(2, -1)
+                residual = np.abs(plus - minus).sum() / 2
+                upper = (np.abs(solution.row_dual).sum() + residual) / scale
             if upper - lower <= 2e-6:
                 return RobustnessCertificate(self.witness, lower, max(lower, upper))
-            solution = self.master.getSolution()
             positive, negative = np.asarray(solution.col_value).reshape(2, -1)
             dual = positive - negative
+            if self.coordinates is not None:
+                dual = self.coordinates.T @ dual
             tolerance = min(1e-8, 5e-7 / max(1.0, paulis @ dual))
             start = perf_counter()
             self.stats.pricing_calls += 1

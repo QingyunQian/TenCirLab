@@ -211,3 +211,42 @@ def test_affine_blocks_with_cross_sector_coherence():
         np.testing.assert_allclose(lo, cert.lower, rtol=0, atol=1e-10)
         assert 1 < lo <= hi + 1e-10 <= lo + 2e-6
         assert lo <= cert.upper <= lo + 2e-6
+
+
+def test_unsplit_robustness_with_both_coherence_quadratures():
+    # The input is a one-qubit state with X, Y, Z moments t on the low
+    # bit, plus four stabilizer terms. Each added term gives +1 on
+    # X + Y + Z and breaks a different ancilla Z symmetry.
+    basis = np.eye(32)
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        solver = RobustnessSolver(5)
+        for t in (0.55, 0.5):
+            rho = np.zeros((32, 32), complex)
+            rho[:2, :2] = 0.4 * np.array([[1 + t, t * (1 - 1j)], [t * (1 + 1j), 1 - t]])
+            for flip in (2, 4, 8, 16):
+                ket = basis[0] + basis[flip]
+                rho += 0.025 * np.outer(ket, ket)
+            moments = _expectations(rho)
+            cert = solver.certificate(moments)
+            assert solver.stats.largest_block == 5
+            exact = 0.8 * 3 * t + 0.2
+            np.testing.assert_allclose(cert.lower, exact, atol=2e-6, rtol=0)
+            np.testing.assert_allclose(cert.witness @ moments, cert.lower, atol=1e-12)
+            assert exact - 1e-9 <= cert.upper <= cert.lower + 2e-6
+
+
+def test_unsplit_master_requires_larger_stabilizer_supports():
+    # A stabilizer on at most four basis vectors has overlap squared at
+    # most 1/2 with this eight-term state. Sparse pricing alone cannot
+    # certify the positive mixture below, whose robustness is exactly one.
+    basis = np.eye(32)
+    ket = basis[:8].sum(axis=0) / np.sqrt(8)
+    rho = 0.6 * np.outer(ket, ket) + 0.2 * np.outer(basis[0], basis[0])
+    for flip in (8, 16):
+        pair = basis[0] + basis[flip]
+        rho += 0.05 * np.outer(pair, pair)
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        solver = RobustnessSolver(5)
+        cert = solver.certificate(_expectations(rho))
+        assert solver.stats.largest_block == 5
+        np.testing.assert_allclose([cert.lower, cert.upper], 1, atol=2e-6, rtol=0)
