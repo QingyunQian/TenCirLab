@@ -334,7 +334,7 @@ def ensemble(out, n, count, seconds):
         for seed in range(count):
             before = perf_counter()
             moments = logical_moments(n, seed, transfer)
-            success[seed] = moments[:, 0]
+            success[seed] = moments[:, 0] / (1 << (n // 2))
             solver.reset()
             witnesses = np.full_like(moments, np.nan)
             deadline = perf_counter() + seconds

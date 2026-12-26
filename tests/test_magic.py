@@ -189,3 +189,25 @@ def test_pair_certificate_against_all_four_qubit_stabilizers():
                 [cert.lower, cert.upper], 1.28, atol=1e-12, rtol=0
             )
             assert np.max(np.abs(atoms.T @ cert.witness)) <= 1 + 1e-12
+
+
+def test_affine_blocks_with_cross_sector_coherence():
+    # Four independent flips in one sector. A fifth breaks the last Z
+    # symmetry, so dropping the cross-sector entry would change the state.
+    basis = np.eye(32)
+    rho = np.zeros((32, 32), complex)
+    for i, flip in zip((0, 4, 8, 3), (1, 2, 4, 8)):
+        ket = 1000 * basis[i] + 1j * basis[i ^ flip]
+        rho += np.outer(ket, ket.conj())
+    pair = basis[0] + basis[16]
+    rho += 0.1 * np.outer(pair, pair)
+    moments = _expectations(rho / np.trace(rho))
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        solver = RobustnessSolver(5)
+        cert = solver.certificate(moments)
+        assert solver.stats.largest_block == 4
+        assert solver.stats.pricing_calls > 0
+        lo, hi = sector_bounds(moments, cert.witness, (16,))
+        np.testing.assert_allclose(lo, cert.lower, rtol=0, atol=1e-10)
+        assert 1 < lo <= hi + 1e-10 <= lo + 2e-6
+        assert lo <= cert.upper <= lo + 2e-6

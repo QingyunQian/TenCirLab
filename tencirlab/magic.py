@@ -299,6 +299,8 @@ class RobustnessSolver:
     def _price(self, dual, tolerance=1e-8):
         """Scan from the previous tile, stopping once a violated constraint is found."""
         dual = jnp.asarray(dual)
+        if dual.dtype != jnp.float64:
+            raise ValueError("Stabilizer pricing requires JAX double precision")
         largest = 0.0
         ntiles = (self.groups + self.block_groups - 1) // self.block_groups
         for _ in range(ntiles):
@@ -377,12 +379,13 @@ class RobustnessSolver:
             upper = max(1.0, -result.fun)
             return RobustnessCertificate(witness, paulis @ witness, upper)
         flag = _commuting_pauli(paulis, d)
+        if flag is None or d > 32:
+            pair = self._pair_certificate(paulis)
+            if pair is not None:
+                return pair
         if flag is not None:
             return self._flagged_norm(paulis, flag)
-        stats.largest_block = max(stats.largest_block, d.bit_length() - 1)
-        pair = self._pair_certificate(paulis)
-        if pair is not None:
-            return pair
+        stats.largest_block = d.bit_length() - 1
         return self._restricted_norm(paulis)
 
     def _pair_certificate(self, paulis):
@@ -412,6 +415,68 @@ class RobustnessSolver:
             witness[:d] -= scale
             witness[x * d : (x + 1) * d] = scale * (phase[x].conj() * u).real
         lower = paulis @ witness
+        if upper - lower <= 2e-6:
+            self.stats.largest_block = d.bit_length() - 1
+            return RobustnessCertificate(witness, lower, max(lower, upper))
+        # Limit this extra LP to near-stabilizer states (at most 0.5%
+        # negative weight) before starting the full master.
+        if d >= 32 and self.master is None and upper <= 1.01:
+            return self._block_certificate(paulis, entries, phase)
+        return None
+
+    def _block_certificate(self, paulis, entries, phase):
+        """Keep four independent flips and pay for omitted coherences in pairs."""
+        d = self.dimension
+        cost = np.abs(entries.real) + np.abs(entries.imag)
+        cost[0] = 0
+        # Prefer flips that relieve the largest deficits in the pair decomposition.
+        deficit = np.maximum(cost.sum(axis=0) - entries[0].real, 0)
+        score = np.minimum(cost, deficit).sum(axis=1)
+        span = np.array([0])
+        for flip in np.argsort(-score):
+            if flip not in span:
+                span = np.concatenate((span, span ^ flip))
+                if len(span) == 16:
+                    break
+
+        # Each coset is an outcome of commuting Z measurements. Stabilizers
+        # project to stabilizers, so any direct sum of block witnesses is feasible.
+        cost[span] = 0
+        paid = cost.sum(axis=0)
+        if not paid.any():
+            return None  # An exact split into at most four qubits already exists.
+        self.stats.largest_block = 4
+        upper = paid.sum()
+        observable = np.zeros_like(entries)
+        representatives = np.unique((np.arange(d)[:, None] ^ span).min(axis=1))
+        solver = RobustnessSolver(4, self.block_states)
+        local_phase = phase[:16, :16]
+        for offset in representatives:
+            indices = span ^ offset
+            block = entries[np.ix_(span, indices)]
+            # The signed remainder need not be a normalized positive state.
+            block[0] -= paid[indices]
+            target = ((block @ solver.characters) * local_phase.conj()).real
+            solver.reset()
+            solver.stats.deadline = self.stats.deadline
+            try:
+                # Scale the LP so its absolute penalty contributes at most
+                # 1e-6 / 16 across all d / 16 blocks.
+                # The signed block must bypass the normalized-state shortcuts.
+                # pylint: disable-next=protected-access
+                cert = solver._restricted_norm(d * target.ravel())
+            finally:
+                self.stats.include(solver.stats)
+            upper += cert.upper / d
+            observable[np.ix_(span, indices)] = (
+                cert.witness.reshape(16, 16) * local_phase
+            ) @ solver.characters
+
+        witness = ((observable @ self.characters) * phase.conj()).real.ravel() / d
+        lower = paulis @ witness
+        if lower < 1:
+            witness.fill(0)
+            witness[0] = lower = 1.0
         if upper - lower <= 2e-6:
             return RobustnessCertificate(witness, lower, max(lower, upper))
         return None
@@ -461,10 +526,10 @@ class RobustnessSolver:
         costs = np.concatenate((-paulis, paulis)) + penalty
         self.master.changeColsCost(costs.size, np.arange(costs.size), costs)
         lower = paulis @ self.witness
-        if lower < 1.0:
+        if lower < paulis[0]:
             self.witness = np.zeros_like(paulis)
             self.witness[0] = 1.0
-            lower = 1.0
+            lower = paulis[0]
         while True:
             self.stats.check_time()
             start = perf_counter()

@@ -84,7 +84,8 @@ def sector_bounds(
     The masks in flags specify the conserved Z products. Projecting a stabilizer
     into a sector gives another stabilizer. For the upper bound, fit the state
     with nearly tight atoms and account for every residual Pauli by its signed
-    eigenbasis decomposition of unit cost.
+    eigenbasis decomposition of unit cost. Cross-sector matrix elements are
+    paid for by two-term stabilizers before solving the signed block LPs.
     """
     rho = _matrix(paulis)
     observable = len(rho) * _matrix(witness)
@@ -93,9 +94,11 @@ def sector_bounds(
         for i, mask in enumerate(flags)
     )
     outside = parity[:, None] != parity
-    np.testing.assert_allclose(rho[outside], 0, atol=1e-12)
     np.testing.assert_allclose(observable[outside], 0, atol=1e-12)
-    lower = upper = 0.0
+    pairs = np.where(outside, rho, 0)
+    paid = (np.abs(pairs.real) + np.abs(pairs.imag)).sum(axis=1)
+    lower = 0.0
+    upper = paid.sum()
     for value in np.unique(parity):
         indices = np.flatnonzero(parity == value)
         block = np.ix_(indices, indices)
@@ -106,6 +109,7 @@ def sector_bounds(
         peak = np.max(np.abs(overlaps))
         assert peak <= 1 + 1e-9
         lower += target @ dual / max(1.0, peak)
+        target -= _expectations(np.diag(paid[indices]))
         keep = np.abs(overlaps) > 1 - 1e-4
         active = atoms[:, keep].multiply(np.sign(overlaps[keep]))
         eye = sparse.eye(len(target))

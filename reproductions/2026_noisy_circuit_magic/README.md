@@ -76,14 +76,14 @@ The optional pilot for [#99](https://github.com/tensorcircuit/TenCirLab/issues/9
 ~~~sh
 for n in 10 12
 do
-    python reproductions/2026_noisy_circuit_magic/main.py --ensemble "$n" --count 3 --seconds 120
+    python reproductions/2026_noisy_circuit_magic/main.py --ensemble "$n" --count 3 --seconds 35
     python reproductions/2026_noisy_circuit_magic/verify.py --ensemble "$n"
 done
 ~~~
 
 Each solver reuses its simplex basis along a cut and resets between encoders. Pure damping uses 21 strengths including the two endpoints. The competing channel uses the 20 published strengths through 0.95. Each encoder and cut has its own solver deadline. The remaining budget is passed to the incremental HiGHS master on each solve, accounting for its cumulative run time. Pricing tiles, compilation and the small-sector LPs can still overrun the deadline. The first timed-out point is marked in `censored`, and later eligible points on that sweep remain unattempted. The agreement checks compare only strengths with a complete eligible sample.
 
-The separate `ensemble_output` directory holds raw moments and witnesses by seed, lower and upper bounds, retained counts, sample means, standard errors, and solver, master and pricing seconds. The process RSS high-water mark is cumulative (KiB on Linux). The largest LP block records the actual logical width after symmetry reduction. A zero-probability postselection contributes no conditional state. One unfinished eligible solve suppresses both the mean and the error at that strength. With fewer than two retained encoders the error is undefined.
+The separate `ensemble_output` directory holds raw moments and witnesses by seed, postselection probabilities (the identity sum divided by $2^{N/2}$), lower and upper bounds, retained counts, sample means, standard errors, and solver, master and pricing seconds. The process RSS high-water mark is cumulative (KiB on Linux). The largest LP block records the actual logical width after symmetry reduction. A zero-probability postselection contributes no conditional state. One unfinished eligible solve suppresses both the mean and the error at that strength. With fewer than two retained encoders the error is undefined.
 
 Verification reconstructs every witness objective, checks the gaps and recomputes the ensemble statistics. For the two pure-damping samples below it also projects the state and the witness into their conserved Z sectors. Each sector is four qubits. An independent Clifford orbit gives 36,720 stabilizers per sector. We check all witness overlaps, solve a primal LP on nearly tight signed columns and charge any residual Pauli coefficients their full absolute sum. This gives an independent upper bound, since each normalized Pauli admits a unit-cost signed stabilizer decomposition. The tests also solve the full four-qubit primal for a generic mixed state.
 
@@ -96,34 +96,38 @@ Verification reconstructs every witness objective, checks the gaps and recompute
 
 Before starting the restricted LP, try to pay for each off-diagonal entry of $\rho$ using two-term stabilizers $(|i\rangle+u|j\rangle)/\sqrt{2}$ with $u\in\{1,-1,i,-i\}$. The real and imaginary parts require total weight $2(|\Re\rho_{ji}|+|\Im\rho_{ji}|)$ for each unordered pair. A signed sum of basis states accounts for the residual diagonal.
 
-For a lower bound, select the strongest real or imaginary coherence relative to one endpoint population. Use $W=I-2|i\rangle\langle i|+u|j\rangle\langle i|+\bar u|i\rangle\langle j|$ with the matching phase. A stabilizer has equal probabilities on its support. When both indices are present the expectation lies between $1-4/s$ and $1$ for support size $s\ge2$. With either index absent only the diagonal contributes. This proves dual feasibility. If the bounds differ by more than $2\times10^{-6}$ the solver continues to the LP.
+For a lower bound, select the strongest real or imaginary coherence relative to one endpoint population. Use $W=I-2|i\rangle\langle i|+u|j\rangle\langle i|+\bar u|i\rangle\langle j|$ with the matching phase. A stabilizer has equal probabilities on its support. When both indices are present the expectation lies between $1-4/s$ and $1$ for support size $s\ge2$. With either index absent only the diagonal contributes. This proves dual feasibility. The solver accepts a certificate at an absolute gap of at most $2\times10^{-6}$.
 
 For the unsplit $N=12$ encoder 0 at $p=0.05$ on the pure cut, the interval was $[1.000003993149,1.000004392948]$. An additional full pricing pass over 315,057,600 stabilizers found maximum absolute witness overlap 1 in 14.59 s. The shortcut applies only when both bounds agree to tolerance.
 
-#### Initial pilot before the two-term certificate and native time limit
+#### Four-qubit blocks without an exact symmetry
 
-We used the three indices above with `--seconds 35` on four shared CPU cores. The wall times include moment construction and saving the per-seed certificates. RSS includes prior cuts in the same process. The clock can overrun during a native LP solve. The certified counts below are strengths per encoder, in index order.
+For a near-stabilizer state with five or more logical qubits, the solver can keep four independent X masks and partition the basis into cosets of their span. It prioritizes coherences that consume more than the available diagonal population in the pair decomposition. The extra LP is attempted only if that decomposition has at most 0.5% negative weight and the full master has not started.
 
-| Cut | N | Certified strengths | Censored sweeps | Wall (s) | Peak RSS (MiB) |
+* **Lower bound.** Each coset is an outcome of measuring commuting Z operators. A projected stabilizer is either zero or proportional to a stabilizer on four qubits. The direct sum of the block witnesses is therefore feasible. Its objective uses the original state.
+* **Upper bound.** Pay for cross-block entries with the two-term states above. Subtract their diagonal contributions before solving each signed block LP. A residual block may have negative populations, so the normalized-state shortcuts do not apply. Sum the block bounds and the cost of the pairs. The same absolute gap of $2\times10^{-6}$ determines acceptance. Wider intervals go on to the symmetry reduction or full LP.
+
+For five newly certified points we also scanned the full five- or six-qubit stabilizer set. The largest absolute witness overlap was within $10^{-14}$ of 1. The verification script independently constructs four-qubit atoms by Clifford orbits and pays for cross-sector terms directly in the density matrix. For the unsplit $N=12$ encoder 0 at $p=0.10$, it obtained $[1.000034453088,1.000035359813]$.
+
+#### Three-encoder pilot
+
+The pilot ran on four shared CPU cores per process. Each sweep had a 35 s solver budget. Wall time includes moment generation and per-encoder writes. RSS is cumulative within a process. The entries give the number of certified strengths in order of encoder index. A sweep stops at its first timeout.
+
+| Cut | N | Certified strengths by encoder | Censored sweeps | Wall (s) | Peak RSS (MiB) |
 | --- | ---: | --- | ---: | ---: | ---: |
-| Pure damping | 10 | 21, 1, 1 | 2 | 94.86 | 496.3 |
-| Competing | 10 | 20, 0, 0 | 2 | 111.26 | 500.3 |
-| Pure damping | 12 | 1, 1, 21 | 2 | 111.75 | 524.6 |
-| Competing | 12 | 0, 0, 7 | 3 | 175.49 | 557.6 |
+| Pure damping | 10 | 21, 2, 2 | 2 | 78.90 | 491.6 |
+| Competing | 10 | 20, 0, 0 | 2 | 98.08 | 493.4 |
+| Pure damping | 12 | 3, 3, 21 | 2 | 90.34 | 522.8 |
+| Competing | 12 | 0, 0, 7 | 3 | 106.43 | 549.8 |
 
-The largest gap among all certified points was $1.04\times10^{-6}$ or less. The only point with a complete three-encoder sample was pure damping at $p=0$ for each size. Its absolute differences from the published curves were $3.86\times10^{-9}$ and $2.13\times10^{-9}$. Agreement at this stabilizer endpoint provides no test of the interior ensemble.
+The previous pair-only pilot had complete samples only at $p=0$ on the pure cut. The table below gives every additional complete strength, all on the pure cut. Differences use unrounded values. These SEMs describe just the three sampled encoders. They cannot establish agreement with the published ensembles.
 
-For the unsplit $N=12$ encoder 0, the first interior damping solve at $p=0.05$ spent 55.46 s in the restricted master and 0.94 s in pricing before the timeout. On the competing cut at $p=0$ these times were 73.96 and 0.14 s. Using the censored times as complete solves would understate their cost.
+| N | p | Retained | Pilot mean | SEM | Published mean | Difference |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 0.05 | 3 | 1.000550 | 0.000105 | 1.008728 | −0.008179 |
+| 12 | 0.05 | 3 | 1.000450 | 0.000223 | 1.005318 | −0.004868 |
+| 12 | 0.10 | 3 | 1.001939 | 0.000952 | 1.010208 | −0.008270 |
 
-#### Repeat with the two-term certificate and solver deadline
+The largest reported certificate gap was below $1.16\times10^{-6}$. Pure damping at $p=0$ gave 1 for both sizes. No competing-noise point had a complete sample. The extra completed competing sweep at $N=10$ was already symmetry-reduced and sensitive to shared CPU load.
 
-We repeated the same predeclared three-encoder pilot on four shared CPU cores with `--seconds 35`. The master now receives the remaining native time budget. The two sets of counts reflect both this change and variable load on the shared host.
-
-| Cut | N | Certified strengths | Censored sweeps | Wall (s) | Peak RSS (MiB) |
-| --- | ---: | --- | ---: | ---: | ---: |
-| Pure damping | 10 | 21, 1, 1 | 2 | 79.50 | 489.7 |
-| Competing | 10 | 19, 0, 0 | 3 | 106.00 | 498.6 |
-| Pure damping | 12 | 2, 1, 21 | 2 | 87.63 | 524.1 |
-| Competing | 12 | 0, 0, 8 | 3 | 106.91 | 548.9 |
-
-For $N=12$ encoder 0, the $p=0.05$ pure-damping certificate took 0.00394 s without an LP. The next point at $p=0.10$ reached the deadline after 32.65 s in the master and 1.60 s in pricing. At $p=0$ on the competing cut, 34.81 s went to the master and 0.14 s to pricing. The maximum gap among all returned certificates was below $1.04\times10^{-6}$. Only two of the twelve sweeps completed. Neither cut has a complete interior sample across all three encoders. Budgeting the 500 and 300 encoder averages still requires complete unsplit sweep timings.
+For $N=12$ encoder 0, pure damping at $p=0.10$ took 3.77 s, including 2.04 s in the master and 1.00 s in pricing. That point previously timed out. The next strength at $p=0.15$ consumed the remaining budget, including 29.29 s in the master and 1.38 s in pricing. Competing noise at $p=0$ reached the deadline with 34.80 s in the master and 0.16 s in pricing. No unsplit sweep completed. A full-run estimate for the 500 and 300 encoder samples remains open in [#99](https://github.com/tensorcircuit/TenCirLab/issues/99).

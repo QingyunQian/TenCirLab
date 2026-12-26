@@ -146,6 +146,17 @@ def load_arrays(path):
         return dict(archive)
 
 
+# (size, encoder) -> (damping grid index, Z masks) for independent primal checks.
+CHECKS = {
+    (10, 0): [(10, (18,))],
+    (10, 1): [(1, (4,))],
+    (10, 2): [(1, (11,))],
+    (12, 0): [(2, (7, 35))],
+    (12, 1): [(1, (11, 17)), (2, (11, 17))],
+    (12, 2): [(10, (2, 60))],
+}
+
+
 def verify_ensemble(out, n, source):
     for cut, index in (("rom", n // 2 - 3), ("mixed", n // 2 - 2)):
         reference = source[cut][index]
@@ -153,27 +164,33 @@ def verify_ensemble(out, n, source):
         lower, upper = data["lower"], data["upper"]
         valid = np.isfinite(lower)
         np.testing.assert_array_equal(valid, np.isfinite(upper))
-        mid = np.flatnonzero(np.isclose(data["p"], 0.5)).item()
         assert np.all(upper[valid] - lower[valid] <= 2e-6)
         assert np.all(upper[valid] >= lower[valid] - 1e-12)
         assert not np.any(valid & data["censored"])
         for seed in data["seeds"]:
             record = load_arrays(out / f"{cut}_{n}_seed{seed}.npz")
             rows = record["moments"]
-            np.testing.assert_allclose(rows[:, 0], data["success"][seed])
+            probability = data["success"][seed]
+            np.testing.assert_allclose(rows[:, 0] / (1 << (n // 2)), probability)
+            assert np.all((probability >= -1e-12) & (probability <= 1 + 1e-12))
+            if cut == "rom":
+                np.testing.assert_allclose(probability[0], 1.0, rtol=0, atol=1e-12)
             objective = (rows * record["witnesses"]).sum(axis=1)
             expected = rows[:, 0] * lower[seed]
             np.testing.assert_allclose(objective, expected, atol=1e-10, rtol=1e-10)
-            # At p=1/2 these encoders conserve Z strings with the given masks.
-            sample, flags = (0, (18,)) if n == 10 else (2, (2, 60))
-            if cut == "rom" and seed == sample and valid[seed, mid]:
-                lo, hi = sector_bounds(
-                    rows[mid] / rows[mid, 0], record["witnesses"][mid], flags
-                )
-                np.testing.assert_allclose(lo, lower[seed, mid], atol=1e-9, rtol=0)
-                assert lo - 1e-9 <= hi <= lo + 2e-6
-                assert lo <= upper[seed, mid] + 1e-9
-                print("Sector bounds", n, seed, lo, hi)
+            # At p=1/2 the masks are conserved. At smaller p only the
+            # witness is block diagonal. The primal pays for cross terms.
+            if cut == "rom":
+                for j, flags in CHECKS.get((n, seed), ()):
+                    if not valid[seed, j]:
+                        continue
+                    lo, hi = sector_bounds(
+                        rows[j] / rows[j, 0], record["witnesses"][j], flags
+                    )
+                    np.testing.assert_allclose(lo, lower[seed, j], atol=1e-9, rtol=0)
+                    assert lo - 1e-9 <= hi <= lo + 2e-6
+                    assert lo <= upper[seed, j] + 1e-9
+                    print("Sector bounds", n, seed, data["p"][j], lo, hi)
         np.testing.assert_array_equal(data["kept"], valid.sum(axis=0))
         eligible = data["success"] > 1e-12
         complete = (eligible == valid).all(axis=0) & valid.any(axis=0)
