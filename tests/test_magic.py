@@ -250,3 +250,38 @@ def test_unsplit_master_requires_larger_stabilizer_supports():
         cert = solver.certificate(_expectations(rho))
         assert solver.stats.largest_block == 5
         np.testing.assert_allclose([cert.lower, cert.upper], 1, atol=2e-6, rtol=0)
+
+
+def test_dense_phase_orbits_and_next_objective():
+    # In the real frame |v>=(2,1,...,1)/sqrt(35). A tight witness is
+    # (2|0><s| + 2|s><0| - I)/3 with s the unnormalized all-ones vector.
+    # Apply S on every qubit and CZ on the two low bits.
+    indices = np.arange(32)
+    ket = 1j ** np.bitwise_count(indices) * (-1.0) ** ((indices & 3) == 3)
+    ket[0] = 2
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        solver = RobustnessSolver(5)
+        # X on every qubit moves the exceptional amplitude. Reusing
+        # the previous orbit constraints would restrict the wrong state.
+        for state in (ket, ket[::-1]):
+            moments = _expectations(np.outer(state, state.conj()) / 35)
+            cert = solver.certificate(moments)
+            np.testing.assert_allclose(
+                [cert.lower, cert.upper, cert.witness @ moments],
+                229 / 105,
+                atol=2e-6,
+                rtol=0,
+            )
+
+
+def test_dense_mixture_certificate():
+    # Each qubit mixes the +X and +Z stabilizers with white noise.
+    x, z = np.indices((32, 32))
+    moments = np.where(x & z, 0.0, 0.22 ** np.bitwise_count(x | z)).ravel()
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        solver = RobustnessSolver(5)
+        cert = solver.certificate(moments)
+        assert solver.stats.largest_block == 5 and solver.stats.pricing_calls > 0
+        np.testing.assert_allclose(
+            [cert.lower, cert.upper, cert.witness @ moments], 1.0, atol=2e-6, rtol=0
+        )
