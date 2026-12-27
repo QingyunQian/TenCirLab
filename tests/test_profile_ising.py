@@ -84,6 +84,25 @@ def test_xprof_named_launch_and_conditional_copy():
     ]
     assert device_times(events, 0, 12) == Timings(6, 5, 5, 2, 2, 1, 1)
 
+    predicate = {
+        "hlo_op": "conditional.0",
+        "scope_range_id": "a",
+        "memcpy_details": "size:4",
+    }
+    events.extend(
+        [
+            event(1, "MemcpyD2H", 6, 1, 14, **predicate),
+            event(1, "MemcpyD2H", 7, 1, 15, **predicate),
+            event(2, "cuStreamSynchronize", 5, 2, 16, scope_range_id="a"),
+            event(2, "cuStreamSynchronize", 6, 2, 17, context=2, scope_range_id="a"),
+            event(1, "void geqr2_batch_kernel<double>", 1, 2, 18),
+            event(1, "void geqr2_batch_kernel<double>", 3, 4, 19),
+            event(2, "void geqr2_batch_kernel<double>", 2, 8, 19),
+        ]
+    )
+    times = device_times(events, 0, 12)
+    assert (times.pairs, times.kernels, times.median_us) == (1, 2, 3)
+
 
 def test_published_width_128_cost():
     hours = transfer_hours(128, {4: 43.13, 1: 10.79})

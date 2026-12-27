@@ -7,6 +7,7 @@ Use --report TRACE.json.gz on a CPU host to summarize the saved XProf events.
 """
 
 import argparse
+from collections import Counter
 import gzip
 import json
 from pathlib import Path
@@ -61,11 +62,19 @@ class Timings(NamedTuple):
     sync: float | None
     predicates: int
     waits: int
+    kernels: int = 0
+    median_us: float | None = None
+    pairs: int = 0
 
 
 def correlation(event):
     args = event.get("args", {})
     return args.get("context_id"), args.get("correlation_id")
+
+
+def scope(event):
+    args = event.get("args", {})
+    return args.get("context_id"), args.get("scope_range_id")
 
 
 def device_times(events, start, stop, *, cpu=False):
@@ -85,6 +94,8 @@ def device_times(events, start, stop, *, cpu=False):
     all_work, qr, geqrf, host = [], [], [], []
     kernel_ids = set()
     predicates = 0
+    durations = []
+    copies, synchronizations = Counter(), Counter()
     for event in events:
         if event.get("ph") != "X":
             continue
@@ -105,7 +116,12 @@ def device_times(events, start, stop, *, cpu=False):
         elif event["name"].startswith("MemcpyD2H"):
             if event.get("args", {}).get("hlo_op", "").startswith("conditional"):
                 predicates += 1
+                details = event["args"].get("memcpy_details", "")
+                if "size:4" in details.split() and None not in scope(event):
+                    copies[scope(event)] += 1
         elif not event["name"].startswith(("Memcpy", "Memset")):
+            if "geqr2_batch_kernel" in event["name"]:
+                durations.append(event["dur"])
             key = correlation(event)
             if key[1] is not None:
                 kernel_ids.add(key)
@@ -126,6 +142,8 @@ def device_times(events, start, stop, *, cpu=False):
             launches.append(interval)
         if runtime and "synchronize" in name:
             waits.append(interval)
+            if event["name"] == "cuStreamSynchronize":
+                synchronizations[scope(event)] += 1
     busy = covered(all_work)
 
     def exposed(calls):
@@ -141,6 +159,9 @@ def device_times(events, start, stop, *, cpu=False):
         exposed(waits),
         predicates,
         len(waits),
+        len(durations),
+        median(durations) if durations else None,
+        sum((copies & synchronizations).values()),
     )
 
 
@@ -174,6 +195,13 @@ def report_trace(path):
         if not cpu:
             print("GPU coverage", share(times.busy or None))
             print("conditional D2H copies", times.predicates, "host waits", times.waits)
+            print("4-byte predicate/wait pairs", times.pairs)
+            if times.kernels:
+                print(
+                    "geqr2_batch_kernel",
+                    times.kernels,
+                    f"median {times.median_us:g} us",
+                )
             for label, us in (("launch", times.launch), ("synchronize", times.sync)):
                 print(label, "outside recorded GPU work", share(us))
         print("QR-labelled share", share(times.qr or None))
