@@ -307,16 +307,19 @@ The table uses certified lower bounds. Times and gaps refer to encoder 0. The me
 
 #### Repeating the competing-noise pilot and checking its certificates
 
-Run from the repository root on a CPU host. The output directory is separate from the 35 s pilot. Each command generates moments from the seeded encoders, solves the competing cut alone and writes `mixed_N_seedS.npz` (moments, witnesses, available signed decompositions) and `mixed_N.npz` (grid, bounds, success probabilities, censoring, timings, means and SEMs).
+Run from the repository root on a CPU host. The output directory is separate from the 35 s pilot. For each size, the first command generates moments from the seeded encoders, solves the competing cut alone and writes `mixed_N_seedS.npz` (moments, witnesses, available signed decompositions) and `mixed_N.npz` (grid, bounds, success probabilities, censoring, timings, means and SEMs).
 
 ```sh
-export PYTHONPATH="$PWD" JAX_PLATFORMS=cpu
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" JAX_PLATFORMS=cpu
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
 paper=reproductions/2026_noisy_circuit_magic
 for n in 10 12; do
     python "$paper/main.py" --ensemble "$n" --cut mixed --count 3 --seconds 6100 --out mixed_pilot
     python "$paper/verify.py" --ensemble "$n" --cut mixed --full --out mixed_pilot
 done
 ```
+
+Use single-threaded BLAS throughout, including during Python startup. On the same four-core CPU host, setting `OPENBLAS_NUM_THREADS=4` led to HiGHS `Unknown` for $N=12$, encoder 1 at $p=0.90$ and left the final two strengths incomplete. With one BLAS thread, the solver certified all 20 strengths for this encoder. The input moments agreed exactly.
 
 The solver budget is per encoder, starting after moment generation. The historical $N=12$ runs used separate 6,100, 1,320 and 420 s limits. The uniform limit above leaves room for load variation. With `--cut both` (the default), failure to finish a pure-damping sweep does not block the competing cut. Timeouts and HiGHS `Unknown` mark the first unfinished point in separate `censored` and `unknown` arrays. Unfinished and unvisited bounds and witnesses remain NaN. A mean is available only when all eligible encoders at that strength have certificates.
 

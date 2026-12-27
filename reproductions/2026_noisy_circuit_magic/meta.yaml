@@ -46,7 +46,8 @@ paper_scale: >-
   At k=4,5,6 a full warm pricing pass took 0.0024, 0.087 and 14.1 s on four
   cores. At k=6 it covered 315,057,600 states with 456 MiB peak process RSS.
   The competing-noise pilot certified all 20 strengths for each of three
-  seeded encoders at each size. Four-core solves from saved moments took
+  seeded encoders at each size. Four-core solves from saved moments
+  with single-threaded BLAS took
   22.73, 184.13 and 157.17 s at N=10 (620.5 MiB maximum peak RSS).
   At N=12 they took 2,156.13, 466.74 and 50.72 s (1,438.0 MiB maximum
   peak RSS), reaching six, five and four logical qubits respectively.
