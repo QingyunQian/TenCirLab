@@ -247,7 +247,13 @@ the preceding cutoff checks. Initialization is timed separately.
 | 8 | 4.35 | 29.33 | 19.50 | 1,455,208 |
 | 32 | 15.31 | 336.22 | 304.75 | 2,030,808 |
 
-This measures a two-sample step. The reference plots still use tied
+The two-sample warm step gives $170 \times 45{,}000 \times 304.75 / (2 \times 3600) \simeq 324{,}000$ four-core wall hours for the streamed float64 path.
+This assumes linear scaling at the same throughput, with no gain from
+larger batches or additional workers. It excludes compilation and
+initialization. The earlier 115,000–128,000 hour projection extrapolated
+from smaller lattices with the unstreamed complex estimator.
+
+The reference plots still use tied
 parameters. The 170 updates of 45,000 sweeps, multiworker throughput
 and the full cutoff-200 reference remain open in #142.
 

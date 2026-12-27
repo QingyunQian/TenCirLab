@@ -10,7 +10,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.linalg import eigsh
 
 from figures import TRI_ED, TRI_PEPS, KAGOME
-from main import cutoff_errors, kagome, operator, optimize, square
+from main import cutoff_errors, heisenberg_start, kagome, operator, optimize, square
 from tencirlab import vmc
 from tencirlab.peps import PEPS, BoundaryMPS
 from tencirlab._reproduction_io import add_output_argument, output_directory
@@ -181,7 +181,11 @@ def untied_step_check():
         )
 
     theta, samples, _, hist = run(True)
-    _, reference, _, energies = run(False)
+    complex_theta, reference, _, energies = run(False)
+    initial = heisenberg_start(model)
+    update = theta - initial
+    assert np.isfinite(update).all() and np.any(update)
+    np.testing.assert_allclose(update, complex_theta - initial, atol=1e-10, rtol=1e-10)
     assert theta.shape == (model.nparams,) and np.isfinite(hist).all()
     np.testing.assert_array_equal(samples, reference)
     np.testing.assert_allclose(hist, energies, atol=1e-10, rtol=1e-10)

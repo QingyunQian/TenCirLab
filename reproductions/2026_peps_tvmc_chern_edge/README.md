@@ -113,13 +113,28 @@ The following complex128 sweep timings are historical: they used the fused initi
 | 24 | 8 | 0.367 | 0.23 |
 | 32 | 8 | 0.529 | 0.39 |
 
-With the factorized fit, a batch of eight at χ=16 on the consumer GPU took 0.166 s for the sweep and 0.159 s for the estimators per sample. FP64 throughput on that card is far below the paper's, so the cost per step is measured below on a 141 GB H200 instead.
+With the factorized fit, a batch of eight at χ=16 on the consumer GPU took 0.166 s for the sweep and 0.159 s for the estimators per sample. The historical H200 results below used a different estimator implementation.
 
 ## Paper-scale cost
 
-The following complex128 measurements use one H200 (141 GB) at the Figure 2 scale: 12×12, D=4, 28,224 parameters, χ=16, 96 fermions and up to 192 hops per configuration. The state is a random PEPS. Kernels are warm and compiled, timings are synchronized, and each value is the median of two or three repetitions. One velocity call is one RK stage: one sequential sweep, the streamed SR moments at an estimator block of 256 samples, and the dense Cholesky solve. The sweep uses batches of 1,024 chains.
+### Streamed hopping ratios
 
-| Unit | Before | Now |
+At 12×12, D=4, χ=16 and 96 fermions, the streamed estimator contracts one hop at a time within each band. A vectorized batch can run up to the largest hop count in each band across its configurations. The following is a **CPU** comparison of scores and local energy only, with identical complex128 inputs and four pinned cores. Each process compiled once, ran one warm-up, then synchronized each of three timed batches.
+
+| Estimator, batch 16 | Median per batch | Peak process RSS | XLA temporary storage |
+| --- | ---: | ---: | ---: |
+| Vectorized hops (`87ecb62`) | 47.43 s | 4.53 GiB | 3.89 GiB |
+| Streamed bands | 45.79 s | 0.95 GiB | 0.38 GiB |
+
+To repeat, draw `PEPS(12, 12, 4).random_parameters` with JAX key 17. Use key 18 for a uniform array of shape `(16, 144)`, apply `argsort(axis=1) < 96` and cast to int32. JIT a vmap over configurations using `vmc.connected` with the Hofstadter hopping operator and 192 slots, followed by `BoundaryMPS.estimators` and the local-energy dot product. Relative two-norm differences were $1.5\times10^{-11}$ for scores and $8.9\times10^{-12}$ for local energies.
+
+At this batch rate alone, 1,200 steps × 4 stages × 2,560 batches per stage would cost about **156,300 four-core wall hours** for the estimators. This assumes constant throughput and excludes sampling, SR reduction, the solve, preparation and compilation. CPU RSS and compiler storage do not measure GPU memory. A matched GPU batch comparison and a current full-stage GPU estimate remain open.
+
+### Historical GPU measurements
+
+The following complex128 measurements used one H200 (141 GB) at the Figure 2 scale: 12×12, D=4, 28,224 parameters, χ=16, 96 fermions and up to 192 hops per configuration. The state is a random PEPS. Kernels are warm and compiled, timings are synchronized, and each value is the median of two or three repetitions. One velocity call is one RK stage: one sequential sweep, the streamed SR moments at an estimator block of 256 samples, and the dense Cholesky solve. The sweep uses batches of 1,024 chains.
+
+| Unit | Before column reuse | With column reuse, before streaming |
 | --- | ---: | ---: |
 | Velocity, 40,960 samples | 154.8 s, 30.9 GiB | 102.4 s, 26.1 GiB |
 | Velocity, 40,960 samples, block 512, sweep batch 2,048 | | 88.3 s, 42.5 GiB |
@@ -128,6 +143,6 @@ The following complex128 measurements use one H200 (141 GB) at the Figure 2 scal
 | Scores and local energy per sample, block 256 | 2.64 ms | 1.43 ms |
 | Dense 28,224² Cholesky solve | 0.60 s, 17.9 GiB | unchanged |
 
-Before this change, each hopping ratio contracted all 12 columns of its band and the scores differentiated whole band contractions. Now the left and right in-band column environments of every band are built once per configuration. A ratio contracts two columns between them. A vertical exchange flips the swap signs of all sites to its left. For parity-even tensors this is one sign per value of the open up bond of the left environment, so the same left environment serves it. The score of a site is the band's derivative at that site, which the same environments give, and `BoundaryMPS.estimators` shares them between ratios and scores. Before the exact boundary initialization, ratios and scores agreed with the previous implementation to 10⁻¹⁴ in relative terms, and a χ=8 test-scale run reproduced the previous densities to 7 × 10⁻¹⁵. The sweep reuses the same sign identity and drops its second, sign-flipped left environment.
+Before column reuse, each hopping ratio contracted all 12 columns of its band and the scores differentiated whole band contractions. In the second version the left and right in-band column environments of every band were built once per configuration. A ratio contracts two columns between them. A vertical exchange flips the swap signs of all sites to its left. For parity-even tensors this is one sign per value of the open up bond of the left environment, so the same left environment serves it. The score of a site is the band's derivative at that site, which the same environments give, and `BoundaryMPS.estimators` shares them between ratios and scores. Before the exact boundary initialization, ratios and scores agreed with the previous implementation to 10⁻¹⁴ in relative terms, and a χ=8 test-scale run reproduced the previous densities to 7 × 10⁻¹⁵. The sweep reuses the same sign identity and drops its second, sign-flipped left environment.
 
-The velocity is linear in the sample count. One RK4 step takes four velocity calls, about 410 s, against the paper's 399 s per step on a 141 GB GPU, or 1.03 times the paper's cost. The 1,200 steps of Figure 2 then take about 5.7 single-GPU days, against the paper's 5.5. With an estimator block of 512 and a sweep batch of 2,048, a step takes about 353 s, 0.89 times the paper's cost, and the run about 4.9 single-GPU days, with a 42.5 GiB device peak. The paper itself needs more than the two-day reference budget, so cost per step is the measure here. Of the 2.5 ms per sample and stage, about 1.4 ms are the estimators and most of the rest is the sweep. The environments, at about 1 ms per sample, are now the largest single part of the estimators. At χ=32 and batch 256, before this change, the sweep took 8.5 ms and the estimators 12.9 ms per sample, with a 94.7 GiB peak. Before this change, one RK4 step took about 620 s on the H200, 1.55 times the paper's cost. The earlier consumer-GPU projection of 0.62 GPU-days per step is about 130 times the current H200 measurement.
+For that historical implementation, velocity time scaled approximately linearly with sample count. One RK4 step took four velocity calls, about 410 s, against the paper's 399 s per step on a 141 GB GPU, or 1.03 times the paper's cost. The 1,200 steps of Figure 2 then projected to about 5.7 single-GPU days, against the paper's 5.5. With an estimator block of 512 and a sweep batch of 2,048, a step projected to about 353 s, 0.89 times the paper's cost, and the run about 4.9 single-GPU days, with a 42.5 GiB device peak. The paper itself needs more than the two-day reference budget, so cost per step is the measure here. Of the 2.5 ms per sample and stage, about 1.4 ms are the estimators and most of the rest is the sweep. The environments, at about 1 ms per sample, are now the largest single part of the estimators. At χ=32 and batch 256, before this change, the sweep took 8.5 ms and the estimators 12.9 ms per sample, with a 94.7 GiB peak. Before this change, one RK4 step took about 620 s on the H200, 1.55 times the paper's cost. The earlier consumer-GPU projection of 0.62 GPU-days per step is about 130 times the historical H200 measurement.

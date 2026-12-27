@@ -53,7 +53,8 @@ paper_scale: >-
   sequential and 183.7 h random (1.12 GiB peak RSS); also measuring the
   16-pair M² on every sweep brings this to 57.3 h sequential and 204.3 h
   random. Fig. 2 uses 32×32, D=8, Dc=24 (7,496,192 independent parameters)
-  for 170 updates of 45,000 sweeps. A compiled full Eq. (10) step (sweep plus
+  for 170 updates of 45,000 sweeps. The historical pre-streaming estimate used
+  a compiled full Eq. (10) step (sweep plus
   BoundaryMPS.estimators scores/local energy plus O(P) vmc.energy_gradient
   accumulation in complex128) with independent site tensors at D=4, Dc=12
   takes 0.0239 s at 4×4 (P=3,200, 0.40 GiB), 0.121 s at 8×8 (P=21,632,
@@ -78,7 +79,10 @@ paper_scale: >-
   on four shared CPU cores, simple-update initialization took 15.31 s.
   A two-chain step including the sweep, estimators, streamed energy gradient
   and sign update took 336.22 s including compilation and 304.75 s warm,
-  with 2,030,808 KiB peak process RSS. This is a two-sample measurement.
+  with 2,030,808 KiB peak process RSS. At the measured 304.75 s per
+  two samples, 170 x 45,000 samples would take about 324,000 four-core
+  wall hours at constant throughput, with no batching or worker speedup.
+  This extrapolation excludes initialization and compilation.
   GPU and multiworker throughput remain open in #142.
 outputs:
   - {target: "Figure 1 · Random and sequential visits", path: outputs/figure1.png}
