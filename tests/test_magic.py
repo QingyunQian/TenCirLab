@@ -5,6 +5,7 @@ from math import comb
 
 import jax.numpy as jnp
 import numpy as np
+import pytest
 from scipy import sparse
 from scipy.optimize import linprog
 import tensorcircuit as tc
@@ -13,6 +14,7 @@ from tencirlab._stabilizer_check import (
     _expectations,
     clifford_orbit_atoms,
     sector_bounds,
+    signed_bound,
 )
 from tencirlab._stabilizer_lp import _face_cost, _six_price, dense_lp
 from tencirlab.magic import (
@@ -364,7 +366,7 @@ def test_dense_restart_changes_active_signs():
         for z in (0.1, -0.08):
             p = np.zeros(128)
             p[::32] = [1.0, 0.6, 0.6, z]
-            witness, upper, warm = dense_lp(
+            witness, upper, warm, primal = dense_lp(
                 p,
                 sparse.eye(128, format="csr"),
                 groups,
@@ -375,6 +377,13 @@ def test_dense_restart_changes_active_signs():
                 warm,
             )
             assert warm is not None
+            atoms, mass = primal
+            np.testing.assert_allclose(
+                np.abs(mass).sum() + np.abs(p - atoms.T @ mass).sum(),
+                upper,
+                rtol=0,
+                atol=1e-12,
+            )
             assert np.max(np.abs(rows(np.arange(192)) @ witness)) <= 1 + 1e-10
             np.testing.assert_allclose(
                 [p @ witness, upper], 1.2 + abs(z), rtol=0, atol=2e-6
@@ -420,3 +429,24 @@ def test_primal_refit_charges_out_of_face_residual():
         np.testing.assert_allclose(
             _face_cost(p, rows, w, stats), 1.20001, atol=1e-10, rtol=0
         )
+
+
+def test_independent_certificate_checks():
+    # |00> and |11> have a common positive ZZ and opposite single-site Z.
+    labels = np.tile(np.arange(4), (2, 1))
+    signs = np.array([[1, 1, 1, 1], [1, -1, -1, 1]])
+    weights = np.array([1.125, -0.125])
+    p = np.zeros(16)
+    p[:4] = weights @ signs
+    p[5] = 0.03125
+    assert signed_bound(p, labels, signs, weights) == 1.28125
+    signs[1, 3] = -1
+    with pytest.raises(AssertionError):
+        signed_bound(p, labels, signs, weights)
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        solver = RobustnessSolver(2)
+        witness = np.eye(16)[0]
+        assert solver.check_witness(witness) == 1
+        witness[3] = 0.125
+        with pytest.raises(ValueError, match="Infeasible"):
+            solver.check_witness(witness)

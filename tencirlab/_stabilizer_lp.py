@@ -78,7 +78,7 @@ def _cost(target, rows, coefficients, polish):
         delta = linalg.cho_solve(factor, residual, check_finite=False)
         coefficients = coefficients + weights * (rows @ delta)
         residual = target - rows.T @ coefficients
-    return np.abs(coefficients).sum() + np.abs(residual).sum()
+    return np.abs(coefficients).sum() + np.abs(residual).sum(), coefficients
 
 
 def _face_cost(target, rows, witness, stats):
@@ -381,7 +381,8 @@ def dense_lp(
         stats.check_time()
         mu = np.mean(weights * slack)
         if peak <= 1 + 1e-6:
-            upper = error + _cost(target, rows, weights[0] - weights[1], mu < 1e-8)
+            cost, polished = _cost(target, rows, weights[0] - weights[1], mu < 1e-8)
+            upper = error + cost
             witness = (lift @ x) / max(1.0, peak)
             if (
                 refit
@@ -398,7 +399,7 @@ def dense_lp(
                     if six
                     else None
                 )
-                return witness, upper, state
+                return witness, upper, state, (rows, polished) if six else None
         # Hand a stalled master back to simplex, never accept a wider gap.
         if mu < 1e-15:
             break

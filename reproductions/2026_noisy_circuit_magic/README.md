@@ -220,30 +220,7 @@ For $N=10$ a separate pass over all 2,423,520 stabilizers for each of the 60 wit
 | 0.90 | 1.004097 | 0.002795 | 1.016735 | -0.012637 |
 | 0.95 | 1.003362 | 0.001705 | 1.010197 | -0.006835 |
 
-To repeat the extended solves after the pilot, run the following from the reproduction directory with the repository on `PYTHONPATH`. Run one pair at a time in a fresh process for comparable memory readings. A solver failure such as `Unknown` propagates as a `RuntimeError`.
-
-~~~python
-from time import perf_counter
-
-import jax
-import numpy as np
-
-from tencirlab.magic import RobustnessSolver
-
-jax.config.update("jax_enable_x64", True)
-for n, seed in ((10, 0), (10, 1), (10, 2), (12, 0), (12, 2), (12, 1)):
-    with np.load(f"ensemble_output/mixed_{n}_seed{seed}.npz") as record:
-        moments = record["moments"]
-    solver = RobustnessSolver(n // 2)
-    deadline = perf_counter() + 420
-    for j, row in enumerate(moments):
-        try:
-            cert = solver.certificate(row / row[0], deadline=deadline)
-        except TimeoutError:
-            print(n, seed, j, "timeout", solver.stats)
-            break
-        print(n, seed, j, cert.lower, cert.upper, solver.stats)
-~~~
+For a seeded run that produces a verifier archive, see [Repeating the competing-noise pilot and checking its certificates](#repeating-the-competing-noise-pilot-and-checking-its-certificates) below.
 
 At $p=0.05$ both previously censored $N=10$ states have rank 32 and no conserved nonidentity Pauli. They have 1,023 and 1,024 moments with magnitude above $10^{-12}$, respectively. Both certificates use the full five-qubit problem.
 
@@ -328,7 +305,22 @@ The table uses certified lower bounds. Times and gaps refer to encoder 0. The me
 | 0.90 | 1.000928956 | 9.83e-07 | 80.33 | 3 | 1.009416 | 0.005508 | 1.005805 | +0.003610 |
 | 0.95 | 1.000498842 | 1.63e-06 | 100.40 | 3 | 1.005034 | 0.003467 | 1.003736 | +0.001298 |
 
-To repeat the extended sweeps, use the loop above with a fresh solver per encoder and a deadline of 6,100 s for encoder 0, 1,320 s for encoder 1 and 420 s for encoder 2. These deadlines apply to the entire sweep. Encoder 2 reuses the earlier four-qubit baseline. The 35 s pilot remains a separate censored measurement.
+#### Repeating the competing-noise pilot and checking its certificates
+
+Run from the repository root on a CPU host. The output directory is separate from the 35 s pilot. Each command generates moments from the seeded encoders, solves the competing cut alone and writes `mixed_N_seedS.npz` (moments, witnesses, available signed decompositions) and `mixed_N.npz` (grid, bounds, success probabilities, censoring, timings, means and SEMs).
+
+```sh
+export PYTHONPATH="$PWD" JAX_PLATFORMS=cpu
+paper=reproductions/2026_noisy_circuit_magic
+for n in 10 12; do
+    python "$paper/main.py" --ensemble "$n" --cut mixed --count 3 --seconds 6100 --out mixed_pilot
+    python "$paper/verify.py" --ensemble "$n" --cut mixed --full --out mixed_pilot
+done
+```
+
+The solver budget is per encoder, starting after moment generation. The historical $N=12$ runs used separate 6,100, 1,320 and 420 s limits. The uniform limit above leaves room for load variation. With `--cut both` (the default), failure to finish a pure-damping sweep does not block the competing cut. Timeouts and HiGHS `Unknown` mark the first unfinished point in separate `censored` and `unknown` arrays. Unfinished and unvisited bounds and witnesses remain NaN. A mean is available only when all eligible encoders at that strength have certificates.
+
+The optional `--full` pass is outside CI. It uses a fresh solver to scan every certified competing witness against all 2,423,520 or 315,057,600 stabilizers in the original Pauli frame, accepting a maximum absolute overlap up to $1+10^{-10}$. It checks the objective against the normalized moments. For each unrestricted six-qubit interior-point solution, the archive includes the signed Pauli support of each stabilizer and the final polished weights. The verifier checks closure including multiplication phases, reconstructs the moments and charges the full one-norm of the residual on top of the absolute weight sum. The reconstructed upper bound must agree within $10^{-10}$. For encoder 0 it requires these proofs at certified $p=0.05$ and $0.10$, respectively the cold solve and its warm restart. A censored run can validate its prefix only. Check that each of the 20 strengths retained all three encoders before comparing full-pilot means.
 
 For a planning estimate only, [#99](https://github.com/tensorcircuit/TenCirLab/issues/99) reports 145 unsplit encoders, 103 reaching five qubits and 52 reaching at most four at $p=0.5$. Assigning the respective sweep times above to these classes gives about 101 four-core wall hours for 300 encoders. Applying the observed three-sweep average at $N=10$ gives about 16.9 four-core wall hours for 500. These estimates cover the competing cut from saved moments only. The sample counts on this cut are assumptions. One timing per class cannot establish the cost distribution or a safe production limit.
 

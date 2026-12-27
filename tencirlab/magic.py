@@ -237,6 +237,10 @@ def _diagonal_frame(d, paulis, leading):
     return _observables(d, frame, (divmod(a, d) for a in range(d * d)))
 
 
+class IncompleteSolve(RuntimeError):
+    """The LP solver stopped with unknown status and no certificate."""
+
+
 @dataclass(frozen=True)
 class RobustnessCertificate:
     """Feasible Pauli witness, its objective and a primal upper bound."""
@@ -244,6 +248,9 @@ class RobustnessCertificate:
     witness: np.ndarray
     lower: float
     upper: float
+    # Unprojected six-qubit masters retain the actual polished primal proof.
+    primal: tuple[sparse.csr_matrix, np.ndarray] | None = None
+    restarted: bool = False
 
 
 @dataclass
@@ -441,6 +448,15 @@ class RobustnessSolver:
             ),
             shape=(len(ids), self.dimension**2),
         )
+
+    def check_witness(self, witness: np.ndarray, tolerance: float = 1e-10) -> float:
+        """Scan the original stabilizer frame until a violation or exhaustion."""
+        if not np.isfinite(witness).all():
+            raise ValueError("Nonfinite stabilizer witness")
+        violations, peak = self._scan(witness, tolerance, self.groups)
+        if violations.size:
+            raise ValueError(f"Infeasible stabilizer witness: overlap {peak}")
+        return peak
 
     def _price(self, dual, tolerance=1e-8):
         """Prefer sparse cuts, but accept a witness only after the full scan."""
@@ -779,7 +795,8 @@ class RobustnessSolver:
             self.stats.master += perf_counter() - start - (self.stats.pricing - pricing)
         if result is None:
             return None
-        witness, upper, self._warm = result
+        restarted = self._warm is not None
+        witness, upper, self._warm, primal = result
         if frame is not None:
             _, _, indices, signs = frame
             original = np.empty_like(witness)
@@ -790,7 +807,9 @@ class RobustnessSolver:
             witness = np.zeros_like(paulis)
             witness[0] = lower = 1.0
         self.witness = witness
-        return RobustnessCertificate(witness, lower, max(lower, upper))
+        return RobustnessCertificate(
+            witness, lower, max(lower, upper), primal, restarted
+        )
 
     def _aligned_certificate(self, paulis):
         # A gap in the moments is only a routing heuristic. The Clifford
@@ -878,6 +897,8 @@ class RobustnessSolver:
             self.stats.master += perf_counter() - start
             if self.master.getModelStatus() == highspy.HighsModelStatus.kTimeLimit:
                 raise TimeoutError("robustness sweep budget exhausted")
+            if self.master.getModelStatus() == highspy.HighsModelStatus.kUnknown:
+                raise IncompleteSolve("HiGHS returned Unknown")
             if self.master.getModelStatus() != highspy.HighsModelStatus.kOptimal:
                 raise RuntimeError(
                     self.master.modelStatusToString(self.master.getModelStatus())

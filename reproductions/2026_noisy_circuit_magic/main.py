@@ -21,7 +21,7 @@ from stim import Tableau  # pylint: disable=no-name-in-module
 import tensorcircuit as tc
 
 from figures import draw
-from tencirlab.magic import RobustnessSolver, certified_ensemble
+from tencirlab.magic import IncompleteSolve, RobustnessSolver, certified_ensemble
 from tencirlab._reproduction_io import add_output_argument, output_directory
 from tencirlab.stabilizer_codes import (
     channel_paths,
@@ -315,11 +315,13 @@ def simulate(scale):
     return values
 
 
-def ensemble(out, n, count, seconds):
-    """Run a predeclared seed prefix on both published grids, with warm starts."""
+def ensemble(out, n, count, seconds, selected):
+    """Run a predeclared seed prefix on the selected grids, with warm starts."""
     solver = RobustnessSolver(n // 2)
     grid = np.linspace(0, 1, 21)
     for cut, alpha, p in (("rom", 0.0, grid), ("mixed", ALPHA, grid[:-1])):
+        if selected not in ("both", cut):
+            continue
         start = perf_counter()
         transfer = transfers(p, alpha)
         shape = (count, len(p))
@@ -327,6 +329,7 @@ def ensemble(out, n, count, seconds):
         upper = np.full(shape, np.nan)
         success = np.empty(shape)
         censored = np.zeros(shape, bool)
+        unknown = np.zeros(shape, bool)
         timing = np.zeros((*shape, 3))
         largest = np.zeros(shape, int)
         peaks = np.zeros(count)
@@ -337,12 +340,16 @@ def ensemble(out, n, count, seconds):
             success[seed] = moments[:, 0] / (1 << (n // 2))
             solver.reset()
             witnesses = np.full_like(moments, np.nan)
+            proofs = {}
             deadline = perf_counter() + seconds
             for j in np.flatnonzero(success[seed] > 1e-12):
                 row = moments[j] / moments[j, 0]
                 tick = perf_counter()
                 try:
                     cert = solver.certificate(row, deadline=deadline)
+                except IncompleteSolve:
+                    unknown[seed, j] = True
+                    break
                 except TimeoutError:
                     censored[seed, j] = True
                     break
@@ -355,12 +362,22 @@ def ensemble(out, n, count, seconds):
                     largest[seed, j] = solver.stats.largest_block
                 lower[seed, j], upper[seed, j] = cert.lower, cert.upper
                 witnesses[j] = cert.witness
+                if cert.primal is not None:
+                    atoms, weights = cert.primal
+                    shape_atoms = (len(weights), solver.dimension)
+                    proofs[f"labels_{j}"] = atoms.indices.reshape(shape_atoms)
+                    proofs[f"signs_{j}"] = atoms.data.reshape(shape_atoms).astype(
+                        np.int8
+                    )
+                    proofs[f"weights_{j}"] = weights
+                    proofs[f"restarted_{j}"] = cert.restarted
             elapsed[seed] = perf_counter() - before
             peaks[seed] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
             np.savez_compressed(
                 out / f"{cut}_{n}_seed{seed}.npz",
                 moments=moments,
                 witnesses=witnesses,
+                **proofs,
             )
             print(
                 cut,
@@ -370,6 +387,8 @@ def ensemble(out, n, count, seconds):
                 np.isfinite(lower[seed]).sum(),
                 "timeout",
                 p[censored[seed]],
+                "unknown",
+                p[unknown[seed]],
                 "seconds",
                 elapsed[seed],
                 flush=True,
@@ -384,6 +403,7 @@ def ensemble(out, n, count, seconds):
             upper=upper,
             success=success,
             censored=censored,
+            unknown=unknown,
             largest_block=largest,
             solve_master_pricing=timing,
             elapsed=elapsed,
@@ -400,6 +420,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scale", choices=SCALES, default="default")
     parser.add_argument("--ensemble", type=int, choices=(10, 12))
+    parser.add_argument("--cut", choices=("rom", "mixed", "both"), default="both")
     parser.add_argument("--count", type=int, default=3)
     parser.add_argument("--seconds", type=float, default=120)
     add_output_argument(parser)
@@ -409,7 +430,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     configure()
     if args.ensemble:
-        ensemble(out, args.ensemble, args.count, args.seconds)
+        ensemble(out, args.ensemble, args.count, args.seconds, args.cut)
         return
     values = simulate(args.scale)
     np.savez_compressed(out / "observables.npz", **values)

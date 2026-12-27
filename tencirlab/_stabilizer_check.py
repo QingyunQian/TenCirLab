@@ -1,4 +1,4 @@
-"""Independent small-sector checks for signed stabilizer decompositions."""
+"""Independent checks for signed stabilizer decompositions."""
 
 from functools import lru_cache
 
@@ -124,3 +124,32 @@ def sector_bounds(
         assert primal.success, primal.message
         upper += np.abs(primal.x).sum() + np.abs(columns @ primal.x - target).sum()
     return lower, upper
+
+
+def signed_bound(target, labels, signs, weights):
+    """Validate full stabilizer groups and charge the unrepresented Pauli residual."""
+    d = len(labels[0])
+    assert labels.shape == signs.shape == (len(weights), d)
+    assert d * d == target.size and np.all(labels[:, -1] < target.size)
+    assert np.all(np.diff(labels, axis=1) > 0) and np.all(labels[:, 0] == 0)
+    assert np.all(signs[:, 0] == 1) and np.all(np.abs(signs) == 1)
+    # Each signed group must close under multiplication, including the
+    # phase from commuting the Z mask of the first factor past the next X.
+    x, z = np.divmod(labels, d)
+    phase = np.bitwise_count(x & z).astype(int) + 1 - signs
+    for j in range(d):
+        product = labels[:, j, None] ^ labels
+        order = np.argsort(product, axis=1)
+        np.testing.assert_array_equal(
+            np.take_along_axis(product, order, axis=1), labels
+        )
+        power = phase[:, j, None] + phase + 2 * np.bitwise_count(z[:, j, None] & x)
+        np.testing.assert_array_equal(
+            np.take_along_axis(power, order, axis=1) % 4, phase % 4
+        )
+    estimate = np.bincount(
+        labels.ravel(),
+        weights=(weights[:, None] * signs).ravel(),
+        minlength=target.size,
+    )
+    return np.abs(weights).sum() + np.abs(target - estimate).sum()
