@@ -119,13 +119,19 @@ For the upper bound, sum the absolute row multipliers and charge the residual it
 
 At five logical qubits, a dense Pauli vector can make each simplex reoptimization expensive. The interior-point solver adds cuts **between Newton steps**. For the active stabilizer rows $A$, it maximizes $p^T w$ subject to $-1\le Aw\le1$, with $p$ the conditional Pauli moments. A Mehrotra predictor and corrector share one Cholesky factor of the weighted normal matrix. JAX scores each trial witness against stabilizers in tiles. The host LP adds up to 512 violated rows, shortens steps that cross many constraints, and drops inactive rows. It starts with the 4,096 largest absolute overlaps. Dense five-qubit pricing covers all 2,423,520 stabilizers. The sparse coherence master remains useful for weak damping.
 
-The row multipliers give signed weights $x$. A weighted least-squares correction reduces the final residual. The primal bound charges $\lVert x\rVert_1+\lVert p-A^T x\rVert_1$, since a normalized Pauli is a signed mixture of stabilizer eigenstates of unit total cost. The lower bound divides the witness by the maximum absolute overlap whenever it exceeds 1. A shortened step cannot certify a witness until it is priced again. Only a gap at most $2\times10^{-6}$ passes. After 128 iterations or a stall, simplex can use the remaining time.
+The row multipliers give signed weights $x$. A weighted least-squares correction reduces the final residual. The primal bound charges $\lVert x\rVert_1+\lVert p-A^T x\rVert_1$, since a normalized Pauli is a signed mixture of stabilizer eigenstates of unit total cost. The lower bound divides the witness by the maximum absolute overlap whenever it exceeds 1. A shortened step cannot certify a witness until it is priced again. Only a gap at most $2\times10^{-6}$ passes. After a stall or the iteration limit the simplex master can use the remaining time. The limit is 128 steps, or 320 for an unrestricted five-qubit master.
+
+For five qubits a small barrier parameter can coexist with a poor primal residual. After 128 steps we try one primal LP on rows with absolute overlap above 0.998 if the barrier parameter falls below $10^{-11}$, a full scan supplies a feasible witness and the gap still exceeds tolerance. Waiting for the usual step budget lets easier cases converge directly. On encoder 1 at $p=0.65$, invoking this LP early took 132.69 s for the point. Delaying it reduced that time to 12.36 s. Each row takes the sign of its overlap. Adding positive and negative coordinate vectors lets the LP pay for missing directions. Subtracting the witness from the objective changes it by a constant under the equality constraint. The solver scales the right-hand side by $10^5$, rescales the weights and charges the actual residual against the original moments. The reduced LP alone cannot establish feasibility of the witness.
 
 #### Unrestricted six-qubit master
 
 A dense complex state with no conserved Pauli can require all 4,096 witness coordinates. The early Newton directions use up to 30 iterations of conjugate gradients with diagonal preconditioning. This applies the weighted normal matrix through two sparse products. The predictor and corrector switch to a shared Cholesky factor as the complementarity decreases. Only the final primal and dual bounds determine acceptance.
 
 Each of the 4,922,775 commuting groups contributes 64 signed indices. Bit 12 selects the negative copy of the witness. The solver builds this 630,115,200-byte table once per solver on first use. It scores the 64 sign choices with a tiled JAX transform. Intermediate steps rotate through one sixteenth of the groups and recheck up to 45,000 near-tight cuts. The solver also makes periodic full passes. Only an exhaustive pass on the actual trial point can supply the normalization for a certificate. A shortened step invalidates its trial score.
+
+Between adjacent unrestricted solves the solver keeps the active row IDs, candidate pool, signed primal coefficients, dual witness and previous objective. It scales the witness by 0.97, recomputes both slacks and rescales the positive and negative coefficients by the ratio of witness objectives (clipped to $[0,2]$). Adding $3\times10^{-6}$ divided by the slack restores strictly positive weights. The initial point may have a nonzero primal residual. Every new target requires a new certificate. The restart prunes rows below 0.895 absolute overlap unless their weights are significant. A fresh solve uses 0.75. Call `reset()` between encoders and cuts.
+
+When the Paulis for the 64 largest absolute moments commute and the smallest of those is more than three times the next largest, a Clifford permutation diagonalizes their group. The gap only selects coordinates. The solver retains all 4,096 moments, applies the pair and simplex methods above and maps the signed witness back. It can reuse the simplex basis while the frame stays fixed.
 
 #### Pure states in a real Clifford frame
 
@@ -135,9 +141,9 @@ For a real witness, only real stabilizers are needed. A stabilizer has uniform s
 
 #### Mixed states near the stabilizer polytope
 
-For a fresh five-qubit master with purity at most $2/d$, the solver first tries a nonnegative stabilizer fit. Each round selects atoms from one pricing tile by their correlation with the residual. Adding a constant identity term makes all these overlaps positive without changing their order. L-BFGS-B updates the weights and the next round retains only active atoms. A six-qubit test exceeded the 35 s solve budget, so the fit is limited to five qubits.
+At five or six logical qubits the dense solver first tries a nonnegative stabilizer fit for purity at most $2/d$. After a successful six-qubit fit it reuses positive weights and tries the next state up to purity $8/d$. A five-qubit round selects correlated atoms from one tile. A six-qubit round takes up to 512 candidates from each of eight windows of up to 8,192 groups, scored in tiles. Shifting the identity component ranks positive residual correlations. L-BFGS-B fits the weights and retains only positive entries. During six-qubit fitting the squared trace error has weight $1/8$. Certification charges it in full.
 
-For moments $p$, atom matrix $A$ (one stabilizer per row) and weights $x$, the identity witness gives 1 and the primal upper bound is $\|x\|_1+\|p-A^T x\|_1$. Each residual Pauli divided by $d$ has a unit-cost expansion in stabilizer eigenstates. The signed LP takes over if the fit stalls or the 24 rounds end without a certificate. Fit time counts toward master time.
+For moments $p$, atom matrix $A$ (one stabilizer per row) and weights $x$, the identity witness gives 1 and the primal upper bound is $\|x\|_1+\|p-A^T x\|_1$. Each residual Pauli divided by $d$ has a unit-cost expansion in stabilizer eigenstates. The signed LP takes over if the fit stalls or the round limit (24 or 60) is reached without a certificate. Fit time counts toward master time.
 
 #### Fixed-budget pilot before the six-qubit extension
 
@@ -176,7 +182,7 @@ Earlier standalone solves with a separate 120 s limit certified two more pure-da
 
 #### Extended competing-noise sweeps
 
-We replayed the stored conditional moments with a fresh solver per encoder and a 420 s deadline for the *entire* competing cut. Times below start after moment generation. They include saving intermediate results. Each row is a separate four-core process.
+Before adding cross-strength interior-point restarts, we replayed the stored conditional moments with a fresh solver per encoder and a 420 s deadline for the *entire* competing cut. Times below start after moment generation. They include saving intermediate results. Each row is a separate four-core process.
 
 | N | Encoder | Largest block (qubits) | Certified | Wall (s) | Peak RSS (MiB) |
 | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -245,7 +251,7 @@ At $p=0.05$ both previously censored $N=10$ states have rank 32 and no conserved
 
 For $N=12$ encoder 0 at $p=0.05$, the density matrix has rank 64 and purity 0.580541. Of its 4,096 Pauli moments, 4,094 exceed $10^{-12}$ in magnitude. No nonidentity Pauli commutes with the state. The $p=0$ witness alone gives a lower bound of 3.35817.
 
-We solved the next two competing-noise points independently on four shared CPU cores, starting with a fresh solver for each. Times include table preparation, compilation and the complete final scan. They exclude generation of the saved Pauli moments. RSS is the process high-water mark.
+For a cold-start baseline we solved two competing-noise points independently on four shared CPU cores, starting with a fresh solver for each. Times include table preparation, compilation and the complete final scan. They exclude generation of the saved Pauli moments. RSS is the process high-water mark.
 
 | $p$ | Lower | Upper | Gap | Solve (s) | Master (s) | Pricing (s) | Peak RSS (MiB) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -257,14 +263,6 @@ In a separate comparison both solvers exhausted a 35 s deadline. The simplex ver
 For the same $p=0.05$ witness, building the packed table took 2.87 s. The first packed scan took 10.33 s including compilation. Two further full scans took 8.05 and 5.09 s, compared with 10.44 and 12.99 s for the original streaming scan on the same host and thread settings. Scanning one sixteenth took 0.63 and 0.32 s, excluding the near-tight rows. Peak process RSS rose from 427 MiB for the first streamed scan to 1,033 MiB with the table. The additional memory buys faster repeated pricing.
 
 We rechecked each witness with the original streaming scan over 315,057,600 stabilizers. Both maximum absolute overlaps were at most 1 within $10^{-10}$. We also checked all signed Pauli products within each of the 14,968 and 15,095 retained stabilizer states, respectively, and independently accumulated their signed coefficients by Pauli label. The residual one-norms were $1.23\times10^{-12}$ and $1.45\times10^{-12}$. The reconstructed upper bounds agreed within $10^{-10}$.
-
-The following means combine the certified lower bounds for the same three encoders at each strength. The reduced encoders come from the extended sweeps. The standalone solves remain separate from the 35 s pilot. These differences include sampling error.
-
-| $p$ | Retained | Mean | SEM | Published mean | Difference |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.00 | 3 | 4.033797 | 0.343477 | 3.835576 | +0.198220 |
-| 0.05 | 3 | 3.541804 | 0.271495 | 3.472336 | +0.069468 |
-| 0.10 | 3 | 3.087088 | 0.208382 | 3.054879 | +0.032209 |
 
 To repeat the standalone measurements, use the imports and JAX configuration above and run each index in a fresh process.
 
@@ -279,8 +277,60 @@ for j in (1, 2):
     print(j, cert.lower, cert.upper, perf_counter() - start, solver.stats)
 ~~~
 
-With the same 420 s deadline for the entire $N=12$ encoder 0 sweep, $p=0$ and $0.05$ finished in 24.95 and 219.60 s. The $p=0.05$ interval matched the standalone one. The sweep stopped at $p=0.10$ after 421.86 s total, with 1,420 MiB peak RSS. Deadlines are checked between Newton steps and pricing tiles. The standalone $p=0.10$ result is excluded from this sweep count.
+Before cross-strength restarts, with a 420 s deadline for the entire $N=12$ encoder 0 sweep, $p=0$ and $0.05$ finished in 24.95 and 219.60 s. The $p=0.05$ interval matched the standalone one. The sweep stopped at $p=0.10$ after 421.86 s total, with 1,420 MiB peak RSS. Deadlines are checked between Newton steps and pricing tiles. The standalone $p=0.10$ result is excluded from this sweep count.
 
+
+#### Complete competing-noise sweeps at $N=12$
+
+Each timing starts with saved logical moments and a fresh solver. The same solver processes $p=0,0.05,\ldots,0.95$ in order. We used four shared CPU cores per process with single-threaded BLAS. The wall time includes table construction, compilation, diagnostics and checkpoints. Independent checks ran separately. The master and pricing timers exclude small amounts of setup and I/O.
+
+| Encoder | Largest block | Certified | Wall (s) | Master (s) | Pricing (s) | Peak RSS (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 6 | 20/20 | 2,156.13 | 1,666.10 | 481.83 | 1,438.0 |
+| 1 | 5 | 20/20 | 466.74 | 350.78 | 114.81 | 695.8 |
+| 2 | 4 | 20/20 | 50.72 | 45.43 | 3.31 | 437.5 |
+
+For encoder 0, $p=0$ uses the real Clifford frame. The unrestricted master starts cold at $p=0.05$ and reuses the primal and dual variables through $p=0.40$. Nonnegative mixtures certify $0.45$ to $0.80$. The final three points use the diagonal Clifford frame. We timed this full sweep before the final change to append only new mixture rows. Replaying all eight mixture points with that change gave identical atom IDs and weights. The five-qubit refinement does not enter this sweep.
+
+We paired two runs of the $p=0.10$ solve on the same four cores. The restart loaded the preceding active rows, pool and primal–dual state, then rebuilt the packed table. Shared-host timings vary. The two certified intervals overlap.
+
+| Start | Lower | Upper | Wall (s) | Master (s) | Pricing (s) | Pricing calls | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold | 3.444355695 | 3.444356029 | 270.03 | 187.07 | 82.93 | 44 | 1,384.3 |
+| Restart | 3.444355251 | 3.444356853 | 169.25 | 126.80 | 42.43 | 24 | 1,349.7 |
+
+At $p=0.95$ encoder 1 splits into two five-qubit sectors. The near-tight primal LP handles the first sector and ordinary Newton corrections finish the second. We reconstructed both signed costs and combined the witnesses with their measurement probabilities, obtaining $[1.011844658,1.011845452]$. The two sector probabilities are 0.84910 and 0.15090.
+
+For all 60 witnesses we checked the objective against the stored moments and separately scanned all 315,057,600 stabilizers in the original frame. No absolute overlap exceeded 1 by more than $10^{-10}$. The largest primal–dual gap was 1.772e-6. For encoder 0 over $0.05\le p\le0.80$, we also checked the signed Pauli multiplication tables of each active decomposition and recovered its cost by direct accumulation to within $10^{-10}$.
+
+The table uses certified lower bounds. Times and gaps refer to encoder 0. The means and standard errors include encoders 0, 1 and 2 at every strength. RMS deviation from the published means is 0.048045. Three samples give a solver pilot with substantial sampling error.
+
+| $p$ | Encoder 0 | Gap | Wall (s) | Retained | Mean | SEM | Published mean | Difference |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.00 | 4.524478823 | 1.33e-07 | 32.00 | 3 | 4.033797 | 0.343477 | 3.835576 | +0.198220 |
+| 0.05 | 3.978576195 | 8.81e-07 | 245.09 | 3 | 3.541804 | 0.271495 | 3.472336 | +0.069468 |
+| 0.10 | 3.444355251 | 1.60e-06 | 167.57 | 3 | 3.087087 | 0.208382 | 3.054879 | +0.032209 |
+| 0.15 | 2.923978478 | 1.54e-07 | 185.38 | 3 | 2.655327 | 0.148848 | 2.652288 | +0.003040 |
+| 0.20 | 2.441970036 | 1.77e-06 | 172.26 | 3 | 2.254917 | 0.097909 | 2.236269 | +0.018648 |
+| 0.25 | 2.012725082 | 1.21e-06 | 226.39 | 3 | 1.895996 | 0.058380 | 1.893928 | +0.002068 |
+| 0.30 | 1.645461902 | 1.46e-06 | 194.98 | 3 | 1.587468 | 0.034882 | 1.569735 | +0.017733 |
+| 0.35 | 1.344120973 | 5.56e-08 | 242.42 | 3 | 1.333850 | 0.033384 | 1.320255 | +0.013594 |
+| 0.40 | 1.111052158 | 5.45e-08 | 239.04 | 3 | 1.147935 | 0.038987 | 1.155332 | -0.007397 |
+| 0.45 | 1.000000000 | 4.05e-07 | 63.91 | 3 | 1.047069 | 0.036112 | 1.043061 | +0.004008 |
+| 0.50 | 1.000000000 | 1.24e-10 | 6.39 | 3 | 1.015953 | 0.015928 | 1.008885 | +0.007068 |
+| 0.55 | 1.000000000 | 1.37e-10 | 7.55 | 3 | 1.002619 | 0.002619 | 1.004139 | -0.001520 |
+| 0.60 | 1.000000000 | 1.31e-10 | 8.90 | 3 | 1.000172 | 0.000172 | 1.002272 | -0.002100 |
+| 0.65 | 1.000000000 | 1.43e-07 | 8.19 | 3 | 1.000287 | 0.000287 | 1.002272 | -0.001985 |
+| 0.70 | 1.000000000 | 4.30e-08 | 8.95 | 3 | 1.001971 | 0.001155 | 1.002650 | -0.000679 |
+| 0.75 | 1.000000000 | 8.96e-07 | 8.36 | 3 | 1.004455 | 0.002258 | 1.004619 | -0.000164 |
+| 0.80 | 1.000000000 | 7.46e-08 | 12.04 | 3 | 1.007171 | 0.003610 | 1.007017 | +0.000154 |
+| 0.85 | 1.000469640 | 9.84e-07 | 142.77 | 3 | 1.009856 | 0.005166 | 1.007497 | +0.002360 |
+| 0.90 | 1.000928956 | 9.83e-07 | 80.33 | 3 | 1.009416 | 0.005508 | 1.005805 | +0.003610 |
+| 0.95 | 1.000498842 | 1.63e-06 | 100.40 | 3 | 1.005034 | 0.003467 | 1.003736 | +0.001298 |
+
+To repeat the extended sweeps, use the loop above with a fresh solver per encoder and a deadline of 6,100 s for encoder 0, 1,320 s for encoder 1 and 420 s for encoder 2. These deadlines apply to the entire sweep. Encoder 2 reuses the earlier four-qubit baseline. The 35 s pilot remains a separate censored measurement.
+
+For a planning estimate only, [#99](https://github.com/tensorcircuit/TenCirLab/issues/99) reports 145 unsplit encoders, 103 reaching five qubits and 52 reaching at most four at $p=0.5$. Assigning the respective sweep times above to these classes gives about 101 four-core wall hours for 300 encoders. Applying the observed three-sweep average at $N=10$ gives about 16.9 four-core wall hours for 500. These estimates cover the competing cut from saved moments only. The sample counts on this cut are assumptions. One timing per class cannot establish the cost distribution or a safe production limit.
 
 #### Remaining work
 

@@ -14,8 +14,9 @@ from tencirlab._stabilizer_check import (
     clifford_orbit_atoms,
     sector_bounds,
 )
-from tencirlab._stabilizer_lp import _six_price
+from tencirlab._stabilizer_lp import _face_cost, _six_price, dense_lp
 from tencirlab.magic import (
+    _diagonal_frame,
     _pack_groups,
     RobustnessSolver,
     certified_ensemble,
@@ -339,3 +340,83 @@ def test_six_qubit_pricing_requires_complete_witness_scan():
         cuts, peak, _ = price(1e-12)
         assert cuts.size and np.all(cuts >= d)
         np.testing.assert_allclose(peak, 1.7)
+
+
+def test_dense_restart_changes_active_signs():
+    # Three stabilizer bases on one qubit with five Z spectators give
+    # the exact octahedron for a qubit tensored with maximally mixed noise.
+    groups = np.array([np.r_[0:32, j : j + 32] for j in (32, 64, 96)])
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        solver = RobustnessSolver(6)
+
+        def rows(ids):
+            group, label = np.divmod(ids, 64)
+            return sparse.csr_matrix(
+                (
+                    solver.characters[label].astype(float).ravel(),
+                    groups[group].ravel(),
+                    64 * np.arange(len(ids) + 1),
+                ),
+                shape=(len(ids), 128),
+            )
+
+        warm = None
+        for z in (0.1, -0.08):
+            p = np.zeros(128)
+            p[::32] = [1.0, 0.6, 0.6, z]
+            witness, upper, warm = dense_lp(
+                p,
+                sparse.eye(128, format="csr"),
+                groups,
+                solver.characters,
+                1,
+                rows,
+                solver.stats,
+                warm,
+            )
+            assert warm is not None
+            assert np.max(np.abs(rows(np.arange(192)) @ witness)) <= 1 + 1e-10
+            np.testing.assert_allclose(
+                [p @ witness, upper], 1.2 + abs(z), rtol=0, atol=2e-6
+            )
+
+
+def test_dominant_clifford_coordinates():
+    # A Bell stabilizer with signed Y factors is diagonal in the selected frame.
+    paulis = np.zeros(16)
+    paulis[[0, 3, 12, 15]] = [1, -1, -1, -1]
+    ids, signs = _diagonal_frame(4, paulis, [0, 3, 12, 15])
+    np.testing.assert_array_equal(np.sort(ids), np.arange(16))
+    np.testing.assert_array_equal(paulis[ids[:4]] * signs[:4], np.ones(4))
+    assert _diagonal_frame(4, paulis, [0, 1, 4, 5]) is None
+
+
+def test_aligned_dense_mixture_and_reset():
+    # A large X-basis population plus dilute Pauli noise. Each nonidentity
+    # Pauli term can use at most its magnitude of the white-noise budget.
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        solver = RobustnessSolver(6)
+        for axis in (64, 65):
+            p = np.full(4096, 1e-6)
+            p[np.arange(64) * axis] = 0.8
+            if axis == 65:
+                p[np.arange(64) * axis] *= (-1.0) ** np.bitwise_count(np.arange(64))
+            p[0] = 1
+            cert = solver.certificate(p)
+            np.testing.assert_allclose(
+                [cert.lower, cert.upper, cert.witness @ p], 1.0, rtol=0, atol=2e-6
+            )
+            solver.reset()
+
+
+def test_primal_refit_charges_out_of_face_residual():
+    # Only the X and Y eigenstates saturate this feasible one-qubit
+    # witness. The omitted Z term must still be charged in the bound.
+    rows = sparse.csr_matrix(np.c_[np.ones(6), np.vstack((np.eye(3), -np.eye(3)))])
+    p = np.array([1.0, 0.6, -0.6, 1e-5])
+    w = np.array([0.0, 1.0, -1.0, 0.0])
+    with tc.runtime_backend("jax"), tc.runtime_dtype("complex128"):
+        stats = RobustnessSolver(1).stats
+        np.testing.assert_allclose(
+            _face_cost(p, rows, w, stats), 1.20001, atol=1e-10, rtol=0
+        )

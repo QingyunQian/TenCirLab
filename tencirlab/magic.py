@@ -11,10 +11,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from scipy import sparse
-from scipy.optimize import linprog, minimize
+from scipy.optimize import linprog
 from stim import PauliString, Tableau  # pylint: disable=no-name-in-module
 
-from tencirlab._stabilizer_lp import dense_lp
+from tencirlab._stabilizer_lp import dense_lp, mixture_columns, mixture_fit
 from tencirlab.iqp import walsh
 
 
@@ -186,28 +186,55 @@ def _commuting_pauli(paulis, d):
     return int(candidates[0])
 
 
+def _pauli(bits, x, z):
+    return PauliString.from_numpy(xs=(bits & x) != 0, zs=(bits & z) != 0)
+
+
+def _observables(d, frame, labels):
+    bits = 1 << np.arange(d.bit_length() - 2, -1, -1, dtype=np.int32)
+    indices, signs = [], []
+    for x, z in labels:
+        mapped = frame(_pauli(bits, x, z))
+        mx, mz = mapped.to_numpy()
+        indices.append((mx @ bits) * d + mz @ bits)
+        signs.append(mapped.sign.real)
+    return np.array(indices), np.array(signs)
+
+
 @lru_cache(maxsize=32)
 def _flag_observables(d, flag):
     """Map tail Paulis with I or Z on the flag back into the original frame."""
     bits = 1 << np.arange(d.bit_length() - 2, -1, -1, dtype=np.int32)
-
-    def pauli(x, z):
-        return PauliString.from_numpy(xs=(bits & x) != 0, zs=(bits & z) != 0)
-
     frame = Tableau.from_stabilizers(
-        [pauli(*divmod(flag, d))], allow_underconstrained=True
+        [_pauli(bits, *divmod(flag, d))], allow_underconstrained=True
     )
     half = d // 2
-    indices = []
-    signs = []
-    for flag_z in (0, half):
-        for x in range(half):
-            for z in range(half):
-                mapped = frame(pauli(x, z | flag_z))
-                mx, mz = mapped.to_numpy()
-                indices.append((mx @ bits) * d + mz @ bits)
-                signs.append(mapped.sign.real)
-    return np.array(indices).reshape(2, -1), np.array(signs).reshape(2, -1)
+    labels = (
+        (x, z | flag_z)
+        for flag_z in (0, half)
+        for x in range(half)
+        for z in range(half)
+    )
+    indices, signs = _observables(d, frame, labels)
+    return indices.reshape(2, -1), signs.reshape(2, -1)
+
+
+def _diagonal_frame(d, paulis, leading):
+    """Turn a dominant commuting group into diagonal Paulis."""
+    bits = 1 << np.arange(d.bit_length() - 2, -1, -1, dtype=np.int32)
+    generators = []
+    span = np.array([0])
+    for label in leading:
+        if label in span:
+            continue
+        op = _pauli(bits, *divmod(label, d))
+        if not all(op.commutes(g) for g in generators):
+            return None
+        op.sign = 1 if paulis[label] >= 0 else -1
+        generators.append(op)
+        span = np.concatenate((span, span ^ label))
+    frame = Tableau.from_stabilizers(generators)
+    return _observables(d, frame, (divmod(a, d) for a in range(d * d)))
 
 
 @dataclass(frozen=True)
@@ -386,6 +413,9 @@ class RobustnessSolver:
         self.coordinates = None
         self.flag = None
         self.sectors = ()
+        self._warm = None
+        self._aligned = None
+        self._mixture = None
 
     def _constraints(self, ids, table=None):
         group, character = np.divmod(ids, self.dimension)
@@ -666,53 +696,35 @@ class RobustnessSolver:
 
     def _mixture_certificate(self, paulis):
         """Try to certify unit robustness with a nonnegative stabilizer fit."""
-        atoms = sparse.csr_matrix((0, paulis.size))
-        weights = np.empty(0)
-        residual = paulis
+        six = self.dimension == 64
+        start = perf_counter()
+        table = self._packed_table() if six else None
+        self.stats.pricing += perf_counter() - start
 
-        def loss(x):
-            self.stats.check_time()
-            diff = atoms.T @ x - paulis
-            return 0.5 * (diff @ diff), atoms @ diff
-
-        for _ in range(24):
-            # Shift every overlap by a common constant so absolute pricing
-            # selects positive correlations with the current residual.
-            direction = residual.copy()
-            direction[0] = 2 + np.abs(residual).sum()
-            start = perf_counter()
-            self.stats.pricing_calls += 1
-            try:
-                ids, _ = self._scan(direction, 0, self.groups, paulis.size)
-                atoms = sparse.vstack((atoms, self._constraints(ids)), format="csr")
-            finally:
-                self.stats.pricing += perf_counter() - start
-            start = perf_counter()
-            try:
-                result = minimize(
-                    loss,
-                    np.pad(weights, (0, len(ids))),
-                    jac=True,
-                    method="L-BFGS-B",
-                    bounds=[(0, None)] * atoms.shape[0],
-                    options={"maxiter": 140, "gtol": 1e-12, "ftol": 1e-22},
+        def columns(direction, iteration):
+            if six:
+                return mixture_columns(
+                    direction,
+                    table,
+                    self.characters,
+                    self.block_groups,
+                    iteration,
+                    self.stats,
                 )
-            finally:
-                self.stats.master += perf_counter() - start
-            previous = np.linalg.norm(residual)
-            residual = paulis - atoms.T @ result.x
-            # Each Pauli divided by d is a signed mixture of its stabilizer
-            # eigenstates with unit one-norm. Only this bound decides success.
-            upper = np.abs(result.x).sum() + np.abs(residual).sum()
-            if upper <= 1 + 2e-6:
-                unit = np.zeros_like(paulis)
-                unit[0] = 1
-                return RobustnessCertificate(unit, 1.0, max(1.0, upper))
-            if np.linalg.norm(residual) > 0.9 * previous:
-                break
-            keep = result.x > 0
-            atoms, weights = atoms[keep], result.x[keep]
-        return None
+            return self._scan(direction, 0, self.groups, paulis.size)[0]
+
+        rows = partial(self._constraints, table=table)
+        result = mixture_fit(paulis, self._mixture, columns, rows, self.stats)
+        self._mixture = None
+        if result is None:
+            return None
+        ids, weights, upper = result
+        if six:
+            self._warm = None
+            self._mixture = ids, weights
+        unit = np.zeros_like(paulis)
+        unit[0] = 1
+        return RobustnessCertificate(unit, 1.0, upper)
 
     def _packed_table(self):
         """Store six-qubit support and sign in a single 13-bit index."""
@@ -761,12 +773,13 @@ class RobustnessSolver:
                 self.block_groups,
                 rows,
                 self.stats,
+                self._warm,
             )
         finally:
             self.stats.master += perf_counter() - start - (self.stats.pricing - pricing)
         if result is None:
             return None
-        witness, upper = result
+        witness, upper, self._warm = result
         if frame is not None:
             _, _, indices, signs = frame
             original = np.empty_like(witness)
@@ -779,19 +792,49 @@ class RobustnessSolver:
         self.witness = witness
         return RobustnessCertificate(witness, lower, max(lower, upper))
 
+    def _aligned_certificate(self, paulis):
+        # A gap in the moments is only a routing heuristic. The Clifford
+        # permutation preserves every constraint, including the small terms.
+        d = self.dimension
+        order = np.argsort(-np.abs(paulis))
+        if 3 * abs(paulis[order[d]]) >= abs(paulis[order[d - 1]]):
+            return None
+        leading = order[:d]
+        frame = _diagonal_frame(d, paulis, leading)
+        if frame is None:
+            return None
+        if self._aligned is None or not np.array_equal(frame[0], self._aligned[0]):
+            solver = RobustnessSolver(d.bit_length() - 1, self.block_states)
+            solver.coordinates = _coherence_map(self.characters)
+            self._aligned = (*frame, solver)
+        indices, signs, solver = self._aligned
+        rotated = paulis[indices] * signs
+        try:
+            cert = solver.certificate(rotated, deadline=self.stats.deadline)
+        finally:
+            self.stats.include(solver.stats)
+        witness = np.empty_like(paulis)
+        witness[indices] = signs * cert.witness
+        return RobustnessCertificate(witness, cert.lower, cert.upper)
+
     def _restricted_norm(self, paulis):
-        if self.dimension in (32, 64) and self.master is None:
+        if self.dimension in (32, 64) and self.coordinates is None:
             squared = paulis @ paulis
-            if self.dimension == 32 and squared <= 2:
+            if squared <= 2 or (self._mixture is not None and squared <= 8):
                 mixture = self._mixture_certificate(paulis)
                 if mixture is not None:
                     return mixture
+            self._mixture = None
             # Use a real Clifford projection when available. Otherwise
             # dense mixed states need the unrestricted signed master.
             frame = None
             if abs(squared - self.dimension) < 1e-9:
                 frame = _real_orbits(paulis, self.characters)
             if frame is not None or np.count_nonzero(paulis) > paulis.size // 2:
+                if frame is None and self.dimension == 64:
+                    aligned = self._aligned_certificate(paulis)
+                    if aligned is not None:
+                        return aligned
                 cert = self._dense_certificate(paulis, frame)
                 if cert is not None:
                     return cert
@@ -810,7 +853,8 @@ class RobustnessSolver:
                 2 * paulis.size, np.zeros(2 * paulis.size), np.ones(2 * paulis.size)
             )
             if self.dimension >= 32:
-                self.coordinates = _coherence_map(self.characters)
+                if self.coordinates is None:
+                    self.coordinates = _coherence_map(self.characters)
                 self._add_rows(_pair_rows(self.dimension))
         target = paulis if self.coordinates is None else self.coordinates @ paulis
         costs = np.concatenate((-target, target)) + penalty

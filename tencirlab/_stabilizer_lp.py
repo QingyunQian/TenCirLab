@@ -5,7 +5,8 @@ from time import perf_counter
 import jax
 import jax.numpy as jnp
 import numpy as np
-from scipy import linalg
+from scipy import linalg, sparse
+from scipy.optimize import linprog, minimize
 from scipy.sparse.linalg import LinearOperator, cg
 
 
@@ -80,9 +81,135 @@ def _cost(target, rows, coefficients, polish):
     return np.abs(coefficients).sum() + np.abs(residual).sum()
 
 
+def _face_cost(target, rows, witness, stats):
+    """Refit the near-tight signed atoms when the Newton system loses accuracy."""
+    scores = rows @ witness
+    keep = np.abs(scores) > 0.998
+    atoms = rows[keep].multiply(np.sign(scores[keep])[:, None]).tocsr()
+    eye = sparse.eye(target.size)
+    matrix = sparse.hstack((atoms.T, eye, -eye), format="csc")
+    # The equality constraint makes subtracting the witness objective
+    # a constant shift. Scale the RHS to resolve tiny signed weights.
+    stats.check_time()
+    result = linprog(
+        1 - matrix.T @ witness,
+        A_eq=matrix,
+        b_eq=1e5 * target,
+        method="highs-ipm",
+        options={
+            "time_limit": stats.deadline - perf_counter(),
+            "ipm_optimality_tolerance": 1e-9,
+            "primal_feasibility_tolerance": 1e-9,
+        },
+    )
+    stats.check_time()
+    if not result.success:
+        return np.inf
+    mass = result.x[: atoms.shape[0]] / 1e5
+    return np.abs(mass).sum() + np.abs(target - atoms.T @ mass).sum()
+
+
 @jax.jit
 def _packed_scores(signed, indices, characters):
     return jnp.abs(signed[indices] @ characters)
+
+
+def mixture_fit(paulis, previous_fit, columns, rows, stats):
+    """Fit a nonnegative restricted primal and pay the entire Pauli residual."""
+    six = paulis.size == 4096
+    if previous_fit is None:
+        ids, weights = np.empty(0, dtype=int), np.empty(0)
+    else:
+        ids, weights = previous_fit
+    atoms = rows(ids) if ids.size else sparse.csr_matrix((0, paulis.size))
+    residual = paulis - atoms.T @ weights
+
+    def loss(x):
+        stats.check_time()
+        diff = design.T @ x - target
+        if six:
+            # Downweight the shared trace row during fitting. Charge the
+            # full trace residual in the certificate below.
+            trace = x.sum() - 1
+            return 0.5 * (diff @ diff + trace**2 / 8), design @ diff + trace / 8
+        return 0.5 * (diff @ diff), design @ diff
+
+    target = paulis[1:] if six else paulis
+    for iteration in range(60 if six else 24):
+        # The common identity shift makes positive correlations rank first.
+        direction = residual.copy()
+        direction[0] = 2 + np.abs(residual).sum()
+        start = perf_counter()
+        stats.pricing_calls += 1
+        try:
+            new = columns(direction, iteration)
+            ids = np.concatenate((ids, new))
+            # Build only the fresh tile. Changing the size of JAX group
+            # batches with the active set would compile a new shape each round.
+            atoms = sparse.vstack((atoms, rows(new)), format="csr")
+            if six:
+                atoms.sort_indices()
+        finally:
+            stats.pricing += perf_counter() - start
+        start = perf_counter()
+        try:
+            design = atoms[:, 1:] if six else atoms
+            result = minimize(
+                loss,
+                np.pad(weights, (0, len(new))),
+                jac=True,
+                method="L-BFGS-B",
+                bounds=[(0, None)] * len(ids),
+                options={
+                    "maxiter": 100 if six else 140,
+                    "gtol": 1e-12,
+                    "ftol": 1e-24 if six else 1e-22,
+                },
+            )
+        finally:
+            stats.master += perf_counter() - start
+        previous = np.linalg.norm(residual)
+        residual = paulis - atoms.T @ result.x
+        keep = result.x > 0
+        ids, weights = ids[keep], result.x[keep]
+        atoms = atoms[keep]
+        # Each Pauli divided by d is a signed mixture of its stabilizer
+        # eigenstates with unit one-norm. Only this bound decides success.
+        upper = weights.sum() + np.abs(residual).sum()
+        if upper <= 1 + 2e-6:
+            return ids, weights, max(1.0, upper)
+        if not six and np.linalg.norm(residual) > 0.9 * previous:
+            break
+        if six and iteration >= 5 and np.linalg.norm(residual) > 0.985 * previous:
+            break
+    return None
+
+
+def mixture_columns(direction, table, characters, block, iteration, stats):
+    """Sample separated group tiles for positive residual correlations."""
+    signed = jnp.asarray(np.concatenate([direction, -direction]))
+    if signed.dtype != jnp.float64:
+        raise ValueError("Stabilizer pricing requires JAX double precision")
+    labels = jnp.asarray(characters, dtype=jnp.float64)
+    # Shift eight sampling windows at distinct offsets on every iteration.
+    width = min(8192, 4 * block)
+    candidates = []
+    for tile in range(8):
+        stats.check_time()
+        start = (iteration * 104729 + tile * 617003) % (len(table) - width)
+        scores = np.concatenate(
+            [
+                np.asarray(
+                    _packed_scores(
+                        signed, table[i : min(i + block, start + width)], labels
+                    )
+                ).ravel()
+                for i in range(start, start + width, block)
+            ]
+        )
+        count = min(512, scores.size)
+        candidates.append(start * 64 + np.argpartition(scores, -count)[-count:])
+    return np.concatenate(candidates)
 
 
 def _six_scan(witness, packed, characters, block, stats, offset, stride, floor):
@@ -180,7 +307,9 @@ def _full_pricing(table, characters, block_groups, stats):
     return select
 
 
-def dense_lp(paulis, lift, table, characters, block_groups, constraints, stats):
+def dense_lp(
+    paulis, lift, table, characters, block_groups, constraints, stats, warm=None
+):
     """
     Return a feasible witness and signed decomposition bound in a Pauli frame.
 
@@ -229,22 +358,47 @@ def dense_lp(paulis, lift, table, characters, block_groups, constraints, stats):
         matrix.sort_indices()
         return matrix
 
-    ids, peak = price(average, np.empty(0, dtype=int), 0, 1.0)
-    x = average * (0.9 / peak)
-    rows = rows_for(ids)
-    slack = 1 - _signed(rows @ x)
-    weights = np.full_like(slack, 0.001)
-    peak = 0.0 if six else 0.9
+    restarting = six and warm is not None
+    if restarting:
+        ids, pool, witness, signed_mass, previous = warm
+        rows = rows_for(ids)
+        x = 0.97 * witness
+        slack = 1 - _signed(rows @ x)
+        # Keep the old active face, but leave room for the changing objective.
+        scale = np.clip(target @ witness / (previous @ witness), 0, 2)
+        weights = np.maximum(_signed(signed_mass) * scale, 0) + 3e-6 / slack
+        peak = np.inf
+    else:
+        ids, peak = price(average, np.empty(0, dtype=int), 0, 1.0)
+        x = average * (0.9 / peak)
+        rows = rows_for(ids)
+        slack = 1 - _signed(rows @ x)
+        weights = np.full_like(slack, 0.001)
+        peak = 0.0 if six else 0.9
     # A nearly stabilizer sector can still need more than 64 pricing passes.
-    for iteration in range(128):
+    refit = not six and len(target) == 1024 and len(paulis) == 1024
+    for iteration in range(320 if refit else 128):
         stats.check_time()
         mu = np.mean(weights * slack)
         if peak <= 1 + 1e-6:
             upper = error + _cost(target, rows, weights[0] - weights[1], mu < 1e-8)
             witness = (lift @ x) / max(1.0, peak)
+            if (
+                refit
+                and iteration >= 128
+                and mu < 1e-11
+                and upper - paulis @ witness > 2e-6
+            ):
+                upper = min(upper, _face_cost(target, rows, witness, stats))
+                refit = False
             if upper - paulis @ witness <= 2e-6:
                 stats.check_time()
-                return witness, upper
+                state = (
+                    (ids, pool, witness.copy(), weights[0] - weights[1], target)
+                    if six
+                    else None
+                )
+                return witness, upper, state
         # Hand a stalled master back to simplex, never accept a wider gap.
         if mu < 1e-15:
             break
@@ -263,7 +417,9 @@ def dense_lp(paulis, lift, table, characters, block_groups, constraints, stats):
         x = x + step * dx
         slack += step * ds
         weights += _step(weights, dy) * dy
-        keep = (np.abs(rows @ x) > 0.75) | (weights.max(axis=0) > min(0.002, 15 * mu))
+        keep = (np.abs(rows @ x) > (0.895 if restarting else 0.75)) | (
+            weights.max(axis=0) > min(0.002, 15 * mu)
+        )
         if keep.sum() >= (5400 if six else 1500):
             ids, slack, weights = ids[keep], slack[:, keep], weights[:, keep]
         if add.size:
