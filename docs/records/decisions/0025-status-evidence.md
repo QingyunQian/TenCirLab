@@ -1,8 +1,8 @@
 # 0025. Evidence for discrepancies in reproduction targets
 
-Date: 2026-12-26. Status: proposed.
+Date: 2026-12-26. Status: accepted.
 
-[Issue #120](https://github.com/tensorcircuit/TenCirLab/issues/120) asks how to assess a plot that contradicts a fully specified calculation, and how to handle parameters the authors never gave. [Decision 0024](0024-two-reproduction-statuses.md) keeps two statuses. This proposal defines the evidence for applying them.
+[Issue #120](https://github.com/tensorcircuit/TenCirLab/issues/120) asks how to assess a plot that contradicts a fully specified calculation, and how to handle parameters the authors never gave. [Decision 0024](0024-two-reproduction-statuses.md) keeps two statuses. This decision defines the evidence for applying them.
 
 Treating every printed marker as decisive would penalize a correct calculation when an exact identity excludes the marker. Accepting a plausible explanation alone could hide an implementation error. Adding a third status would leave the same evidentiary question open.
 
